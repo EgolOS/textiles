@@ -1,5 +1,13 @@
 # DeepSeek-V4.1-Flash-1214 (VQ13-INT8 + VQ12 + DSpark)
 
+<!-- progression:start -->
+![DeepSeek-V4.1-Flash single-stream decode went from 20.0 to 34.28 tokens per second, Dec 23–26, 2026.](../../../docs/progression/Quat3rnion/deepseek-v41-flash-decode.svg)
+
+![DeepSeek-V4.1-Flash 4-client aggregate decode went from 31.94 to 46.69 tokens per second, Dec 25–26, 2026.](../../../docs/progression/Quat3rnion/deepseek-v41-flash-concurrency.svg)
+
+![DeepSeek-V4.1-Flash prefill at 16k went from 313.5 to 1,173 tokens per second, Dec 24–26, 2026.](../../../docs/progression/Quat3rnion/deepseek-v41-flash-prefill.svg)
+<!-- progression:end -->
+
 Loom 0.3.0 program package targeting [`deepseek-ai/DeepSeek-V4.1-Flash-1214`](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1214/tree/1589ebaad349c28fa53ee02584ff0b48c1728522)
 on AMD Strix Halo (`gfx1151`, Radeon 8060S, 128 GiB unified RAM), consuming the prepared mixed-precision checkpoint [`Quat3rnion/DeepSeek-V4.1-Flash-1214-VQ13-VQ12-Halogen-Loom`](https://huggingface.co/Quat3rnion/DeepSeek-V4.1-Flash-1214-VQ13-VQ12-Halogen-Loom).
 

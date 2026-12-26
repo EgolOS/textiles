@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" role="img" aria-labelledby="t d">
+<title id="t">4-client decode up 46% on BetterBench</title>
+<desc id="d">DeepSeek-V4.1-Flash 4-client aggregate decode went from 31.94 to 46.69 tokens per second, Dec 25–26, 2026.</desc>
+<style>.s{font-family:Arial, 'Liberation Sans', Helvetica, sans-serif}.m{font-family:Consolas, Menlo, 'DejaVu Sans Mono', 'Liberation Mono', monospace}.b{font-weight:700}</style>
+<defs>
+<linearGradient id="g0" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#4eecd8" stop-opacity=".2"/><stop offset="1" stop-color="#4eecd8" stop-opacity="0"/></linearGradient>
+<linearGradient id="g1" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#ffcb66" stop-opacity=".2"/><stop offset="1" stop-color="#ffcb66" stop-opacity="0"/></linearGradient>
+</defs>
+<rect width="1920" height="1080" fill="#080e1f"/>
+<rect x="170.0" y="692.7" width="835.5" height="177.3" fill="url(#g0)"/>
+<rect x="1005.5" y="316.0" width="835.5" height="554.0" fill="url(#g1)"/>
+<path d="M132.0 870.0L1841.0 870.0" stroke="#26324d" stroke-width="2"/>
+<path d="M132.0 742.3L175.0 742.3" stroke="#26324d" stroke-width="2"/>
+<path d="M393.7 742.3L1841.0 742.3" stroke="#26324d" stroke-width="2"/>
+<path d="M132.0 614.6L1024.0 614.6" stroke="#26324d" stroke-width="2"/>
+<path d="M1463.7 614.6L1841.0 614.6" stroke="#26324d" stroke-width="2"/>
+<path d="M132.0 486.9L1010.5 486.9" stroke="#26324d" stroke-width="2"/>
+<path d="M1378.7 486.9L1841.0 486.9" stroke="#26324d" stroke-width="2"/>
+<path d="M132.0 359.2L1010.5 359.2" stroke="#26324d" stroke-width="2"/>
+<path d="M1229.2 359.2L1841.0 359.2" stroke="#26324d" stroke-width="2"/>
+<path d="M85.0 958.0L1841.0 958.0" stroke="#26324d" stroke-width="2"/>
+<path d="M170.0 692.7H1005.5" stroke="#4eecd8" stroke-width="7" fill="none" stroke-linejoin="round"/>
+<path d="M1005.5 692.7V316.0H1841.0" stroke="#ffcb66" stroke-width="7" fill="none" stroke-linejoin="round"/>
+<circle cx="170.0" cy="692.7" r="20" fill="#4eecd8" opacity=".16"/><circle cx="170.0" cy="692.7" r="9" fill="#f5f5ff" stroke="#4eecd8" stroke-width="4"/>
+<circle cx="1005.5" cy="316.0" r="20" fill="#ffcb66" opacity=".16"/><circle cx="1005.5" cy="316.0" r="9" fill="#f5f5ff" stroke="#ffcb66" stroke-width="4"/>
+<text x="85.0" y="72.0" class="m b" font-size="24" fill="#4eecd8">DEEPSEEK-V4.1-FLASH    /    DEC 25–26, 2026</text>
+<text x="1841.0" y="72.0" class="m b" font-size="24" fill="#4eecd8" text-anchor="end">AMD STRIX HALO    •    GFX1151</text>
+<text x="81.0" y="184.0" class="s b" font-size="92" fill="#f5f5ff">4-client decode up 46% on BetterBench</text>
+<text x="85.0" y="246.0" class="s" font-size="32" fill="#a3aed0">Persistent p40 MoE, zero-lds_w Q4_K WMMA16, and adaptive draft caps lifted C4 from 31.9 to 46.7 tok/s.</text>
+<text x="154.0" y="306.0" class="m b" font-size="20" fill="#a3aed0">4-CLIENT AGGREGATE DECODE  /  TOKENS PER SECOND</text>
+<text x="166.0" y="670.7" class="s b" font-size="46" fill="#4eecd8">31.94</text>
+<text x="185.0" y="734.7" class="m b" font-size="22" fill="#4eecd8">#24  Quat3rnion</text>
+<text x="185.0" y="766.7" class="s b" font-size="24" fill="#f5f5ff">Stock 110G d=3 baseline</text>
+<text x="185.0" y="909.0" class="m b" font-size="22" fill="#a3aed0">DEC 25</text>
+<text x="1841.0" y="294.0" class="s b" font-size="66" fill="#ffcb66" text-anchor="end">46.69</text>
+<text x="1020.5" y="358.0" class="m b" font-size="22" fill="#ffcb66">#24  Quat3rnion</text>
+<text x="1020.5" y="390.0" class="s b" font-size="24" fill="#f5f5ff">Wave 45F d=5 + p40 MoE</text>
+<text x="1020.5" y="452.0" class="m b" font-size="22" fill="#c4a7ff">#35  Quat3rnion</text>
+<text x="1020.5" y="484.0" class="s b" font-size="24" fill="#f5f5ff">C1 26.6, C2 37.4, C8 46.6 tok/s.</text>
+<text x="1020.5" y="909.0" class="m b" font-size="22" fill="#a3aed0">DEC 26</text>
+<text x="1034.0" y="543.0" class="s b" font-size="30" fill="#f5f5ff">Controlled BetterBench sweep</text>
+<text x="1034.0" y="579.0" class="s" font-size="25" fill="#a3aed0">Both runs executed 48/48 requests with</text>
+<text x="1034.0" y="613.0" class="s" font-size="25" fill="#a3aed0">0 errors on stock Halogen 0.24.2 (110</text>
+<text x="1034.0" y="647.0" class="s" font-size="25" fill="#a3aed0">GB pool, HALOGEN_KV_SLOTS=4).</text>
+<text x="105.0" y="877.0" class="m b" font-size="22" fill="#a3aed0" text-anchor="end">25</text>
+<text x="105.0" y="749.3" class="m b" font-size="22" fill="#a3aed0" text-anchor="end">30</text>
+<text x="105.0" y="621.6" class="m b" font-size="22" fill="#a3aed0" text-anchor="end">35</text>
+<text x="105.0" y="493.9" class="m b" font-size="22" fill="#a3aed0" text-anchor="end">40</text>
+<text x="105.0" y="366.2" class="m b" font-size="22" fill="#a3aed0" text-anchor="end">45</text>
+<text x="85.0" y="1001.0" class="s" font-size="24" fill="#a3aed0">BetterBench Quick concurrency sweep at level 4 (48 requests, temp 0.7, cold nonce) on Frame (gfx1151, stock 110 GB Halogen 0.24.2).</text>
+<text x="85.0" y="1040.0" class="m" font-size="21" fill="#a3aed0">github.com/peonist-ai/textiles   /   bench.quaternion.sh/deepseek-v41-flash   /   +46.2% C4 aggregate</text>
+</svg>

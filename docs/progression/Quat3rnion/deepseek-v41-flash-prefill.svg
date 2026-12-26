@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" role="img" aria-labelledby="t d">
+<title id="t">3.7x faster 16K prefill in three days</title>
+<desc id="d">DeepSeek-V4.1-Flash prefill at 16k went from 313.5 to 1,173 tokens per second, Dec 24–26, 2026.</desc>
+<style>.s{font-family:Arial, 'Liberation Sans', Helvetica, sans-serif}.m{font-family:Consolas, Menlo, 'DejaVu Sans Mono', 'Liberation Mono', monospace}.b{font-weight:700}</style>
+<defs>
+<linearGradient id="g0" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#4eecd8" stop-opacity=".2"/><stop offset="1" stop-color="#4eecd8" stop-opacity="0"/></linearGradient>
+<linearGradient id="g1" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#ff85b8" stop-opacity=".2"/><stop offset="1" stop-color="#ff85b8" stop-opacity="0"/></linearGradient>
+<linearGradient id="g2" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#ff85b8" stop-opacity=".2"/><stop offset="1" stop-color="#ff85b8" stop-opacity="0"/></linearGradient>
+<linearGradient id="g3" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#ff85b8" stop-opacity=".2"/><stop offset="1" stop-color="#ff85b8" stop-opacity="0"/></linearGradient>
+<linearGradient id="g4" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#7ab8ff" stop-opacity=".2"/><stop offset="1" stop-color="#7ab8ff" stop-opacity="0"/></linearGradient>
+<linearGradient id="g5" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#ffcb66" stop-opacity=".2"/><stop offset="1" stop-color="#ffcb66" stop-opacity="0"/></linearGradient>
+</defs>
+<rect width="1920" height="1080" fill="#080e1f"/>
+<rect x="170.0" y="734.5" width="261.4" height="135.5" fill="url(#g0)"/>
+<rect x="431.4" y="650.0" width="261.4" height="220.0" fill="url(#g1)"/>
+<rect x="692.7" y="613.0" width="284.7" height="257.0" fill="url(#g2)"/>
+<rect x="977.4" y="601.4" width="288.8" height="268.6" fill="url(#g3)"/>
+<rect x="1266.2" y="340.0" width="261.4" height="530.0" fill="url(#g4)"/>
+<rect x="1527.5" y="362.9" width="313.5" height="507.1" fill="url(#g5)"/>
+<path d="M132.0 870.0L1841.0 870.0" stroke="#26324d" stroke-width="2"/>
+<path d="M132.0 783.5L175.0 783.5" stroke="#26324d" stroke-width="2"/>
+<path d="M393.7 783.5L1841.0 783.5" stroke="#26324d" stroke-width="2"/>
+<path d="M132.0 697.1L156.0 697.1" stroke="#26324d" stroke-width="2"/>
+<path d="M291.1 697.1L436.4 697.1" stroke="#26324d" stroke-width="2"/>
+<path d="M655.0 697.1L1384.0 697.1" stroke="#26324d" stroke-width="2"/>
+<path d="M1829.2 697.1L1841.0 697.1" stroke="#26324d" stroke-width="2"/>
+<path d="M132.0 610.6L417.4 610.6" stroke="#26324d" stroke-width="2"/>
+<path d="M578.0 610.6L1384.0 610.6" stroke="#26324d" stroke-width="2"/>
+<path d="M1502.4 610.6L1841.0 610.6" stroke="#26324d" stroke-width="2"/>
+<path d="M132.0 524.2L1532.5 524.2" stroke="#26324d" stroke-width="2"/>
+<path d="M1834.0 524.2L1841.0 524.2" stroke="#26324d" stroke-width="2"/>
+<path d="M132.0 437.7L1532.5 437.7" stroke="#26324d" stroke-width="2"/>
+<path d="M1740.6 437.7L1841.0 437.7" stroke="#26324d" stroke-width="2"/>
+<path d="M132.0 351.3L1665.9 351.3" stroke="#26324d" stroke-width="2"/>
+<path d="M85.0 958.0L1841.0 958.0" stroke="#26324d" stroke-width="2"/>
+<path d="M170.0 734.5H431.4" stroke="#4eecd8" stroke-width="7" fill="none" stroke-linejoin="round"/>
+<path d="M431.4 734.5V650.0H692.7" stroke="#ff85b8" stroke-width="7" fill="none" stroke-linejoin="round"/>
+<path d="M692.7 650.0V613.0H977.4" stroke="#ff85b8" stroke-width="7" fill="none" stroke-linejoin="round"/>
+<path d="M977.4 613.0V601.4H1266.2" stroke="#ff85b8" stroke-width="7" fill="none" stroke-linejoin="round"/>
+<path d="M1266.2 601.4V340.0H1527.5" stroke="#7ab8ff" stroke-width="7" fill="none" stroke-linejoin="round"/>
+<path d="M1527.5 340.0V362.9H1841.0" stroke="#ffcb66" stroke-width="7" fill="none" stroke-linejoin="round"/>
+<circle cx="170.0" cy="734.5" r="20" fill="#4eecd8" opacity=".16"/><circle cx="170.0" cy="734.5" r="9" fill="#f5f5ff" stroke="#4eecd8" stroke-width="4"/>
+<circle cx="431.4" cy="650.0" r="20" fill="#ff85b8" opacity=".16"/><circle cx="431.4" cy="650.0" r="9" fill="#f5f5ff" stroke="#ff85b8" stroke-width="4"/>
+<circle cx="692.7" cy="613.0" r="20" fill="#ff85b8" opacity=".16"/><circle cx="692.7" cy="613.0" r="9" fill="#f5f5ff" stroke="#ff85b8" stroke-width="4"/>
+<circle cx="977.4" cy="601.4" r="20" fill="#ff85b8" opacity=".16"/><circle cx="977.4" cy="601.4" r="9" fill="#f5f5ff" stroke="#ff85b8" stroke-width="4"/>
+<circle cx="1266.2" cy="340.0" r="20" fill="#7ab8ff" opacity=".16"/><circle cx="1266.2" cy="340.0" r="9" fill="#f5f5ff" stroke="#7ab8ff" stroke-width="4"/>
+<circle cx="1527.5" cy="362.9" r="20" fill="#ffcb66" opacity=".16"/><circle cx="1527.5" cy="362.9" r="9" fill="#f5f5ff" stroke="#ffcb66" stroke-width="4"/>
+<text x="85.0" y="72.0" class="m b" font-size="24" fill="#4eecd8">DEEPSEEK-V4.1-FLASH    /    DEC 24–26, 2026</text>
+<text x="1841.0" y="72.0" class="m b" font-size="24" fill="#4eecd8" text-anchor="end">AMD STRIX HALO    •    GFX1151</text>
+<text x="81.0" y="184.0" class="s b" font-size="92" fill="#f5f5ff">3.7x faster 16K prefill in three days</text>
+<text x="85.0" y="246.0" class="s" font-size="28.5" fill="#a3aed0">VQ13-INT8 and MoE tiling doubled prefill to 621 tok/s. Bounded Replay doubled it again to 1,226 (1,173 stock 110 GB).</text>
+<text x="154.0" y="306.0" class="m b" font-size="20" fill="#a3aed0">PREFILL AT 16K  /  TOKENS PER SECOND</text>
+<text x="166.0" y="712.5" class="s b" font-size="46" fill="#4eecd8">313.5</text>
+<text x="185.0" y="776.5" class="m b" font-size="22" fill="#4eecd8">#24  Quat3rnion</text>
+<text x="185.0" y="808.5" class="s b" font-size="24" fill="#f5f5ff">1,024-token chunks</text>
+<text x="185.0" y="909.0" class="m b" font-size="22" fill="#a3aed0">DEC 24</text>
+<text x="427.4" y="628.0" class="s b" font-size="46" fill="#ff85b8">508.88</text>
+<text x="446.4" y="692.0" class="m b" font-size="22" fill="#ff85b8">#24  Quat3rnion</text>
+<text x="446.4" y="724.0" class="s b" font-size="24" fill="#f5f5ff">VQ13-INT8 + p2048</text>
+<text x="446.4" y="909.0" class="m b" font-size="22" fill="#a3aed0">DEC 25</text>
+<text x="688.7" y="591.0" class="s b" font-size="46" fill="#ff85b8">594.42</text>
+<text x="707.7" y="655.0" class="m b" font-size="22" fill="#ff85b8">#24  Quat3rnion</text>
+<text x="707.7" y="687.0" class="s b" font-size="24" fill="#f5f5ff">Coalesced Q + WMMA</text>
+<text x="707.7" y="909.0" class="m b" font-size="22" fill="#a3aed0">DEC 25</text>
+<text x="973.4" y="579.4" class="s b" font-size="46" fill="#ff85b8">621.45</text>
+<text x="992.4" y="643.4" class="m b" font-size="22" fill="#ff85b8">#24  Quat3rnion</text>
+<text x="992.4" y="675.4" class="s b" font-size="24" fill="#f5f5ff">MoE b3 + BF16 reduce</text>
+<text x="992.4" y="909.0" class="m b" font-size="22" fill="#a3aed0">DEC 25</text>
+<text x="1262.2" y="318.0" class="s b" font-size="46" fill="#7ab8ff">1,226.07</text>
+<text x="1281.2" y="382.0" class="m b" font-size="22" fill="#7ab8ff">#24  Quat3rnion</text>
+<text x="1281.2" y="414.0" class="s b" font-size="24" fill="#f5f5ff">Bounded Replay</text>
+<text x="1281.2" y="909.0" class="m b" font-size="22" fill="#a3aed0">DEC 25</text>
+<text x="1841.0" y="340.9" class="s b" font-size="66" fill="#ffcb66" text-anchor="end">1,173</text>
+<text x="1542.5" y="404.9" class="m b" font-size="22" fill="#ffcb66">#24  Quat3rnion</text>
+<text x="1542.5" y="436.9" class="s b" font-size="24" fill="#f5f5ff">Stock 110G pool</text>
+<text x="1542.5" y="498.9" class="m b" font-size="22" fill="#c4a7ff">#35  Quat3rnion</text>
+<text x="1542.5" y="530.9" class="s b" font-size="24" fill="#f5f5ff">1,191 at 19.5K; BB 1,108.</text>
+<text x="1542.5" y="909.0" class="m b" font-size="22" fill="#a3aed0">DEC 26</text>
+<text x="1394.0" y="591.0" class="s b" font-size="30" fill="#f5f5ff">2x from Bounded Decoder</text>
+<text x="1394.0" y="627.0" class="s b" font-size="30" fill="#f5f5ff">Replay</text>
+<text x="1394.0" y="663.0" class="s" font-size="25" fill="#a3aed0">Encoder-only chunks skip layers 20-39</text>
+<text x="1394.0" y="697.0" class="s" font-size="25" fill="#a3aed0">until the final replay window. Fits stock</text>
+<text x="1394.0" y="731.0" class="s" font-size="25" fill="#a3aed0">110 GB with L38-39 streamed.</text>
+<text x="105.0" y="877.0" class="m b" font-size="22" fill="#a3aed0" text-anchor="end">0</text>
+<text x="105.0" y="790.5" class="m b" font-size="22" fill="#a3aed0" text-anchor="end">200</text>
+<text x="105.0" y="704.1" class="m b" font-size="22" fill="#a3aed0" text-anchor="end">400</text>
+<text x="105.0" y="617.6" class="m b" font-size="22" fill="#a3aed0" text-anchor="end">600</text>
+<text x="105.0" y="531.2" class="m b" font-size="22" fill="#a3aed0" text-anchor="end">800</text>
+<text x="105.0" y="444.7" class="m b" font-size="22" fill="#a3aed0" text-anchor="end">1,000</text>
+<text x="105.0" y="358.3" class="m b" font-size="22" fill="#a3aed0" text-anchor="end">1,200</text>
+<text x="85.0" y="1001.0" class="s" font-size="24" fill="#a3aed0">Uncached ~16K-token prefill (16,075-17,000 tok) with NIAH PASS. Peak 1,226.07 (1,238.93 at p4096) used 116 GB resident; 1,173 runs inside stock 110 GB.</text>
+<text x="85.0" y="1040.0" class="m" font-size="21" fill="#a3aed0">github.com/peonist-ai/textiles   /   BetterBench cold prefill: 1,107.7 at 16K target, 1,128.9 tok/s at 64K target</text>
+</svg>
