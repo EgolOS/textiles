@@ -126,7 +126,7 @@ git -C repo add programs
 git -C repo -c user.name=test -c user.email=test@example.org commit -qm 'cache fixture'
 "${cli[@]}" Quat3rnion/nemochonk --dest ram --run
 grep -F 'HALOGEN_KV_SLOTS=4' invoked
-grep -F 'sha256:51ed7f47a4fa630d5f6ac5b196d3ea1a3c19a198ea8616fa06e2ef21535de3ba' invoked
+grep -F 'sha256:5ae3e6ddc246bc04defd8dd66355b4efb27ad9f33f4a71b79fa793316bf1250c' invoked
 if grep -Eq 'HALOGEN_(CACHE|ROPE_YARN|CTX)' invoked; then exit 1; fi
 cache="$tmp/private cache"
 "${cli[@]}" Quat3rnion/nemochonk --dest disk --cache-dir "$cache" --run
@@ -140,6 +140,17 @@ done
 test ! -e no/Quat3rnion/nemochonk
 if "${cli[@]}" User/Model --dest no --cache-dir "$tmp/other"; then exit 1; fi
 test ! -e "$tmp/other"
+
+# This fixture has no pinned pair of NemoChonk variants. Reject it,
+# other models and explicit weight overrides before any download.
+for options in "User/Model --dflash" "Quat3rnion/nemochonk --dflash" \
+               "Quat3rnion/nemochonk --dflash --weights User/Ready@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" \
+               "Quat3rnion/nemochonk --dflash-checkpoint missing.safetensors"; do
+    read -r -a arguments <<< "$options"
+    if "${cli[@]}" "${arguments[@]}" --dest invalid-dflash >rejected 2>&1; then exit 1; fi
+    grep -F -- '--dflash' rejected
+done
+test ! -e invalid-dflash
 
 # Image weights must be requested from the same prepared revision as the text model.
 python3 - "$script" <<'PY'

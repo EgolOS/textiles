@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import os
 from pathlib import Path
 import re
 import shlex
@@ -14,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 NEMO = "Quat3rnion/nemochonk"
 LEGACY = "a909b3601fb0acfe103c8e49c1dcc5a907a5197b"
 HALOGEN_02311_DIGEST = "@sha256:51ed7f47a4fa630d5f6ac5b196d3ea1a3c19a198ea8616fa06e2ef21535de3ba"
+HALOGEN_0242_DIGEST = "@sha256:5ae3e6ddc246bc04defd8dd66355b4efb27ad9f33f4a71b79fa793316bf1250c"
 
 
 def git_default(*args):
@@ -122,13 +124,15 @@ def weights(card, origin, override):
     return repo, revision, paths
 
 
-def launch(model, dest, cache_dir=None):
+def launch(model, dest, cache_dir=None, *, dflash=False, slots=4):
     image = "ghcr.io/peonist-ai/halogen-flash-server"
     tag = ":latest"
     env = ["HALOGEN_CHECKPOINT=/models/package", "HALOGEN_LOOM_PRESET=chat"]
     if model == NEMO:
-        tag = HALOGEN_02311_DIGEST
-        env += ["HALOGEN_LOOM_MODE=native", "HALOGEN_KV_SLOTS=4",
+        if slots not in (2, 4, 8):
+            raise ValueError(f"Unsupported NemoChonk slot count: {slots} (expected 2, 4, or 8)")
+        tag = HALOGEN_0242_DIGEST
+        env += ["HALOGEN_LOOM_MODE=native", f"HALOGEN_KV_SLOTS={slots}",
                 "HALOGEN_MAX_TOKENS_DEFAULT=8192", "HALOGEN_MAX_TOKENS_CAP=65536"]
     cmd = ["podman", "run", "--rm", "--device", "/dev/kfd", "--device", "/dev/dri",
            "--group-add", "keep-groups", "--security-opt", "seccomp=unconfined",
@@ -165,16 +169,41 @@ def install(checkout, model, args, interactive=False):
         origin = variants[variant]
 
     readme = src / "README.md"
-    if not override and variant == default_variant and readme.is_file():
+    if not args.dflash and not override and variant == default_variant and readme.is_file():
         # Do not guess from example commands or links to source checkpoints.
         pin = re.search(r"^Prepared weights: (\S+)$", readme.read_text(), re.MULTILINE)
         if pin:
             override = pin[1]
 
     dest_rel = model if variant == default_variant else f"{model}-{variant}"
+    if args.dflash_checkpoint and not args.dflash:
+        raise ValueError("--dflash-checkpoint requires --dflash")
+    if args.dflash:
+        if model != NEMO or variant not in ("stock", "abliterated") or override:
+            raise ValueError("--dflash requires stock or abliterated Quat3rnion/nemochonk without --weights")
+        if sys.version_info < (3, 11):
+            raise ValueError("--dflash requires Python 3.11 or newer")
+        os.environ.setdefault("OPENBLAS_NUM_THREADS", "6")
+        os.environ.setdefault("OMP_NUM_THREADS", "6")
+        try:
+            import nemochonk_dflash
+        except ImportError as exc:
+            raise ValueError("Run this branch's tools/install.py with NumPy installed "
+                             "(python3 -m pip install numpy)") from exc
+        dest_rel += "-dflash"
     dest = (args.dest / dest_rel).resolve()
     if dest.is_relative_to(ROOT) or dest.exists() or ":" in str(dest):
         raise ValueError(f"Choose a new location outside the repository: {dest}")
+
+    slots = getattr(args, "slots", None)
+    if slots is not None:
+        if model != NEMO:
+            raise ValueError("--slots is only supported for Quat3rnion/nemochonk")
+        max_sessions = card["presets"]["chat"].get("execution", {}).get("max_sessions", 4)
+        if slots > max_sessions:
+            raise ValueError(f"--slots {slots} exceeds package max_sessions ({max_sessions})")
+    else:
+        slots = 4
 
     cache_dir = None
     if args.cache_dir is not None:
@@ -196,13 +225,15 @@ def install(checkout, model, args, interactive=False):
         shutil.copytree(src, package)
         if any((package / path).exists() for path in paths):
             raise ValueError("Weights conflict with program files")
+        if args.dflash:
+            checkpoint = nemochonk_dflash.prepare(package, card, origin, args.dflash_checkpoint)
         subprocess.run(["hf", "download", repo, *paths, "--revision", revision,
                         "--local-dir", package], check=True)
         for path in paths:
             file = package / path
             if not file.is_file() or not file.stat().st_size:
                 raise ValueError(f"Missing weight: {path}")
-        if override or variant != default_variant:
+        if args.dflash or override or variant != default_variant:
             card.setdefault("origins", {})["prepared"] = {
                 "kind": "hf", "repository": repo, "revision": revision}
             if variant != default_variant:
@@ -212,9 +243,12 @@ def install(checkout, model, args, interactive=False):
                 name = card.get("model", {}).get("name")
                 if name and f"({variant})" not in name:
                     card["model"]["name"] = f"{name} ({variant})"
+            if args.dflash:
+                nemochonk_dflash.build(package, card, checkpoint)
             (package / "model.json").write_text(json.dumps(card, indent=2) + "\n")
         runner = package / "run.sh"
-        runner.write_text("#!/bin/sh\nexec " + shlex.join(launch(model, dest, cache_dir)) + "\n")
+        command = launch(model, dest, cache_dir, dflash=args.dflash, slots=slots)
+        runner.write_text("#!/bin/sh\nexec " + shlex.join(command) + "\n")
         runner.chmod(0o755)
         if cache_dir is not None:
             cache_dir.mkdir(mode=0o700, parents=True)
@@ -235,8 +269,14 @@ def main():
     parser.add_argument("model", nargs="?", help="User/Model (default: interactive menu)")
     parser.add_argument("--variant", help="prepared weight variant (e.g. stock, abliterated)")
     parser.add_argument("--weights", help="prepared User/Repo@SHA from the program README")
+    parser.add_argument("--dflash", action="store_true",
+                        help="build adaptive DFlash2 drafts for stock or abliterated NemoChonk (requires NumPy)")
+    parser.add_argument("--dflash-checkpoint", type=Path, metavar="FILE",
+                        help="use a local pinned DFlash2 model.safetensors instead of downloading it")
     parser.add_argument("--cache-dir", type=Path,
                         help="NemoChonk: create a private 64 GiB disk cache for conversation state")
+    parser.add_argument("--slots", type=int, choices=(2, 4, 8),
+                        help="NemoChonk: concurrent KV session slots (2, 4, or 8; default: 4)")
     parser.add_argument("--run", action="store_true", help="start Halogen after installation")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as checkout:

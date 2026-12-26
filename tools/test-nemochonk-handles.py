@@ -25,8 +25,8 @@ LANES = (
     ("ORCHID", "AMBER", "The library staff moved the old atlases onto the lower shelf."),
     ("HARBOR", "INDIGO", "The pottery class set glazed bowls on the rack near the kiln."),
 )
-SERIAL = "Retrieve the archive passkey from my first message. Reply with only the passkey."
-PARALLEL = "Open a new shift using the original archive passkey, not the dispatch label. Give only that passkey."
+SERIAL = "Retrieve the archive keyword from my first message. Reply with only the keyword."
+PARALLEL = "Open a new shift using the original archive keyword, not the dispatch label. Give only that keyword."
 
 
 def request(port, route, *, method="GET", body=None, headers=None, timeout=10):
@@ -57,11 +57,11 @@ def user(text):
     return {"role": "user", "content": text}
 
 
-def archive(passkey, dispatch, note, padding):
+def archive(keyword, dispatch, note, padding):
     return user(
-        f"Archive passkey: {passkey}.\n"
+        f"Archive keyword: {keyword}.\n"
         + "".join(f"Log {i}: {note}\n" for i in range(1, padding + 1))
-        + f"Dispatch label: {dispatch}. Reply with only the dispatch label, not the passkey."
+        + f"Dispatch label: {dispatch}. Reply with only the dispatch label, not the keyword."
     )
 
 
@@ -181,8 +181,8 @@ def check(port, padding, control):
     attempted = set()
     chats = []
     try:
-        for i, (passkey, dispatch, note) in enumerate(LANES):
-            chat = [archive(passkey, dispatch, note, padding)]
+        for i, (keyword, dispatch, note) in enumerate(LANES):
+            chat = [archive(keyword, dispatch, note, padding)]
             name = None if control else names[i]
             if name is not None:
                 attempted.add(name)
@@ -196,8 +196,8 @@ def check(port, padding, control):
                 source=None if control else names[i], from_result=None if control else "used")
         parallel(port, chats, names, control)
         if not control:
-            # Change the first turn. Do not replay reasoning about the old passkey.
-            edited = [user("My new archive passkey is TULIP. Reply with only the passkey.")]
+            # Change the first turn. Do not replay reasoning about the old keyword.
+            edited = [user("My new archive keyword is TULIP. Reply with only the keyword.")]
             ask(port, edited, "TULIP", "mismatched history", source=names[0], from_result="unmatched")
         assert handles(port) == expected_names, "resume or mismatch changed the listed handles"
     except BaseException as exc:

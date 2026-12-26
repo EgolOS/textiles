@@ -1,0 +1,81 @@
+kernel.def export("prompt_scatter_${rows}") @prompt_scatter_${rows}() {
+  %heads = index.constant 20 : index
+  %threads = index.constant 128 : index
+  %rows = index.constant ${rows} : index
+  %one = index.constant 1 : index
+  kernel.launch.config workgroups(%heads, %rows, %one) workgroup_size(%threads, %one, %one) : index
+} launch(%values: buffer, %norm: buffer, %angles: buffer, %metadata: buffer, %ring: buffer, %request: buffer) {
+  %o = index.constant 0 : offset
+  %x = buffer.view %values[%o] : buffer -> view<${rows}x20x128xf32>
+  %norms = buffer.view %norm[%o] : buffer -> view<5x128xf32>
+  %phase = buffer.view %angles[%o] : buffer -> view<${rows}x2x64xf32>
+  %m = buffer.view %metadata[%o] : buffer -> view<${rows}xi32>
+  %record_at = index.constant 16 : offset
+  %records = buffer.view %request[%record_at] : buffer -> view<8x9xi32>
+  %request_slot = view.load %records[0, 3] : view<8x9xi32> -> i32
+  %request_bound = scalar.assume %request_slot [range(%request_slot, 0, 7)] : i32
+  %active_request = index.cast %request_bound : i32 to index
+  %ring_at = index.constant 51036416 : offset
+  %y = buffer.view %ring[%ring_at] : buffer -> view<8x5x2048x4x128xbf16>
+  %row = kernel.workgroup.id<y> : index
+  %head = kernel.workgroup.id<x> : index
+  %lane = kernel.workitem.id<x> : index
+  %zero = scalar.constant 0 : i32
+  %pos = view.load %m[%row] : view<${rows}xi32> -> i32
+  %active = scalar.cmpi sge, %pos, %zero : i32
+  scf.if %active {
+    %mask = scalar.constant 2047 : i32
+    %ring_slot = scalar.andi %pos, %mask : i32
+    %bound = scalar.assume %ring_slot [range(%ring_slot, 0, 2047)] : i32
+    %slot = index.cast %bound : i32 to index
+    %four = index.constant 4 : index
+    %two = index.constant 2 : index
+    %half = index.constant 64 : index
+    %layer = index.div %head, %four : index
+    %stream = index.rem %head, %four : index
+    %is_key = index.cmp ult, %stream, %two : index
+    %raw = view.load %x[%row, %head, %lane] : view<${rows}x20x128xf32> -> f32
+    %fixed = scalar.fptrunc %raw : f32 to bf16
+    %stored = scf.if %is_key -> (bf16) {
+      %this = scalar.extf %fixed : bf16 to f32
+      %sqrt_sq = scalar.mulf %this, %this : f32
+      %sum = kernel.workgroup.reduce<addf> %sqrt_sq : f32
+      %fraction = scalar.constant 0.0078125 : f32
+      %eps = scalar.constant 0.000001 : f32
+      %mean = scalar.fmaf %sum, %fraction, %eps : f32
+      %inv = scalar.rsqrtf %mean : f32
+      %low = index.cmp ult, %lane, %half : index
+      %other = scf.if %low -> (index) {
+        %ind = index.add %lane, %half : index
+        scf.yield %ind : index
+      } else {
+        %ind = index.sub %lane, %half : index
+        scf.yield %ind : index
+      }
+      %peer_raw = view.load %x[%row, %head, %other] : view<${rows}x20x128xf32> -> f32
+      %peer_b = scalar.fptrunc %peer_raw : f32 to bf16
+      %peer = scalar.extf %peer_b : bf16 to f32
+      %gain = view.load %norms[%layer, %lane] : view<5x128xf32> -> f32
+      %other_gain = view.load %norms[%layer, %other] : view<5x128xf32> -> f32
+      %a = scalar.mulf %this, %inv : f32
+      %b = scalar.mulf %peer, %inv : f32
+      %q = scalar.mulf %a, %gain : f32
+      %r = scalar.mulf %b, %other_gain : f32
+      %freq = index.rem %lane, %half : index
+      %cos = view.load %phase[%row, 0, %freq] : view<${rows}x2x64xf32> -> f32
+      %sin = view.load %phase[%row, 1, %freq] : view<${rows}x2x64xf32> -> f32
+      %nsin = scalar.negf %sin : f32
+      %sign = scf.select %low, %nsin, %sin : f32
+      %first = scalar.mulf %q, %cos : f32
+      %second = scalar.mulf %r, %sign : f32
+      %rotated = scalar.addf %first, %second : f32
+      %w = scalar.fptrunc %rotated : f32 to bf16
+      scf.yield %w : bf16
+    } else {
+      scf.yield %fixed : bf16
+    }
+    view.store %stored, %y[%active_request, %layer, %slot, %stream, %lane] : bf16, view<8x5x2048x4x128xbf16>
+  }
+  kernel.return
+}
+
