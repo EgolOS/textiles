@@ -402,7 +402,7 @@ diff --git a/program/llm.loom b/program/llm.loom
 +// @dflash history.loom
 +
  command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %metadata: buffer, %origins: buffer, %arena: buffer, %tokens: buffer, %outputs: buffer) {
-+  %draft_descriptor_size = index.constant 16 : offset
++  %draft_descriptor_size = index.constant 48 : offset
 +  %draft_prior = buffer.alloca<global> align(16) %draft_descriptor_size : buffer
 +  kernel.launch @draft_begin_epoch(%residual, %draft_prior) : (buffer, buffer)
    %kv_pool = config.get @llm.pool : index
@@ -706,7 +706,7 @@ diff --git a/program/llm.loom b/program/llm.loom
 +// @dflash inputs.loom
 +
  command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %metadata: buffer, %origins: buffer, %arena: buffer, %tokens: buffer, %committed: buffer, %results: buffer) {
-+  %draft_descriptor_size = index.constant 16 : offset
++  %draft_descriptor_size = index.constant 48 : offset
 +  %draft_prior = buffer.alloca<global> align(16) %draft_descriptor_size : buffer
 +  kernel.launch @draft_begin_epoch(%residual, %draft_prior) : (buffer, buffer)
    %kv_pool = config.get @llm.pool : index
@@ -788,7 +788,7 @@ diff --git a/program/llm.loom b/program/llm.loom
    kernel.launch @spec_commit_replay(%origins, %metadata, %v8_pm, %committed, %v8_pairs, %arena, %v8_s29o) : (buffer, buffer, buffer, buffer, buffer, buffer, offset)
    kernel.launch @ctx_verify_c8(%v8_log, %v8_pm, %results, %residual) : (buffer, buffer, buffer, buffer)
 +  command.serial {
-+  kernel.launch @dflash_commit_map(%metadata, %v8_pm, %committed, %dc_freq, %dc_position, %dc_angles, %dc_active) : (buffer, buffer, buffer, view<256xi8>, buffer, buffer, buffer)
++  kernel.launch @dflash_commit_map(%metadata, %v8_pm, %committed, %dc_freq, %dc_position, %dc_angles, %dc_active, %v8_preds, %residual) : (buffer, buffer, buffer, view<256xi8>, buffer, buffer, buffer, buffer, buffer)
 +  kernel.launch @context_fc[%dc_active](%dc_fc, %dc_sf, %df_staged, %dc_sum) : [buffer](view<23592960xi8>, view<1474560xi8>, buffer, buffer)
 +  kernel.launch @context_norm[%dc_active](%dc_sum, %dc_norm, %dc_projected) : [buffer](buffer, view<12288xi8>, buffer)
 +  kernel.launch @context_kv[%dc_active](%dc_kv, %dc_sk, %dc_projected, %dc_mapped) : [buffer](view<3932160xi8>, view<245760xi8>, buffer, buffer)
@@ -1316,7 +1316,7 @@ diff --git a/program/llm.loom b/program/llm.loom
 
 
  command.def public @llm_seam() launch(%weights: buffer, %residual: buffer, %metadata: buffer, %origins: buffer, %arena: buffer, %tokens: buffer, %outputs: buffer) {
-+  %draft_descriptor_size = index.constant 16 : offset
++  %draft_descriptor_size = index.constant 48 : offset
 +  %draft_prior = buffer.alloca<global> align(16) %draft_descriptor_size : buffer
 +  kernel.launch @draft_reset_epoch(%residual, %draft_prior) : (buffer, buffer)
    %kv_pool = config.get @llm.pool : index
@@ -1325,20 +1325,21 @@ diff --git a/program/llm.loom b/program/llm.loom
 diff --git a/program/storage.loom b/program/storage.loom
 --- a/program/storage.loom
 +++ b/program/storage.loom
-@@ -122,7 +122,11 @@ func.def public @llm_storage(%maximum: i64, %span_capacity: i64, %context: i64,
+@@ -122,7 +122,12 @@ func.def public @llm_storage(%maximum: i64, %span_capacity: i64, %context: i64,
    %ctx_one = scalar.constant 57344 : i64
    %ctx_bytes = scalar.muli %span_capacity, %ctx_one : i64
    %extended = scalar.addi %residual_bytes, %ctx_bytes : i64
 -  %feedback_bytes = scalar.maxui %extended, %span_floor : i64
 +  // Reserve 16 x 10 MiB of draft K/V at byte 51249152 plus a 16-byte
 +  // descriptor. Clear feedback on allocation so the first epoch starts empty.
-+  %df_required = scalar.constant 219021328 : i64
++  // Also retain eight one-epoch draft hints, stored as token ID plus one.
++  %df_required = scalar.constant 219021360 : i64
 +  %df_extended = scalar.maxui %extended, %df_required : i64
 +  %feedback_bytes = scalar.maxui %df_extended, %span_floor : i64
    %header_bytes = scalar.constant 16 : i64
    // per span: the 36-byte plan record, a 4-byte table entry (M-RoPE offsets) and a 16-byte penalty record
    %record_bytes = scalar.constant 56 : i64
-@@ -132,7 +136,7 @@ func.def public @llm_storage(%maximum: i64, %span_capacity: i64, %context: i64,
+@@ -132,7 +137,7 @@ func.def public @llm_storage(%maximum: i64, %span_capacity: i64, %context: i64,
    %c3 = index.constant 3 : index
    %c4 = index.constant 4 : index
    %c5 = index.constant 5 : index

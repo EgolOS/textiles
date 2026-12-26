@@ -65,7 +65,10 @@ def check_package(tmp):
     assert text.count("kernel.launch @draft_publish_2048(") == 1
     end = 51249152 + 16 * 5 * 2048 * 4 * 128 * 2
     assert text.count(f"index.constant {end} : offset") == 5
-    assert f"scalar.constant {end + 16} : i64" in (package / "program/storage.loom").read_text()
+    assert text.count(f"index.constant {end + 16} : offset") == 1
+    assert text.count("%draft_descriptor_size = index.constant 48 : offset") == 3
+    assert "kernel.launch @graph_codebook_sample[%dg_route]" in text
+    assert f"scalar.constant {end + 48} : i64" in (package / "program/storage.loom").read_text()
 
     # git apply can exit successfully while skipping all files in a nested destination.
     checkout = tmp / "enclosing"
@@ -226,7 +229,8 @@ def kernel(text, name):
             "workgroups(%route_x,", f"workgroups({groups},"
         )
         body = header + "} launch(" + code
-    # The four-word descriptor can be tested without allocating 219 MB per case.
+    # Test the descriptor and its eight hints without allocating 219 MB per case.
+    body = body.replace("index.constant 219021328 : offset", "index.constant 16 : offset")
     return body.replace("index.constant 219021312 : offset", "index.constant 0 : offset")
 
 
@@ -297,6 +301,10 @@ def gpu_checks(text, tmp):
     def fill(n, value=-1):
         return np.full(n, value, "<i4")
 
+    def epoch(length, position, owner, seed, hints=()):
+        assert len(hints) <= 8
+        return ints(length, position, owner, seed, *hints, *([0] * (8 - len(hints))))
+
     # A short packet may refer to any of the 16 KV owners.
     for spans in (1, 2, 4, 8):
         case(f"warm_owners_{spans}")
@@ -354,8 +362,8 @@ def gpu_checks(text, tmp):
         data("omega", np.ones(64, "<f4"))
         data("positions", fill(2048, -7))
         data("phase", np.zeros(2048 * 128, "<f4"))
-        data("state", ints(512, begin, 0, 4279))
-        data("prior", fill(4))
+        data("state", epoch(512, begin, 0, 4279))
+        data("prior", fill(12))
         call("draft_begin_epoch", "state", "prior")
         call("dflash_prompt_map_2048", "meta", "omega", "positions", "phase")
         call("draft_publish_2048", "state", "prior", "meta", "positions")
@@ -375,8 +383,8 @@ def gpu_checks(text, tmp):
         # check.expect observes the final buffers. The next epoch has saved
         # the published descriptor in prior and cleared the live length.
         finish = begin + count if length else begin
-        check("prior", ints(length, finish, 0, 4279))
-        check("state", ints(0, finish, 0, 4279))
+        check("prior", epoch(length, finish, 0, 4279))
+        check("state", fill(12, 0))
         call("dflash_draft_metadata", "nextmeta", "tokens", "geo", "sampling", "flag")
         call("draft_limit_history", "prior", "nextmeta", "geo", "flag")
         check("geo", ints(length, start - length, 0))
@@ -393,8 +401,8 @@ def gpu_checks(text, tmp):
         case(f"prefill_tail_{tag}")
         data("first", metadata(0, 4096, credit=0, fresh=True, selected=sel_first))
         data("tail", metadata(4096, 1, credit=0, fresh=fresh, selected=True))
-        data("state", fill(4, 0))
-        data("prior", fill(4))
+        data("state", fill(12, 0))
+        data("prior", fill(12))
         data("omega", np.ones(64, "<f4"))
         for name, rows in (("first", 2048), ("tail", 8)):
             data(name + "_pos", fill(rows))
@@ -404,7 +412,7 @@ def gpu_checks(text, tmp):
             call(f"draft_publish_{rows}", "state", "prior", name, name + "_pos")
         if not sel_first:
             check("first_pos", fill(2048))
-        check("state", ints(retained, 4097, 0, 4279))
+        check("state", epoch(retained, 4097, 0, 4279))
         end()
 
     # Reassign the same physical slot, change the seed, skip a packet, wrap
@@ -429,15 +437,16 @@ def gpu_checks(text, tmp):
         data("pos", fill(8, -7))
         data("phase", np.zeros(8 * 128, "<f4"))
         data("active", fill(1, -7))
-        data("state", ints(length, prev_end, row, seed))
-        data("prior", fill(4))
+        data("state", epoch(length, prev_end, row, seed))
+        data("prior", fill(12))
         data("geo", ints(2048, 2048, 0))
         data("flag", ints(route))
         call("draft_begin_epoch", "state", "prior")
         call("draft_limit_history", "prior", "meta", "geo", "flag")
         check("geo", ints(valid, 4096 - valid, 0))
         check("flag", ints(route if valid else 0))
-        call("dflash_commit_map", "meta", "pack", "committed", "freq", "pos", "phase", "active")
+        data("pred", ints(19, 42, 57, 0, 0, 0, 0, 0))
+        call("dflash_commit_map", "meta", "pack", "committed", "freq", "pos", "phase", "active", "pred", "state")
         written = fill(8)
         if spans == 1:
             written[:3] = [4096, 4097, 4098]
@@ -445,12 +454,53 @@ def gpu_checks(text, tmp):
         check("active", ints(1 if spans == 1 else 0))
         call("draft_publish_8", "state", "prior", "meta", "pos")
         new_length = min(2048, valid + 3) if spans == 1 else 0
-        check("state", ints(new_length, 4099 if spans == 1 else 4096, 0, 4279))
+        # Verifier row 3 is live but uncommitted. ID zero is a real token.
+        hints = [1] if spans == 1 else []
+        check("state", epoch(new_length, 4099 if spans == 1 else 4096, 0, 4279, hints))
         end()
 
+    # The predictions of spare rows are passed to just the next call.
+    # No hint on a full commit, discontinuity without scatter or shared batch.
+    limit = 2
+    for start, live, done in [(0, 8, 1), (0, 4, 4), (1, 5, 3), (0, 3, 0), (0, 3, 1)]:
+        # Expectations read the final buffer. Isolate each state in its own case.
+        for transfers in range(3):
+            case(f"hints_{start}_{live}_{done}_{transfers}")
+            data("meta", metadata(4096, live, 1))
+            data("pack", ints(start + live, 0, start, 0, 0, 0, live, *([0] * 9)))
+            data("committed", metadata(4096, done, 1))
+            data("freq", np.ones(64, "<f4"))
+            data("pos", fill(8, -7))
+            data("phase", np.zeros(8 * 128, "<f4"))
+            pred = ints(31, 262143, 0, 4096, 1234, 12, 33, 18)
+            data("pred", pred)
+            data("state", epoch(2, 4096, 0, 4279, [9] * 8))
+            data("prior", fill(12))
+            call("draft_begin_epoch", "state", "prior")
+            data("active", fill(1, -7))
+            call("dflash_commit_map", "meta", "pack", "committed", "freq", "pos", "phase", "active", "pred", "state")
+            check("active", ints(int(done > 0)))
+            count = min(live - done, limit) if done else 0
+            hint_ids = pred[start + done : start + done + count] + 1
+            for _ in range(transfers):
+                call("draft_begin_epoch", "state", "prior")
+            saved = epoch(0, 0, 0, 0, hint_ids)
+            before = epoch(2, 4096, 0, 4279, [9] * 8)
+            check("state", saved if transfers == 0 else fill(12, 0))
+            check("prior", (before, saved, fill(12, 0))[transfers])
+            end()
+
+    case("hint_reset")
+    data("state", epoch(2, 4000, 1, 100, [65536] * 8))
+    data("prior", fill(12, 34))
+    call("draft_reset_epoch", "state", "prior")
+    check("state", fill(12, 0))
+    check("prior", fill(12, 0))
+    end()
+
     case("skipped_scatter")
-    data("state", ints(103, 103, 0, 4279))
-    data("prior", fill(4))
+    data("state", epoch(103, 103, 0, 4279))
+    data("prior", fill(12))
     call("draft_begin_epoch", "state", "prior")
     call("draft_begin_epoch", "state", "prior")
     data("geo", ints(103, 0, 0))
@@ -489,8 +539,8 @@ def gpu_checks(text, tmp):
         data("tok", tokens)
         data("need", fill(1))
         prev_end = len(history) - 1 if prior == "gap" else len(history)
-        data("state", ints(prev_end, prev_end, 15, 4279))
-        data("prior", fill(4))
+        data("state", epoch(prev_end, prev_end, 15, 4279))
+        data("prior", fill(12))
         if prior == "seam":
             call("draft_reset_epoch", "state", "prior")
         call("ngram_propose_1", "meta", "tok", "carry", "need", "state")
@@ -557,7 +607,7 @@ def gpu_checks(text, tmp):
             data("fresh", metadata(start, size=7 - start, owner=15, credit=0, fresh=start > 0))
             call("hist_append_multi", "fresh", "tokens", "carry")
         data("single", metadata(7, owner=15, seed=seed))
-        data("state", ints(1, 7, 15, seed))
+        data("state", epoch(1, 7, 15, seed))
         data("need", fill(1))
         call("ngram_propose_1", "single", "tokens", "carry", "need", "state")
         check("need", ints(wanted))
