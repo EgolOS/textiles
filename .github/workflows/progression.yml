@@ -1,0 +1,80 @@
+name: progression
+
+# Draws the charts in docs/progression/ again and puts them in the program READMEs.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - docs/progression/**/*.json
+      - tools/progression.py
+      - .github/workflows/progression.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write # push the charts
+  actions: write # start the check and index workflows
+  checks: read
+
+concurrency:
+  group: progression
+
+jobs:
+  embed:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Draw, check and push the charts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: bot/progression
+        run: |
+          set -euo pipefail
+          gh auth setup-git
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          trap 'git push --quiet origin --delete "$BRANCH" 2>/dev/null || true' EXIT
+
+          for attempt in 1 2 3; do
+            git fetch --quiet origin main
+            git checkout --quiet --detach --force FETCH_HEAD
+            python3 tools/progression.py --embed
+            git add docs/progression programs
+            if git diff --cached --quiet; then
+              echo "The charts are up to date."
+              exit 0
+            fi
+            git commit --quiet -m "docs: update progression charts"
+            sha=$(git rev-parse HEAD)
+
+            # main accepts only commits that passed "check". A push with this token
+            # starts no workflows, so run the check on a branch first.
+            git push --quiet --force origin "HEAD:refs/heads/$BRANCH"
+            gh workflow run check.yml --repo "$GITHUB_REPOSITORY" --ref "$BRANCH"
+            result=""
+            for _ in $(seq 60); do
+              sleep 5
+              result=$(gh api "repos/$GITHUB_REPOSITORY/commits/$sha/check-runs?check_name=check" \
+                --jq '.check_runs[0].conclusion // ""')
+              if [ -n "$result" ]; then break; fi
+            done
+            if [ "$result" != "success" ]; then
+              echo "::error::The check on $sha ended with: ${result:-no result after 5 minutes}"
+              exit 1
+            fi
+
+            if git push origin HEAD:refs/heads/main; then
+              # The index run of the previous commit can stop because main moved.
+              gh workflow run index.yml --repo "$GITHUB_REPOSITORY" --ref main
+              exit 0
+            fi
+            echo "The push failed on attempt $attempt. main may have moved."
+          done
+          echo "::error::Could not push the charts to main."
+          exit 1

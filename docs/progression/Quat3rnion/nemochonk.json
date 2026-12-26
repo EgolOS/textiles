@@ -1,0 +1,46 @@
+{
+  "name": "NemoChonk",
+  "hardware": ["AMD Strix Halo", "gfx1151"],
+  "charts": {
+    "decode": {
+      "title": "From 131 to 248 tokens per second",
+      "subtitle": "Four sessions took NemoChonk to the edge of 180. Eight sessions took it to 248.",
+      "metric": "Aggregate decode",
+      "unit": "tokens per second",
+      "milestones": [
+        {"value": 131.3, "date": "2026-12-22", "pr": 9, "author": "OffsiteGuru", "label": "Decode replay", "stage": "4 sessions"},
+        {"value": 164.48, "date": "2026-12-23", "pr": 15, "author": "OffsiteGuru", "label": "Parallel decode", "stage": "4 sessions"},
+        {"value": 175.49, "date": "2026-12-23", "pr": 17, "author": "Quat3rnion", "label": "WMMA decode", "stage": "4 sessions"},
+        {"value": 179.7, "date": "2026-12-25", "pr": 23, "author": "OffsiteGuru", "label": "Faster draft head", "stage": "4 sessions",
+         "also": [{"pr": 28, "author": "jaberrio", "label": "DFlash2 gained 3% solo."}]},
+        {"value": 247.67, "date": "2026-12-26", "pr": 29, "author": "OffsiteGuru", "label": "Eight sessions", "stage": "8 sessions"}
+      ],
+      "callouts": [
+        {"near": 17, "title": "Four sessions, one last push", "text": "From #17 to #23, the reported peak rose by just 4.21 tokens/s."},
+        {"near": 29, "title": "Twice the sessions", "text": "The reported peak rose by 67.97 tokens/s.", "width": 290}
+      ],
+      "footer": [
+        "Selected PR benchmarks  •  4 sessions through #23, 8 at #29. Workloads differ. The steps show milestones, not controlled speedups.",
+        "github.com/peonist-ai/textiles   /   247.67 tok/s with 8 sessions, default drafting"
+      ]
+    },
+    "prefill": {
+      "title": "2.5x faster prefill in eight days",
+      "subtitle": "WMMA kernels brought most of the gain on day two. Every step since has been a small one.",
+      "metric": "Prefill at 32K",
+      "unit": "tokens per second",
+      "milestones": [
+        {"value": 1032.37, "date": "2026-12-18", "pr": 1, "author": "Quat3rnion", "label": "Exact baseline", "stage": "exact"},
+        {"value": 2345.03, "date": "2026-12-19", "pr": 1, "author": "Quat3rnion", "label": "WMMA by default", "stage": "wmma"},
+        {"value": 2485.8, "date": "2026-12-19", "pr": 1, "author": "Quat3rnion", "label": "4,096-token chunks", "stage": "wmma"},
+        {"value": 2568, "date": "2026-12-21", "pr": 6, "author": "Quat3rnion", "label": "Leaner dense prefill", "stage": "wmma"},
+        {"value": 2593, "date": "2026-12-24", "pr": 18, "author": "OffsiteGuru", "label": "Fused GDP recurrence", "stage": "wmma"},
+        {"value": 2607.7, "date": "2026-12-26", "pr": 29, "author": "OffsiteGuru", "label": "More prefill overlap", "stage": "wmma"}
+      ],
+      "footer": [
+        "Selected PR and README benchmarks, one uncached prompt of about 32K tokens. Harnesses differ. The steps show milestones, not controlled speedups.",
+        "github.com/peonist-ai/textiles   /   #6 also reported 2,608 tok/s before prompt retention"
+      ]
+    }
+  }
+}

@@ -11,6 +11,11 @@ Read CONTRIBUTING.md before changing anything under `programs/`.
 - `bash tools/check.sh` must pass before you open the pull request.
 - To make an existing program faster, follow "Performance changes" in
   CONTRIBUTING.md and use `.github/PULL_REQUEST_TEMPLATE/performance.md`.
+- If the change sets a new best value on a chart in
+  `docs/progression/<author>/<program>.json`, append a milestone as
+  "Progression charts" in CONTRIBUTING.md says. Use only values that the pull
+  request reports. Do not edit the `.svg` files or the chart block in the
+  program README: CI writes them after the merge.
 
 ## Hard rules
 

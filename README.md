@@ -88,6 +88,7 @@ programs/<author>/<program>/   one Loom package per folder
   provenance.json              authors, license, sources, weights
 template/                      starting files for a new program
 docs/program-guide.md          how to set up and test a program
+docs/progression/              speed history and charts for each program
 tools/check.sh                 the checks every pull request runs
 tools/install.py               interactive installer and Halogen launcher
 tools/build-index.py           the program index Halogen Arena reads
