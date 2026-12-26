@@ -15,6 +15,7 @@ permissions:
   contents: write # push the charts
   actions: write # start the check and index workflows
   checks: read
+  statuses: write # report the check result, see below
 
 concurrency:
   group: progression
@@ -43,6 +44,7 @@ jobs:
 
           for attempt in 1 2 3; do
             git fetch --quiet origin main
+            base=$(git rev-parse FETCH_HEAD)
             git checkout --quiet --detach --force FETCH_HEAD
             python3 tools/progression.py --embed
             git add docs/progression programs
@@ -61,20 +63,31 @@ jobs:
             for _ in $(seq 60); do
               sleep 5
               result=$(gh api "repos/$GITHUB_REPOSITORY/commits/$sha/check-runs?check_name=check" \
-                --jq '.check_runs[0].conclusion // ""')
+                --jq '.check_runs[0] | select(.conclusion) | "\(.conclusion) \(.html_url)"')
               if [ -n "$result" ]; then break; fi
             done
-            if [ "$result" != "success" ]; then
+            if [ "${result%% *}" != "success" ]; then
               echo "::error::The check on $sha ended with: ${result:-no result after 5 minutes}"
               exit 1
             fi
+
+            # GitHub does not count a check from a workflow_dispatch run as the required
+            # check. Report its result as a commit status with the same name.
+            gh api "repos/$GITHUB_REPOSITORY/statuses/$sha" --silent \
+              -f state=success -f context=check -f target_url="${result#* }" \
+              -f description="Passed in a run that progression.yml started"
 
             if git push origin HEAD:refs/heads/main; then
               # The index run of the previous commit can stop because main moved.
               gh workflow run index.yml --repo "$GITHUB_REPOSITORY" --ref main
               exit 0
             fi
-            echo "The push failed on attempt $attempt. main may have moved."
+            tip=$(git ls-remote origin refs/heads/main | cut -f1)
+            if [ "$tip" = "$base" ]; then
+              echo "::error::GitHub rejected the push to main. See the message above."
+              exit 1
+            fi
+            echo "main moved during attempt $attempt."
           done
           echo "::error::Could not push the charts to main."
           exit 1
