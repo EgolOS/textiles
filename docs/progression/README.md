@@ -8,6 +8,8 @@ docs/progression/<author>/<program>.json           you write this
 docs/progression/<author>/<program>-<chart>.svg    the script writes one for each chart
 ```
 
+The chart design is by [@jaberrio](https://github.com/jaberrio).
+
 Keep these files out of the program folder. A change in that folder makes the
 measured speeds in the Arena index out of date.
 
