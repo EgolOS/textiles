@@ -87,3 +87,4 @@ Raw results: <!-- attach a zip with the raw base and head results -->
 - [ ] The parity tests run the new code path, and their outputs are not all zeros.
 - [ ] The 20-pass run covers the last commit that changes measured program code.
 - [ ] `tested_with` is current. For text programs, `reported` matches the table above.
+- [ ] Each new best value has a milestone in `docs/progression/<author>/<program>.json`, or there is none.

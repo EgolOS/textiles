@@ -164,9 +164,38 @@ To make an existing program faster, use the
 - **Published speeds.** A text program must update `reported` in
   `provenance.json` in a last commit, after the measurement. Use the 32K
   prefill, weighted single-stream decode and max_sessions rows.
+- **Progression charts.** If the pull request sets a new best value on a chart,
+  add a milestone to it. See [Progression charts](#progression-charts).
 
 The author supplies the matrix. The reviewer runs a smoke check: startup, T=0
 hashes, a long-context needle test and a few speeds.
+
+## Progression charts
+
+A program README can show how decode, prefill or other speeds improved. The data
+is in `docs/progression/<author>/<program>.json`. The
+[progression guide](docs/progression/README.md) lists the fields.
+
+- **When to add a milestone.** Add one to each chart where your result is better
+  than the last milestone and its verdict is "faster". Do not add noise, or a
+  component gain with no end-to-end gain. If no chart qualifies, change nothing.
+- **What to add.** Append `value`, `date`, `pr`, `author` and a short `label`.
+  Use the head value from your pull request, with the metric and prompt length
+  that the chart names. `date` is the day you add the milestone. `author` is your
+  GitHub handle.
+- **When the workload changes.** If you measured with more sessions or other
+  settings, give the milestone a new `stage` and state the difference in `footer`.
+- **Other text.** Read `title`, `subtitle`, `goal`, `callouts` and `footer`
+  again. Correct any text that your milestone makes wrong.
+- **When to commit.** Open the pull request first, because the milestone needs its
+  number. Add the milestone in a last commit, together with `reported`. If you
+  measure again, update the value.
+- **New charts.** A chart needs at least two milestones. A new program can add its
+  file when it has a second result.
+
+Change only the `.json` file. After the merge, CI draws the charts and updates the
+program README. To see a chart before that, run
+`python3 tools/progression.py <author>/<program>`.
 
 ## Before you open the pull request
 
