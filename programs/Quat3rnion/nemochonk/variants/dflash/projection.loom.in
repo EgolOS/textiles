@@ -44,7 +44,8 @@ kernel.def export("proj_${rows}_${cols}") @proj_${rows}_${cols}(%active: buffer)
   %bias = vector.splatf 8.0 : vector<16xf16>
   %seed = vector.splatf 0.0 : vector<8xf32>
   %init = vector.fragment<init> %seed shape [%c16, %c16] : vector<8xf32>
-  %result = scf.for %g = [%start_k to %end_k step %i1](%acc = %init : vector<8xf32>) -> (vector<8xf32>) {
+  %bytwo = index.constant 2 : index
+  %result = scf.for %g = [%start_k to %end_k step %i1](%acc = %init : vector<8xf32>) -> (vector<8xf32>) unroll(%bytwo) schedule(recurrence) {
     %ds = view.load %d[%tile, %g, %lane16] : view<${tiles}x${scales}x16xf16> -> f16
     %dv = vector.splat %ds : vector<16xf16>
     %code0 = vector.load %w[%tile, %g, 0, %lane16, 0] : view<${tiles}x${scales}x4x16x8xi8> -> vector<8xi8>
