@@ -109,6 +109,13 @@ def run(args, sources, name, rows, tmp, sizes, bench):
         assert json.loads(result.stdout)["sample_count"] == 2
         a, b = (np.load(tmp / f"{tag}_out.npy", mmap_mode="r") for tag in "ab")
         assert np.any(a != -1)
+        if name == "pp_linear_768x3072_2048_bf16":
+            # W1 reads the even and odd columns as separate K16 fragments.
+            def logical(raw, source):
+                if "%wc_0 = index.add %nc_0, %first" in kernel(source, name):
+                    return raw.view("<u2").reshape(-1, 2, 16).transpose(0, 2, 1).ravel()
+                return raw.view("<u2")
+            a, b = (logical(raw, src) for raw, src in zip((a, b), sources))
         np.testing.assert_array_equal(a, b)
         print(f"{name} {rows}: identical")
 

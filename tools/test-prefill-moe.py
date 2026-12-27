@@ -135,6 +135,8 @@ def module(src, tag, tmp, benchmark, s1_name="s1"):
     lines.append(f"check.case public @{tag}_case {{")
     for name, n in shapes.items():
         fname = s1_name if name == "s1" else name
+        if name == "x" and "%x0_k0 = vector.slice %act_k0[0]" in _extract_kernel(src, "pp_moe_w1"):
+            fname = "x_fragment"
         init = ("check.generate.fill value(-1)" if name in ("perm", "mid", "y", "out")
                 else f'check.file.read.npy path("{tmp / fname}.npy")')
         lines.append(f"  %{name} = {init} : tensor<{n}xi32>")
@@ -215,6 +217,9 @@ def run(args, tmp):
     for name, shape in (("x", (4096, 768)), ("norm", (768,))):
         bf = (rng.normal(size=shape).astype("<f4").view("<u4") >> 16).astype("<u2")
         np.save(tmp / name, bf.view("<i4").ravel())
+        if name == "x":
+            packed = bf.reshape(-1, 16, 2).transpose(0, 2, 1).copy()
+            np.save(tmp / "x_fragment", packed.view("<i4").ravel())
     np.save(tmp / "coeff", rng.uniform(.01, .2, 40960).astype("<f4").view("<i4"))
     base_src = args.baseline.read_text()
     cand_src = args.source.read_text()
