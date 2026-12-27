@@ -826,6 +826,24 @@ func.def @a_default_text(%r: buffer, %b: i64, %l: i64, %type: i64) -> (buffer) {
   func.return %result : buffer
 }
 
+// Number of Unicode code points in a UTF-8 buffer (continuation bytes 0x80-0xBF excluded).
+func.def @utf8_count(%text: buffer) -> (offset) {
+  %origin = index.constant 0 : offset
+  %c1 = index.constant 1 : offset
+  %mask = scalar.constant 192 : i32
+  %cont = scalar.constant 128 : i32
+  %length = buffer.length %text
+  %count = scf.for %i = [%origin to %length step %c1](%acc = %origin : offset) -> (offset) {
+    %byte = buffer.load.i8.u %text[%i]
+    %masked = scalar.andi %byte, %mask : i32
+    %is_cont = scalar.cmpi eq, %masked, %cont : i32
+    %inc = index.add %acc, %c1 : offset
+    %next = scf.select %is_cont, %acc, %inc : offset
+    scf.yield %next : offset
+  }
+  func.return %count : offset
+}
+
 // Renders a JSON schema type with the Apertus chat template's render_typescript_type
 // rules: type lists, oneOf variants, nullable suffixes, arrays (including any[] fallback
 // for long/object unions), enums and nested objects. Recursive via a_type itself.
@@ -893,7 +911,7 @@ func.def @a_type(%r: buffer, %b: i64, %l: i64) -> (buffer) {
       %is_i_boolean = func.call @equal(%itype, %t_boolean) : (buffer, buffer) -> (i1)
       %i_numeric = scalar.ori %is_i_number, %is_i_integer : i1
       %rec = func.call @a_type(%r, %ib_out, %il_out) : (buffer, i64, i64) -> (buffer)
-      %rec_length = buffer.length %rec
+      %rec_length = func.call @utf8_count(%rec) : (buffer) -> (offset)
       %rec_long = index.cmp ugt, %rec_length, %c50 : offset
       %oo = global.load @a_oo : buffer
       %is_oo = func.call @equal(%rec, %oo) : (buffer, buffer) -> (i1)
