@@ -26464,8 +26464,8 @@ kernel.def export("pp_linear_3072x3072_2048") @pp_linear_3072x3072_2048() {
   %len = view.load %meta[4] : view<6xi32> -> i32
   %id = kernel.workgroup.id<x> : index
   %sw = index.constant 4 : index
-  %rows = index.constant 8 : index
-  %span = index.constant 192 : index
+  %rows = index.constant 16 : index
+  %span = index.constant 384 : index
   %section = index.div %id, %span : index
   %local = index.rem %id, %span : index
   %group = index.div %local, %sw : index
@@ -27211,8 +27211,8 @@ kernel.def export("pp_linear_1536x3072_2048") @pp_linear_1536x3072_2048() {
   %len = view.load %meta[4] : view<6xi32> -> i32
   %id = kernel.workgroup.id<x> : index
   %sw = index.constant 4 : index
-  %rows = index.constant 8 : index
-  %span = index.constant 96 : index
+  %rows = index.constant 16 : index
+  %span = index.constant 192 : index
   %section = index.div %id, %span : index
   %local = index.rem %id, %span : index
   %group = index.div %local, %sw : index
@@ -28577,8 +28577,8 @@ kernel.def export("pp_linear_4096x3072_2048") @pp_linear_4096x3072_2048() {
   %len = view.load %meta[4] : view<6xi32> -> i32
   %id = kernel.workgroup.id<x> : index
   %sw = index.constant 4 : index
-  %rows = index.constant 8 : index
-  %span = index.constant 256 : index
+  %rows = index.constant 16 : index
+  %span = index.constant 512 : index
   %section = index.div %id, %span : index
   %local = index.rem %id, %span : index
   %group = index.div %local, %sw : index
@@ -29324,8 +29324,8 @@ kernel.def export("pp_linear_4096x3072_2048_act_pack") @pp_linear_4096x3072_2048
   %len = view.load %meta[4] : view<6xi32> -> i32
   %id = kernel.workgroup.id<x> : index
   %sw = index.constant 4 : index
-  %rows = index.constant 8 : index
-  %span = index.constant 256 : index
+  %rows = index.constant 16 : index
+  %span = index.constant 512 : index
   %section = index.div %id, %span : index
   %local = index.rem %id, %span : index
   %group = index.div %local, %sw : index
