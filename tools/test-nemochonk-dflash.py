@@ -92,12 +92,17 @@ def check_package(tmp):
     assert set(new) - set(old) == launches(text) - launches(base)
     # Apart from these scheduling directives, the reduction order and
     # projection source must match the existing verifier exactly.
-    mix = "v8c_moe_mix_norm_round"
+    mix, head = "v8c_moe_mix_norm_round", "v8c_q4_linear_262144x3072"
     clean_mix = new[mix].replace(" unroll(%chunk)", "")
     clean_mix, count = re.subn(r"(?m)^ +%chunk = index.constant 10 : index\n", "", clean_mix)
     assert count == 1 and clean_mix == old[mix]
+    clean_head, count = re.subn(r" pipeline\(%schedule[234]\)", "", new[head])
+    assert count == 3
+    clean_head, count = re.subn(r"(?m)^ +%schedule[234] = index.constant 2 : index\n", "", clean_head)
+    assert count == 3 and clean_head == old[head]
     assert {name for name in old if new.get(name) != old[name]} == {
         mix,
+        head,
         "hist_append_multi",
         "ngram_propose_1",
     }
