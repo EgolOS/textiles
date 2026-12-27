@@ -9148,6 +9148,15 @@ func.def inline @pp_moe_store_w1(%output: buffer, %base: index, %count: index, %
   %factor = scalar.constant 16.0 : f32
   %inv = scalar.constant 0.0625 : f32
   %block = index.div %col0, %c32 : index
+  // Match the two K16 fragments of W2 so consumers need no lane permutation.
+  %p2 = index.constant 2 : index
+  %p16 = index.constant 16 : index
+  %lane16 = index.rem %col0, %p16 : index
+  %lo = index.div %lane16, %p2 : index
+  %hi = index.rem %lane16, %p2 : index
+  %p8 = index.constant 8 : index
+  %pa = index.madd %hi, %p16, %lo : index
+  %pb = index.add %pa, %p8 : index
   %delta0 = index.constant 0 : index
   %row0 = index.add %delta0, %row_base : index
   %write0 = index.cmp ult, %row0, %count : index
@@ -9163,8 +9172,7 @@ func.def inline @pp_moe_store_w1(%output: buffer, %base: index, %count: index, %
     %v0_0pos = scalar.maxnumf %v0_0scaled, %bound : f32
     %v0_0sq = scalar.mulf %v0_0pos, %v0_0pos : f32
     %v0_0val = scalar.fptrunc %v0_0sq : f32 to bf16
-    %v0_0k = index.rem %col0, %c32 : index
-    view.store %v0_0val, %y[%block, %dst0, %v0_0k] : bf16, view<128x40960x32xbf16>
+    view.store %v0_0val, %y[%block, %dst0, %pa] : bf16, view<128x40960x32xbf16>
     %v0_1sum = vector.extract %sum0_1[0] : vector<8xf32> -> f32
     %v0_1bf = scalar.fptrunc %v0_1sum : f32 to bf16
     %v0_1f = scalar.extf %v0_1bf : bf16 to f32
@@ -9174,8 +9182,7 @@ func.def inline @pp_moe_store_w1(%output: buffer, %base: index, %count: index, %
     %v0_1pos = scalar.maxnumf %v0_1scaled, %bound : f32
     %v0_1sq = scalar.mulf %v0_1pos, %v0_1pos : f32
     %v0_1val = scalar.fptrunc %v0_1sq : f32 to bf16
-    %v0_1k = index.rem %col1, %c32 : index
-    view.store %v0_1val, %y[%block, %dst0, %v0_1k] : bf16, view<128x40960x32xbf16>
+    view.store %v0_1val, %y[%block, %dst0, %pb] : bf16, view<128x40960x32xbf16>
   }
   %delta1 = index.constant 2 : index
   %row1 = index.add %delta1, %row_base : index
@@ -9192,8 +9199,7 @@ func.def inline @pp_moe_store_w1(%output: buffer, %base: index, %count: index, %
     %v1_0pos = scalar.maxnumf %v1_0scaled, %bound : f32
     %v1_0sq = scalar.mulf %v1_0pos, %v1_0pos : f32
     %v1_0val = scalar.fptrunc %v1_0sq : f32 to bf16
-    %v1_0k = index.rem %col0, %c32 : index
-    view.store %v1_0val, %y[%block, %dst1, %v1_0k] : bf16, view<128x40960x32xbf16>
+    view.store %v1_0val, %y[%block, %dst1, %pa] : bf16, view<128x40960x32xbf16>
     %v1_1sum = vector.extract %sum0_1[1] : vector<8xf32> -> f32
     %v1_1bf = scalar.fptrunc %v1_1sum : f32 to bf16
     %v1_1f = scalar.extf %v1_1bf : bf16 to f32
@@ -9203,8 +9209,7 @@ func.def inline @pp_moe_store_w1(%output: buffer, %base: index, %count: index, %
     %v1_1pos = scalar.maxnumf %v1_1scaled, %bound : f32
     %v1_1sq = scalar.mulf %v1_1pos, %v1_1pos : f32
     %v1_1val = scalar.fptrunc %v1_1sq : f32 to bf16
-    %v1_1k = index.rem %col1, %c32 : index
-    view.store %v1_1val, %y[%block, %dst1, %v1_1k] : bf16, view<128x40960x32xbf16>
+    view.store %v1_1val, %y[%block, %dst1, %pb] : bf16, view<128x40960x32xbf16>
   }
   %delta2 = index.constant 4 : index
   %row2 = index.add %delta2, %row_base : index
@@ -9221,8 +9226,7 @@ func.def inline @pp_moe_store_w1(%output: buffer, %base: index, %count: index, %
     %v2_0pos = scalar.maxnumf %v2_0scaled, %bound : f32
     %v2_0sq = scalar.mulf %v2_0pos, %v2_0pos : f32
     %v2_0val = scalar.fptrunc %v2_0sq : f32 to bf16
-    %v2_0k = index.rem %col0, %c32 : index
-    view.store %v2_0val, %y[%block, %dst2, %v2_0k] : bf16, view<128x40960x32xbf16>
+    view.store %v2_0val, %y[%block, %dst2, %pa] : bf16, view<128x40960x32xbf16>
     %v2_1sum = vector.extract %sum0_1[2] : vector<8xf32> -> f32
     %v2_1bf = scalar.fptrunc %v2_1sum : f32 to bf16
     %v2_1f = scalar.extf %v2_1bf : bf16 to f32
@@ -9232,8 +9236,7 @@ func.def inline @pp_moe_store_w1(%output: buffer, %base: index, %count: index, %
     %v2_1pos = scalar.maxnumf %v2_1scaled, %bound : f32
     %v2_1sq = scalar.mulf %v2_1pos, %v2_1pos : f32
     %v2_1val = scalar.fptrunc %v2_1sq : f32 to bf16
-    %v2_1k = index.rem %col1, %c32 : index
-    view.store %v2_1val, %y[%block, %dst2, %v2_1k] : bf16, view<128x40960x32xbf16>
+    view.store %v2_1val, %y[%block, %dst2, %pb] : bf16, view<128x40960x32xbf16>
   }
   %delta3 = index.constant 6 : index
   %row3 = index.add %delta3, %row_base : index
@@ -9250,8 +9253,7 @@ func.def inline @pp_moe_store_w1(%output: buffer, %base: index, %count: index, %
     %v3_0pos = scalar.maxnumf %v3_0scaled, %bound : f32
     %v3_0sq = scalar.mulf %v3_0pos, %v3_0pos : f32
     %v3_0val = scalar.fptrunc %v3_0sq : f32 to bf16
-    %v3_0k = index.rem %col0, %c32 : index
-    view.store %v3_0val, %y[%block, %dst3, %v3_0k] : bf16, view<128x40960x32xbf16>
+    view.store %v3_0val, %y[%block, %dst3, %pa] : bf16, view<128x40960x32xbf16>
     %v3_1sum = vector.extract %sum0_1[3] : vector<8xf32> -> f32
     %v3_1bf = scalar.fptrunc %v3_1sum : f32 to bf16
     %v3_1f = scalar.extf %v3_1bf : bf16 to f32
@@ -9261,8 +9263,7 @@ func.def inline @pp_moe_store_w1(%output: buffer, %base: index, %count: index, %
     %v3_1pos = scalar.maxnumf %v3_1scaled, %bound : f32
     %v3_1sq = scalar.mulf %v3_1pos, %v3_1pos : f32
     %v3_1val = scalar.fptrunc %v3_1sq : f32 to bf16
-    %v3_1k = index.rem %col1, %c32 : index
-    view.store %v3_1val, %y[%block, %dst3, %v3_1k] : bf16, view<128x40960x32xbf16>
+    view.store %v3_1val, %y[%block, %dst3, %pb] : bf16, view<128x40960x32xbf16>
   }
   %delta4 = index.constant 8 : index
   %row4 = index.add %delta4, %row_base : index
@@ -9279,8 +9280,7 @@ func.def inline @pp_moe_store_w1(%output: buffer, %base: index, %count: index, %
     %v4_0pos = scalar.maxnumf %v4_0scaled, %bound : f32
     %v4_0sq = scalar.mulf %v4_0pos, %v4_0pos : f32
     %v4_0val = scalar.fptrunc %v4_0sq : f32 to bf16
-    %v4_0k = index.rem %col0, %c32 : index
-    view.store %v4_0val, %y[%block, %dst4, %v4_0k] : bf16, view<128x40960x32xbf16>
+    view.store %v4_0val, %y[%block, %dst4, %pa] : bf16, view<128x40960x32xbf16>
     %v4_1sum = vector.extract %sum0_1[4] : vector<8xf32> -> f32
     %v4_1bf = scalar.fptrunc %v4_1sum : f32 to bf16
     %v4_1f = scalar.extf %v4_1bf : bf16 to f32
@@ -9290,8 +9290,7 @@ func.def inline @pp_moe_store_w1(%output: buffer, %base: index, %count: index, %
     %v4_1pos = scalar.maxnumf %v4_1scaled, %bound : f32
     %v4_1sq = scalar.mulf %v4_1pos, %v4_1pos : f32
     %v4_1val = scalar.fptrunc %v4_1sq : f32 to bf16
-    %v4_1k = index.rem %col1, %c32 : index
-    view.store %v4_1val, %y[%block, %dst4, %v4_1k] : bf16, view<128x40960x32xbf16>
+    view.store %v4_1val, %y[%block, %dst4, %pb] : bf16, view<128x40960x32xbf16>
   }
   %delta5 = index.constant 10 : index
   %row5 = index.add %delta5, %row_base : index
@@ -9308,8 +9307,7 @@ func.def inline @pp_moe_store_w1(%output: buffer, %base: index, %count: index, %
     %v5_0pos = scalar.maxnumf %v5_0scaled, %bound : f32
     %v5_0sq = scalar.mulf %v5_0pos, %v5_0pos : f32
     %v5_0val = scalar.fptrunc %v5_0sq : f32 to bf16
-    %v5_0k = index.rem %col0, %c32 : index
-    view.store %v5_0val, %y[%block, %dst5, %v5_0k] : bf16, view<128x40960x32xbf16>
+    view.store %v5_0val, %y[%block, %dst5, %pa] : bf16, view<128x40960x32xbf16>
     %v5_1sum = vector.extract %sum0_1[5] : vector<8xf32> -> f32
     %v5_1bf = scalar.fptrunc %v5_1sum : f32 to bf16
     %v5_1f = scalar.extf %v5_1bf : bf16 to f32
@@ -9319,8 +9317,7 @@ func.def inline @pp_moe_store_w1(%output: buffer, %base: index, %count: index, %
     %v5_1pos = scalar.maxnumf %v5_1scaled, %bound : f32
     %v5_1sq = scalar.mulf %v5_1pos, %v5_1pos : f32
     %v5_1val = scalar.fptrunc %v5_1sq : f32 to bf16
-    %v5_1k = index.rem %col1, %c32 : index
-    view.store %v5_1val, %y[%block, %dst5, %v5_1k] : bf16, view<128x40960x32xbf16>
+    view.store %v5_1val, %y[%block, %dst5, %pb] : bf16, view<128x40960x32xbf16>
   }
   %delta6 = index.constant 12 : index
   %row6 = index.add %delta6, %row_base : index
@@ -9337,8 +9334,7 @@ func.def inline @pp_moe_store_w1(%output: buffer, %base: index, %count: index, %
     %v6_0pos = scalar.maxnumf %v6_0scaled, %bound : f32
     %v6_0sq = scalar.mulf %v6_0pos, %v6_0pos : f32
     %v6_0val = scalar.fptrunc %v6_0sq : f32 to bf16
-    %v6_0k = index.rem %col0, %c32 : index
-    view.store %v6_0val, %y[%block, %dst6, %v6_0k] : bf16, view<128x40960x32xbf16>
+    view.store %v6_0val, %y[%block, %dst6, %pa] : bf16, view<128x40960x32xbf16>
     %v6_1sum = vector.extract %sum0_1[6] : vector<8xf32> -> f32
     %v6_1bf = scalar.fptrunc %v6_1sum : f32 to bf16
     %v6_1f = scalar.extf %v6_1bf : bf16 to f32
@@ -9348,8 +9344,7 @@ func.def inline @pp_moe_store_w1(%output: buffer, %base: index, %count: index, %
     %v6_1pos = scalar.maxnumf %v6_1scaled, %bound : f32
     %v6_1sq = scalar.mulf %v6_1pos, %v6_1pos : f32
     %v6_1val = scalar.fptrunc %v6_1sq : f32 to bf16
-    %v6_1k = index.rem %col1, %c32 : index
-    view.store %v6_1val, %y[%block, %dst6, %v6_1k] : bf16, view<128x40960x32xbf16>
+    view.store %v6_1val, %y[%block, %dst6, %pb] : bf16, view<128x40960x32xbf16>
   }
   %delta7 = index.constant 14 : index
   %row7 = index.add %delta7, %row_base : index
@@ -9366,8 +9361,7 @@ func.def inline @pp_moe_store_w1(%output: buffer, %base: index, %count: index, %
     %v7_0pos = scalar.maxnumf %v7_0scaled, %bound : f32
     %v7_0sq = scalar.mulf %v7_0pos, %v7_0pos : f32
     %v7_0val = scalar.fptrunc %v7_0sq : f32 to bf16
-    %v7_0k = index.rem %col0, %c32 : index
-    view.store %v7_0val, %y[%block, %dst7, %v7_0k] : bf16, view<128x40960x32xbf16>
+    view.store %v7_0val, %y[%block, %dst7, %pa] : bf16, view<128x40960x32xbf16>
     %v7_1sum = vector.extract %sum0_1[7] : vector<8xf32> -> f32
     %v7_1bf = scalar.fptrunc %v7_1sum : f32 to bf16
     %v7_1f = scalar.extf %v7_1bf : bf16 to f32
@@ -9377,8 +9371,7 @@ func.def inline @pp_moe_store_w1(%output: buffer, %base: index, %count: index, %
     %v7_1pos = scalar.maxnumf %v7_1scaled, %bound : f32
     %v7_1sq = scalar.mulf %v7_1pos, %v7_1pos : f32
     %v7_1val = scalar.fptrunc %v7_1sq : f32 to bf16
-    %v7_1k = index.rem %col1, %c32 : index
-    view.store %v7_1val, %y[%block, %dst7, %v7_1k] : bf16, view<128x40960x32xbf16>
+    view.store %v7_1val, %y[%block, %dst7, %pb] : bf16, view<128x40960x32xbf16>
   }
   func.return
 }
@@ -12747,7 +12740,8 @@ kernel.def target(@qt_km_pf_w32) export("pp_moe_w2") @pp_moe_w2() {
         %act_k0 = vector.load %x[%j_k0, %slot, 0] : view<128x40960x32xbf16> -> vector<32xbf16>
         %act_k1 = vector.load %x[%j_k1, %slot, 0] : view<128x40960x32xbf16> -> vector<32xbf16>
         scf.if %valid {
-          %x0_k0, %x1_k0 = vector.deinterleave<0> %act_k0 : vector<32xbf16> -> vector<16xbf16>, vector<16xbf16>
+          %x0_k0 = vector.slice %act_k0[0] : vector<32xbf16> -> vector<16xbf16>
+          %x1_k0 = vector.slice %act_k0[16] : vector<32xbf16> -> vector<16xbf16>
           %x0part0_k0 = vector.slice %x0_k0[0] : vector<16xbf16> -> vector<8xbf16>
           vector.store %x0part0_k0, %lds[0, 0, %tid, 0] : vector<8xbf16>, view<2x4x128x8xbf16>
           %x0part1_k0 = vector.slice %x0_k0[8] : vector<16xbf16> -> vector<8xbf16>
@@ -12784,7 +12778,8 @@ kernel.def target(@qt_km_pf_w32) export("pp_moe_w2") @pp_moe_w2() {
         %u_k1 = scalar.extui %sb_k1 : i8 to i32
         %act_k2 = vector.load %x[%j_k2, %slot, 0] : view<128x40960x32xbf16> -> vector<32xbf16>
         scf.if %valid {
-          %x0_k1, %x1_k1 = vector.deinterleave<0> %act_k1 : vector<32xbf16> -> vector<16xbf16>, vector<16xbf16>
+          %x0_k1 = vector.slice %act_k1[0] : vector<32xbf16> -> vector<16xbf16>
+          %x1_k1 = vector.slice %act_k1[16] : vector<32xbf16> -> vector<16xbf16>
           %x0part0_k1 = vector.slice %x0_k1[0] : vector<16xbf16> -> vector<8xbf16>
           vector.store %x0part0_k1, %lds[1, 0, %tid, 0] : vector<8xbf16>, view<2x4x128x8xbf16>
           %x0part1_k1 = vector.slice %x0_k1[8] : vector<16xbf16> -> vector<8xbf16>
@@ -12821,7 +12816,8 @@ kernel.def target(@qt_km_pf_w32) export("pp_moe_w2") @pp_moe_w2() {
         %u_k2 = scalar.extui %sb_k2 : i8 to i32
         %act_k3 = vector.load %x[%j_k3, %slot, 0] : view<128x40960x32xbf16> -> vector<32xbf16>
         scf.if %valid {
-          %x0_k2, %x1_k2 = vector.deinterleave<0> %act_k2 : vector<32xbf16> -> vector<16xbf16>, vector<16xbf16>
+          %x0_k2 = vector.slice %act_k2[0] : vector<32xbf16> -> vector<16xbf16>
+          %x1_k2 = vector.slice %act_k2[16] : vector<32xbf16> -> vector<16xbf16>
           %x0part0_k2 = vector.slice %x0_k2[0] : vector<16xbf16> -> vector<8xbf16>
           vector.store %x0part0_k2, %lds[0, 0, %tid, 0] : vector<8xbf16>, view<2x4x128x8xbf16>
           %x0part1_k2 = vector.slice %x0_k2[8] : vector<16xbf16> -> vector<8xbf16>
@@ -12857,7 +12853,8 @@ kernel.def target(@qt_km_pf_w32) export("pp_moe_w2") @pp_moe_w2() {
         %next0_1_k2 = vector.mma %lhs1_0_k2, %rhs1_1_k2, %mid0_1_k2 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
         %u_k3 = scalar.extui %sb_k3 : i8 to i32
         scf.if %valid {
-          %x0_k3, %x1_k3 = vector.deinterleave<0> %act_k3 : vector<32xbf16> -> vector<16xbf16>, vector<16xbf16>
+          %x0_k3 = vector.slice %act_k3[0] : vector<32xbf16> -> vector<16xbf16>
+          %x1_k3 = vector.slice %act_k3[16] : vector<32xbf16> -> vector<16xbf16>
           %x0part0_k3 = vector.slice %x0_k3[0] : vector<16xbf16> -> vector<8xbf16>
           vector.store %x0part0_k3, %lds[1, 0, %tid, 0] : vector<8xbf16>, view<2x4x128x8xbf16>
           %x0part1_k3 = vector.slice %x0_k3[8] : vector<16xbf16> -> vector<8xbf16>
@@ -12935,7 +12932,8 @@ kernel.def target(@qt_km_pf_w32) export("pp_moe_w2") @pp_moe_w2() {
         %act_k0 = vector.load %x[%j_k0, %slot, 0] : view<128x40960x32xbf16> -> vector<32xbf16>
         %act_k1 = vector.load %x[%j_k1, %slot, 0] : view<128x40960x32xbf16> -> vector<32xbf16>
         scf.if %valid {
-          %x0_k0, %x1_k0 = vector.deinterleave<0> %act_k0 : vector<32xbf16> -> vector<16xbf16>, vector<16xbf16>
+          %x0_k0 = vector.slice %act_k0[0] : vector<32xbf16> -> vector<16xbf16>
+          %x1_k0 = vector.slice %act_k0[16] : vector<32xbf16> -> vector<16xbf16>
           %x0part0_k0 = vector.slice %x0_k0[0] : vector<16xbf16> -> vector<8xbf16>
           vector.store %x0part0_k0, %lds[0, 0, %tid, 0] : vector<8xbf16>, view<2x4x128x8xbf16>
           %x0part1_k0 = vector.slice %x0_k0[8] : vector<16xbf16> -> vector<8xbf16>
@@ -12984,7 +12982,8 @@ kernel.def target(@qt_km_pf_w32) export("pp_moe_w2") @pp_moe_w2() {
         %u_k1 = scalar.extui %sb_k1 : i8 to i32
         %act_k2 = vector.load %x[%j_k2, %slot, 0] : view<128x40960x32xbf16> -> vector<32xbf16>
         scf.if %valid {
-          %x0_k1, %x1_k1 = vector.deinterleave<0> %act_k1 : vector<32xbf16> -> vector<16xbf16>, vector<16xbf16>
+          %x0_k1 = vector.slice %act_k1[0] : vector<32xbf16> -> vector<16xbf16>
+          %x1_k1 = vector.slice %act_k1[16] : vector<32xbf16> -> vector<16xbf16>
           %x0part0_k1 = vector.slice %x0_k1[0] : vector<16xbf16> -> vector<8xbf16>
           vector.store %x0part0_k1, %lds[1, 0, %tid, 0] : vector<8xbf16>, view<2x4x128x8xbf16>
           %x0part1_k1 = vector.slice %x0_k1[8] : vector<16xbf16> -> vector<8xbf16>
@@ -13033,7 +13032,8 @@ kernel.def target(@qt_km_pf_w32) export("pp_moe_w2") @pp_moe_w2() {
         %u_k2 = scalar.extui %sb_k2 : i8 to i32
         %act_k3 = vector.load %x[%j_k3, %slot, 0] : view<128x40960x32xbf16> -> vector<32xbf16>
         scf.if %valid {
-          %x0_k2, %x1_k2 = vector.deinterleave<0> %act_k2 : vector<32xbf16> -> vector<16xbf16>, vector<16xbf16>
+          %x0_k2 = vector.slice %act_k2[0] : vector<32xbf16> -> vector<16xbf16>
+          %x1_k2 = vector.slice %act_k2[16] : vector<32xbf16> -> vector<16xbf16>
           %x0part0_k2 = vector.slice %x0_k2[0] : vector<16xbf16> -> vector<8xbf16>
           vector.store %x0part0_k2, %lds[0, 0, %tid, 0] : vector<8xbf16>, view<2x4x128x8xbf16>
           %x0part1_k2 = vector.slice %x0_k2[8] : vector<16xbf16> -> vector<8xbf16>
@@ -13081,7 +13081,8 @@ kernel.def target(@qt_km_pf_w32) export("pp_moe_w2") @pp_moe_w2() {
         %next1_1_k2 = vector.mma %lhs1_1_k2, %rhs1_1_k2, %mid1_1_k2 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
         %u_k3 = scalar.extui %sb_k3 : i8 to i32
         scf.if %valid {
-          %x0_k3, %x1_k3 = vector.deinterleave<0> %act_k3 : vector<32xbf16> -> vector<16xbf16>, vector<16xbf16>
+          %x0_k3 = vector.slice %act_k3[0] : vector<32xbf16> -> vector<16xbf16>
+          %x1_k3 = vector.slice %act_k3[16] : vector<32xbf16> -> vector<16xbf16>
           %x0part0_k3 = vector.slice %x0_k3[0] : vector<16xbf16> -> vector<8xbf16>
           vector.store %x0part0_k3, %lds[1, 0, %tid, 0] : vector<8xbf16>, view<2x4x128x8xbf16>
           %x0part1_k3 = vector.slice %x0_k3[8] : vector<16xbf16> -> vector<8xbf16>
@@ -13175,7 +13176,8 @@ kernel.def target(@qt_km_pf_w32) export("pp_moe_w2") @pp_moe_w2() {
         %act_k0 = vector.load %x[%j_k0, %slot, 0] : view<128x40960x32xbf16> -> vector<32xbf16>
         %act_k1 = vector.load %x[%j_k1, %slot, 0] : view<128x40960x32xbf16> -> vector<32xbf16>
         scf.if %valid {
-          %x0_k0, %x1_k0 = vector.deinterleave<0> %act_k0 : vector<32xbf16> -> vector<16xbf16>, vector<16xbf16>
+          %x0_k0 = vector.slice %act_k0[0] : vector<32xbf16> -> vector<16xbf16>
+          %x1_k0 = vector.slice %act_k0[16] : vector<32xbf16> -> vector<16xbf16>
           %x0part0_k0 = vector.slice %x0_k0[0] : vector<16xbf16> -> vector<8xbf16>
           vector.store %x0part0_k0, %lds[0, 0, %tid, 0] : vector<8xbf16>, view<2x4x128x8xbf16>
           %x0part1_k0 = vector.slice %x0_k0[8] : vector<16xbf16> -> vector<8xbf16>
@@ -13236,7 +13238,8 @@ kernel.def target(@qt_km_pf_w32) export("pp_moe_w2") @pp_moe_w2() {
         %u_k1 = scalar.extui %sb_k1 : i8 to i32
         %act_k2 = vector.load %x[%j_k2, %slot, 0] : view<128x40960x32xbf16> -> vector<32xbf16>
         scf.if %valid {
-          %x0_k1, %x1_k1 = vector.deinterleave<0> %act_k1 : vector<32xbf16> -> vector<16xbf16>, vector<16xbf16>
+          %x0_k1 = vector.slice %act_k1[0] : vector<32xbf16> -> vector<16xbf16>
+          %x1_k1 = vector.slice %act_k1[16] : vector<32xbf16> -> vector<16xbf16>
           %x0part0_k1 = vector.slice %x0_k1[0] : vector<16xbf16> -> vector<8xbf16>
           vector.store %x0part0_k1, %lds[1, 0, %tid, 0] : vector<8xbf16>, view<2x4x128x8xbf16>
           %x0part1_k1 = vector.slice %x0_k1[8] : vector<16xbf16> -> vector<8xbf16>
@@ -13297,7 +13300,8 @@ kernel.def target(@qt_km_pf_w32) export("pp_moe_w2") @pp_moe_w2() {
         %u_k2 = scalar.extui %sb_k2 : i8 to i32
         %act_k3 = vector.load %x[%j_k3, %slot, 0] : view<128x40960x32xbf16> -> vector<32xbf16>
         scf.if %valid {
-          %x0_k2, %x1_k2 = vector.deinterleave<0> %act_k2 : vector<32xbf16> -> vector<16xbf16>, vector<16xbf16>
+          %x0_k2 = vector.slice %act_k2[0] : vector<32xbf16> -> vector<16xbf16>
+          %x1_k2 = vector.slice %act_k2[16] : vector<32xbf16> -> vector<16xbf16>
           %x0part0_k2 = vector.slice %x0_k2[0] : vector<16xbf16> -> vector<8xbf16>
           vector.store %x0part0_k2, %lds[0, 0, %tid, 0] : vector<8xbf16>, view<2x4x128x8xbf16>
           %x0part1_k2 = vector.slice %x0_k2[8] : vector<16xbf16> -> vector<8xbf16>
@@ -13357,7 +13361,8 @@ kernel.def target(@qt_km_pf_w32) export("pp_moe_w2") @pp_moe_w2() {
         %next2_1_k2 = vector.mma %lhs1_2_k2, %rhs1_1_k2, %mid2_1_k2 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
         %u_k3 = scalar.extui %sb_k3 : i8 to i32
         scf.if %valid {
-          %x0_k3, %x1_k3 = vector.deinterleave<0> %act_k3 : vector<32xbf16> -> vector<16xbf16>, vector<16xbf16>
+          %x0_k3 = vector.slice %act_k3[0] : vector<32xbf16> -> vector<16xbf16>
+          %x1_k3 = vector.slice %act_k3[16] : vector<32xbf16> -> vector<16xbf16>
           %x0part0_k3 = vector.slice %x0_k3[0] : vector<16xbf16> -> vector<8xbf16>
           vector.store %x0part0_k3, %lds[1, 0, %tid, 0] : vector<8xbf16>, view<2x4x128x8xbf16>
           %x0part1_k3 = vector.slice %x0_k3[8] : vector<16xbf16> -> vector<8xbf16>
@@ -13467,7 +13472,8 @@ kernel.def target(@qt_km_pf_w32) export("pp_moe_w2") @pp_moe_w2() {
         %act_k0 = vector.load %x[%j_k0, %slot, 0] : view<128x40960x32xbf16> -> vector<32xbf16>
         %act_k1 = vector.load %x[%j_k1, %slot, 0] : view<128x40960x32xbf16> -> vector<32xbf16>
         scf.if %valid {
-          %x0_k0, %x1_k0 = vector.deinterleave<0> %act_k0 : vector<32xbf16> -> vector<16xbf16>, vector<16xbf16>
+          %x0_k0 = vector.slice %act_k0[0] : vector<32xbf16> -> vector<16xbf16>
+          %x1_k0 = vector.slice %act_k0[16] : vector<32xbf16> -> vector<16xbf16>
           %x0part0_k0 = vector.slice %x0_k0[0] : vector<16xbf16> -> vector<8xbf16>
           vector.store %x0part0_k0, %lds[0, 0, %tid, 0] : vector<8xbf16>, view<2x4x128x8xbf16>
           %x0part1_k0 = vector.slice %x0_k0[8] : vector<16xbf16> -> vector<8xbf16>
@@ -13540,7 +13546,8 @@ kernel.def target(@qt_km_pf_w32) export("pp_moe_w2") @pp_moe_w2() {
         %u_k1 = scalar.extui %sb_k1 : i8 to i32
         %act_k2 = vector.load %x[%j_k2, %slot, 0] : view<128x40960x32xbf16> -> vector<32xbf16>
         scf.if %valid {
-          %x0_k1, %x1_k1 = vector.deinterleave<0> %act_k1 : vector<32xbf16> -> vector<16xbf16>, vector<16xbf16>
+          %x0_k1 = vector.slice %act_k1[0] : vector<32xbf16> -> vector<16xbf16>
+          %x1_k1 = vector.slice %act_k1[16] : vector<32xbf16> -> vector<16xbf16>
           %x0part0_k1 = vector.slice %x0_k1[0] : vector<16xbf16> -> vector<8xbf16>
           vector.store %x0part0_k1, %lds[1, 0, %tid, 0] : vector<8xbf16>, view<2x4x128x8xbf16>
           %x0part1_k1 = vector.slice %x0_k1[8] : vector<16xbf16> -> vector<8xbf16>
@@ -13613,7 +13620,8 @@ kernel.def target(@qt_km_pf_w32) export("pp_moe_w2") @pp_moe_w2() {
         %u_k2 = scalar.extui %sb_k2 : i8 to i32
         %act_k3 = vector.load %x[%j_k3, %slot, 0] : view<128x40960x32xbf16> -> vector<32xbf16>
         scf.if %valid {
-          %x0_k2, %x1_k2 = vector.deinterleave<0> %act_k2 : vector<32xbf16> -> vector<16xbf16>, vector<16xbf16>
+          %x0_k2 = vector.slice %act_k2[0] : vector<32xbf16> -> vector<16xbf16>
+          %x1_k2 = vector.slice %act_k2[16] : vector<32xbf16> -> vector<16xbf16>
           %x0part0_k2 = vector.slice %x0_k2[0] : vector<16xbf16> -> vector<8xbf16>
           vector.store %x0part0_k2, %lds[0, 0, %tid, 0] : vector<8xbf16>, view<2x4x128x8xbf16>
           %x0part1_k2 = vector.slice %x0_k2[8] : vector<16xbf16> -> vector<8xbf16>
@@ -13685,7 +13693,8 @@ kernel.def target(@qt_km_pf_w32) export("pp_moe_w2") @pp_moe_w2() {
         %next3_1_k2 = vector.mma %lhs1_3_k2, %rhs1_1_k2, %mid3_1_k2 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
         %u_k3 = scalar.extui %sb_k3 : i8 to i32
         scf.if %valid {
-          %x0_k3, %x1_k3 = vector.deinterleave<0> %act_k3 : vector<32xbf16> -> vector<16xbf16>, vector<16xbf16>
+          %x0_k3 = vector.slice %act_k3[0] : vector<32xbf16> -> vector<16xbf16>
+          %x1_k3 = vector.slice %act_k3[16] : vector<32xbf16> -> vector<16xbf16>
           %x0part0_k3 = vector.slice %x0_k3[0] : vector<16xbf16> -> vector<8xbf16>
           vector.store %x0part0_k3, %lds[1, 0, %tid, 0] : vector<8xbf16>, view<2x4x128x8xbf16>
           %x0part1_k3 = vector.slice %x0_k3[8] : vector<16xbf16> -> vector<8xbf16>
@@ -13811,7 +13820,8 @@ kernel.def target(@qt_km_pf_w32) export("pp_moe_w2") @pp_moe_w2() {
         %act_k0 = vector.load %x[%j_k0, %slot, 0] : view<128x40960x32xbf16> -> vector<32xbf16>
         %act_k1 = vector.load %x[%j_k1, %slot, 0] : view<128x40960x32xbf16> -> vector<32xbf16>
         scf.if %valid {
-          %x0_k0, %x1_k0 = vector.deinterleave<0> %act_k0 : vector<32xbf16> -> vector<16xbf16>, vector<16xbf16>
+          %x0_k0 = vector.slice %act_k0[0] : vector<32xbf16> -> vector<16xbf16>
+          %x1_k0 = vector.slice %act_k0[16] : vector<32xbf16> -> vector<16xbf16>
           %x0part0_k0 = vector.slice %x0_k0[0] : vector<16xbf16> -> vector<8xbf16>
           vector.store %x0part0_k0, %lds[0, 0, %tid, 0] : vector<8xbf16>, view<2x4x128x8xbf16>
           %x0part1_k0 = vector.slice %x0_k0[8] : vector<16xbf16> -> vector<8xbf16>
@@ -13896,7 +13906,8 @@ kernel.def target(@qt_km_pf_w32) export("pp_moe_w2") @pp_moe_w2() {
         %u_k1 = scalar.extui %sb_k1 : i8 to i32
         %act_k2 = vector.load %x[%j_k2, %slot, 0] : view<128x40960x32xbf16> -> vector<32xbf16>
         scf.if %valid {
-          %x0_k1, %x1_k1 = vector.deinterleave<0> %act_k1 : vector<32xbf16> -> vector<16xbf16>, vector<16xbf16>
+          %x0_k1 = vector.slice %act_k1[0] : vector<32xbf16> -> vector<16xbf16>
+          %x1_k1 = vector.slice %act_k1[16] : vector<32xbf16> -> vector<16xbf16>
           %x0part0_k1 = vector.slice %x0_k1[0] : vector<16xbf16> -> vector<8xbf16>
           vector.store %x0part0_k1, %lds[1, 0, %tid, 0] : vector<8xbf16>, view<2x4x128x8xbf16>
           %x0part1_k1 = vector.slice %x0_k1[8] : vector<16xbf16> -> vector<8xbf16>
@@ -13981,7 +13992,8 @@ kernel.def target(@qt_km_pf_w32) export("pp_moe_w2") @pp_moe_w2() {
         %u_k2 = scalar.extui %sb_k2 : i8 to i32
         %act_k3 = vector.load %x[%j_k3, %slot, 0] : view<128x40960x32xbf16> -> vector<32xbf16>
         scf.if %valid {
-          %x0_k2, %x1_k2 = vector.deinterleave<0> %act_k2 : vector<32xbf16> -> vector<16xbf16>, vector<16xbf16>
+          %x0_k2 = vector.slice %act_k2[0] : vector<32xbf16> -> vector<16xbf16>
+          %x1_k2 = vector.slice %act_k2[16] : vector<32xbf16> -> vector<16xbf16>
           %x0part0_k2 = vector.slice %x0_k2[0] : vector<16xbf16> -> vector<8xbf16>
           vector.store %x0part0_k2, %lds[0, 0, %tid, 0] : vector<8xbf16>, view<2x4x128x8xbf16>
           %x0part1_k2 = vector.slice %x0_k2[8] : vector<16xbf16> -> vector<8xbf16>
@@ -14065,7 +14077,8 @@ kernel.def target(@qt_km_pf_w32) export("pp_moe_w2") @pp_moe_w2() {
         %next4_1_k2 = vector.mma %lhs1_4_k2, %rhs1_1_k2, %mid4_1_k2 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
         %u_k3 = scalar.extui %sb_k3 : i8 to i32
         scf.if %valid {
-          %x0_k3, %x1_k3 = vector.deinterleave<0> %act_k3 : vector<32xbf16> -> vector<16xbf16>, vector<16xbf16>
+          %x0_k3 = vector.slice %act_k3[0] : vector<32xbf16> -> vector<16xbf16>
+          %x1_k3 = vector.slice %act_k3[16] : vector<32xbf16> -> vector<16xbf16>
           %x0part0_k3 = vector.slice %x0_k3[0] : vector<16xbf16> -> vector<8xbf16>
           vector.store %x0part0_k3, %lds[1, 0, %tid, 0] : vector<8xbf16>, view<2x4x128x8xbf16>
           %x0part1_k3 = vector.slice %x0_k3[8] : vector<16xbf16> -> vector<8xbf16>
@@ -14207,7 +14220,8 @@ kernel.def target(@qt_km_pf_w32) export("pp_moe_w2") @pp_moe_w2() {
         %act_k0 = vector.load %x[%j_k0, %slot, 0] : view<128x40960x32xbf16> -> vector<32xbf16>
         %act_k1 = vector.load %x[%j_k1, %slot, 0] : view<128x40960x32xbf16> -> vector<32xbf16>
         scf.if %valid {
-          %x0_k0, %x1_k0 = vector.deinterleave<0> %act_k0 : vector<32xbf16> -> vector<16xbf16>, vector<16xbf16>
+          %x0_k0 = vector.slice %act_k0[0] : vector<32xbf16> -> vector<16xbf16>
+          %x1_k0 = vector.slice %act_k0[16] : vector<32xbf16> -> vector<16xbf16>
           %x0part0_k0 = vector.slice %x0_k0[0] : vector<16xbf16> -> vector<8xbf16>
           vector.store %x0part0_k0, %lds[0, 0, %tid, 0] : vector<8xbf16>, view<2x4x128x8xbf16>
           %x0part1_k0 = vector.slice %x0_k0[8] : vector<16xbf16> -> vector<8xbf16>
@@ -14304,7 +14318,8 @@ kernel.def target(@qt_km_pf_w32) export("pp_moe_w2") @pp_moe_w2() {
         %u_k1 = scalar.extui %sb_k1 : i8 to i32
         %act_k2 = vector.load %x[%j_k2, %slot, 0] : view<128x40960x32xbf16> -> vector<32xbf16>
         scf.if %valid {
-          %x0_k1, %x1_k1 = vector.deinterleave<0> %act_k1 : vector<32xbf16> -> vector<16xbf16>, vector<16xbf16>
+          %x0_k1 = vector.slice %act_k1[0] : vector<32xbf16> -> vector<16xbf16>
+          %x1_k1 = vector.slice %act_k1[16] : vector<32xbf16> -> vector<16xbf16>
           %x0part0_k1 = vector.slice %x0_k1[0] : vector<16xbf16> -> vector<8xbf16>
           vector.store %x0part0_k1, %lds[1, 0, %tid, 0] : vector<8xbf16>, view<2x4x128x8xbf16>
           %x0part1_k1 = vector.slice %x0_k1[8] : vector<16xbf16> -> vector<8xbf16>
@@ -14401,7 +14416,8 @@ kernel.def target(@qt_km_pf_w32) export("pp_moe_w2") @pp_moe_w2() {
         %u_k2 = scalar.extui %sb_k2 : i8 to i32
         %act_k3 = vector.load %x[%j_k3, %slot, 0] : view<128x40960x32xbf16> -> vector<32xbf16>
         scf.if %valid {
-          %x0_k2, %x1_k2 = vector.deinterleave<0> %act_k2 : vector<32xbf16> -> vector<16xbf16>, vector<16xbf16>
+          %x0_k2 = vector.slice %act_k2[0] : vector<32xbf16> -> vector<16xbf16>
+          %x1_k2 = vector.slice %act_k2[16] : vector<32xbf16> -> vector<16xbf16>
           %x0part0_k2 = vector.slice %x0_k2[0] : vector<16xbf16> -> vector<8xbf16>
           vector.store %x0part0_k2, %lds[0, 0, %tid, 0] : vector<8xbf16>, view<2x4x128x8xbf16>
           %x0part1_k2 = vector.slice %x0_k2[8] : vector<16xbf16> -> vector<8xbf16>
@@ -14497,7 +14513,8 @@ kernel.def target(@qt_km_pf_w32) export("pp_moe_w2") @pp_moe_w2() {
         %next5_1_k2 = vector.mma %lhs1_5_k2, %rhs1_1_k2, %mid5_1_k2 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
         %u_k3 = scalar.extui %sb_k3 : i8 to i32
         scf.if %valid {
-          %x0_k3, %x1_k3 = vector.deinterleave<0> %act_k3 : vector<32xbf16> -> vector<16xbf16>, vector<16xbf16>
+          %x0_k3 = vector.slice %act_k3[0] : vector<32xbf16> -> vector<16xbf16>
+          %x1_k3 = vector.slice %act_k3[16] : vector<32xbf16> -> vector<16xbf16>
           %x0part0_k3 = vector.slice %x0_k3[0] : vector<16xbf16> -> vector<8xbf16>
           vector.store %x0part0_k3, %lds[1, 0, %tid, 0] : vector<8xbf16>, view<2x4x128x8xbf16>
           %x0part1_k3 = vector.slice %x0_k3[8] : vector<16xbf16> -> vector<8xbf16>
@@ -14659,7 +14676,8 @@ kernel.def target(@qt_km_pf_w32) export("pp_moe_w2") @pp_moe_w2() {
         %act_k0 = vector.load %x[%j_k0, %slot, 0] : view<128x40960x32xbf16> -> vector<32xbf16>
         %act_k1 = vector.load %x[%j_k1, %slot, 0] : view<128x40960x32xbf16> -> vector<32xbf16>
         scf.if %valid {
-          %x0_k0, %x1_k0 = vector.deinterleave<0> %act_k0 : vector<32xbf16> -> vector<16xbf16>, vector<16xbf16>
+          %x0_k0 = vector.slice %act_k0[0] : vector<32xbf16> -> vector<16xbf16>
+          %x1_k0 = vector.slice %act_k0[16] : vector<32xbf16> -> vector<16xbf16>
           %x0part0_k0 = vector.slice %x0_k0[0] : vector<16xbf16> -> vector<8xbf16>
           vector.store %x0part0_k0, %lds[0, 0, %tid, 0] : vector<8xbf16>, view<2x4x128x8xbf16>
           %x0part1_k0 = vector.slice %x0_k0[8] : vector<16xbf16> -> vector<8xbf16>
@@ -14780,7 +14798,8 @@ kernel.def target(@qt_km_pf_w32) export("pp_moe_w2") @pp_moe_w2() {
         %u_k1 = scalar.extui %sb_k1 : i8 to i32
         %act_k2 = vector.load %x[%j_k2, %slot, 0] : view<128x40960x32xbf16> -> vector<32xbf16>
         scf.if %valid {
-          %x0_k1, %x1_k1 = vector.deinterleave<0> %act_k1 : vector<32xbf16> -> vector<16xbf16>, vector<16xbf16>
+          %x0_k1 = vector.slice %act_k1[0] : vector<32xbf16> -> vector<16xbf16>
+          %x1_k1 = vector.slice %act_k1[16] : vector<32xbf16> -> vector<16xbf16>
           %x0part0_k1 = vector.slice %x0_k1[0] : vector<16xbf16> -> vector<8xbf16>
           vector.store %x0part0_k1, %lds[1, 0, %tid, 0] : vector<8xbf16>, view<2x4x128x8xbf16>
           %x0part1_k1 = vector.slice %x0_k1[8] : vector<16xbf16> -> vector<8xbf16>
@@ -14901,7 +14920,8 @@ kernel.def target(@qt_km_pf_w32) export("pp_moe_w2") @pp_moe_w2() {
         %u_k2 = scalar.extui %sb_k2 : i8 to i32
         %act_k3 = vector.load %x[%j_k3, %slot, 0] : view<128x40960x32xbf16> -> vector<32xbf16>
         scf.if %valid {
-          %x0_k2, %x1_k2 = vector.deinterleave<0> %act_k2 : vector<32xbf16> -> vector<16xbf16>, vector<16xbf16>
+          %x0_k2 = vector.slice %act_k2[0] : vector<32xbf16> -> vector<16xbf16>
+          %x1_k2 = vector.slice %act_k2[16] : vector<32xbf16> -> vector<16xbf16>
           %x0part0_k2 = vector.slice %x0_k2[0] : vector<16xbf16> -> vector<8xbf16>
           vector.store %x0part0_k2, %lds[0, 0, %tid, 0] : vector<8xbf16>, view<2x4x128x8xbf16>
           %x0part1_k2 = vector.slice %x0_k2[8] : vector<16xbf16> -> vector<8xbf16>
@@ -15021,7 +15041,8 @@ kernel.def target(@qt_km_pf_w32) export("pp_moe_w2") @pp_moe_w2() {
         %next7_1_k2 = vector.mma %lhs1_7_k2, %rhs1_1_k2, %mid7_1_k2 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
         %u_k3 = scalar.extui %sb_k3 : i8 to i32
         scf.if %valid {
-          %x0_k3, %x1_k3 = vector.deinterleave<0> %act_k3 : vector<32xbf16> -> vector<16xbf16>, vector<16xbf16>
+          %x0_k3 = vector.slice %act_k3[0] : vector<32xbf16> -> vector<16xbf16>
+          %x1_k3 = vector.slice %act_k3[16] : vector<32xbf16> -> vector<16xbf16>
           %x0part0_k3 = vector.slice %x0_k3[0] : vector<16xbf16> -> vector<8xbf16>
           vector.store %x0part0_k3, %lds[1, 0, %tid, 0] : vector<8xbf16>, view<2x4x128x8xbf16>
           %x0part1_k3 = vector.slice %x0_k3[8] : vector<16xbf16> -> vector<8xbf16>
