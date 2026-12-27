@@ -29,6 +29,15 @@ def constants(text):
 
 
 def check_tiles(k, columns):
+    if columns in (512, 768):
+        # Four 64x64 waves per tile for both narrow projections.
+        c = constants(k)
+        assert c["wg"] == c["bm"] == c["bn"] == 2*c["c64"] == 128
+        assert columns % (c["sw"]*c["bn"]) == 0
+        assert c["span"]*c["bn"] == columns*c["rows"]
+        assert c["gx"]*c["bm"]*c["bn"] == 4096*columns
+        assert "scf.if %active {" in k and "view.store" in k
+        return
     # Both schedules have the same launch grid. A short schedule only needs
     # to cover its cutoff; a long schedule must cover the entire chunk.
     head, schedules = k.split("  scf.if %short {")
@@ -50,7 +59,6 @@ def check_graph(src):
             assert src.count(f"kernel.launch @{name}(%{path}_") == count, name
         n = int(name.split("_")[2].split("x")[0])
         k = kernel(src, name)
-        assert "scf.if %short {" in k, f"missing adaptive tiles: {name}"
         check_tiles(k, n)
 
 
