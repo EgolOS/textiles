@@ -67,7 +67,7 @@ Tested with `halogen-flash-server 0.25.0` (Loom 0.3.0, `native` mode, model id
 `EgolOS/apertus-1-5-8b`):
 
 - `tools/check.sh` passes in the textiles repository.
-- Halogen starts the package in native mode: `ready in 2.1 s: rows 4, context
+- Halogen starts the package in native mode: `ready in 2.2 s: rows 4, context
   8192, prefix cache on, sessions 4`, `tool calls: format apertus`, and the
   sampler overlay applies.
 - Tool calls: a request with a `get_weather` schema returned
@@ -95,7 +95,10 @@ Tested with `halogen-flash-server 0.25.0` (Loom 0.3.0, `native` mode, model id
   assistant turn returns HTTP 400 `Tool message outside of assistant` like the
   template while a valid assistant `tool_calls` + `tool` chain still answers;
   and the Hermes text renderer skips tool entries with an empty member list
-  (non-object entries) instead of reading past an empty members buffer.
+  (non-object entries) instead of reading past an empty members buffer. A `tool` message after an
+  assistant message with plain content (no `tool_calls`) still returns HTTP
+  500 `JSON members require an object or array` (pre-existing engine
+  limitation; the template renders that history).
 - Clean install check: `tools/install.py` with the package on this branch
   downloaded the 5,059,027,136-byte weight into the package root (sha256
   matched) and the installed package served the 0.25.0 tool-call, follow-up,
