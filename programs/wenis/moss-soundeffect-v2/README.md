@@ -7,7 +7,19 @@ Generates **48 kHz mono** sound effects (0.5–30.0 s) using:
 - **WanAudioModel 1.3B** BF16 Flow-Matching DiT (64x128 K64 WMMA GEMM, channel-major V FlashAttention, fused norms, optional TeaCache step skipping, and multi-row GPU batching up to `B = 2` concurrent requests across 4 resident slots)
 - **DAC 48 kHz** FP32 audio VAE decoder with bit-exact short-clip receptive-field cropping
 
-## Prepare weights
+## Download the prepared package
+
+[peonist-ai/moss-soundeffect-v2-loom](https://huggingface.co/peonist-ai/moss-soundeffect-v2-loom) holds the program with its weights already prepared. It needs no PyTorch.
+
+```bash
+hf download peonist-ai/moss-soundeffect-v2-loom --local-dir "$HOME/models/moss-sfx-pkg"
+```
+
+Then go to [Run on halogen](#run-on-halogen). It needs a halogen-flash-server release after 0.24.2.
+
+## Prepare the weights yourself (optional)
+
+`prepare_weights.py` needs PyTorch, on the CPU only.
 
 Download the pinned upstream checkpoint (`517659da401f2702565ddafda9379efc7ccfc6ab`) and prepare the package into a working directory outside this repository:
 

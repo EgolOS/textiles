@@ -49,8 +49,8 @@ programs and weights that match the program's layout.
 NemoChonk requires 31 text files with in-place coalesced expert weights and
 `parameter/vision.safetensors`. The default is the public stock package.
 Use `--variant abliterated` for the public abliterated package, and `--slots 8`
-(default `4`, supports `2`, `4`, or `8`) for up to 8 concurrent sessions on
-Halogen 0.24.2. You can also
+or `--slots 16` (default `4`, supports `2`, `4`, `8`, or `16`) for up to 16
+concurrent sessions on Halogen 0.24.2. You can also
 [convert the source checkpoint](programs/Quat3rnion/nemochonk/README.md#prepare-a-local-package).
 
 NemoChonk keeps two prompt prefixes in memory by default. To keep text
@@ -88,6 +88,7 @@ programs/<author>/<program>/   one Loom package per folder
   provenance.json              authors, license, sources, weights
 template/                      starting files for a new program
 docs/program-guide.md          how to set up and test a program
+docs/progression/              speed history and charts for each program
 tools/check.sh                 the checks every pull request runs
 tools/install.py               interactive installer and Halogen launcher
 tools/build-index.py           the program index Halogen Arena reads

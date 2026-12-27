@@ -59,11 +59,32 @@ def check_package(tmp):
     assert text.count("kernel.launch @draft_reset_epoch(") == 1
     assert text.count("kernel.launch @draft_begin_epoch(") == 2
     assert text.count("kernel.launch @draft_limit_history(") == 1
+    assert text.count("kernel.launch @v8_slot_w2(") == 28
+    for name in ("dsa32_carry_proj_knorm", "dsa32_carry_append"):
+        assert text.count(f"kernel.launch @{name}(") == base.count(f"kernel.launch @{name}(")
+    assert text.count("kernel.launch @joint_route(") == 28
+    assert text.count("kernel.launch @v8_moe_route_dedup(") == base.count("kernel.launch @v8_moe_route_dedup(") - 28
+    # Every new plan must feed W1 and the same slot IDs must feed W2.
+    calls = re.findall(r"kernel\.launch @(joint_route|v8_moe_w1|v8_slot_w2)\(([^)]+)\)", text)
+    for i, (name, args) in enumerate(calls):
+        if name != "joint_route":
+            continue
+        _, _, row, ids, _, plan = args.split(", ")
+        w1, w2 = calls[i + 1 : i + 3]
+        assert row == "%v8_row" and plan == "%v8_plan"
+        assert w1[0] == "v8_moe_w1" and w1[1].split(", ")[3] == plan
+        assert w2[0] == "v8_slot_w2" and w2[1].split(", ")[3] == ids
+        assert w2[1].split(", ")[5] == w1[1].split(", ")[2]
+    assert "kernel.launch @w2_cache_k(%w2_in, %output, %input)" in text
+    assert "%inoff_w2s = func.call @input" in (package / "weights.loom").read_text()
     assert text.count("kernel.launch @draft_publish_8(") == 4
     assert text.count("kernel.launch @draft_publish_2048(") == 1
-    end = 51036416 + 8 * 5 * 2048 * 4 * 128 * 2
+    end = 51249152 + 16 * 5 * 2048 * 4 * 128 * 2
     assert text.count(f"index.constant {end} : offset") == 5
-    assert f"scalar.constant {end + 16} : i64" in (package / "program/storage.loom").read_text()
+    assert text.count(f"index.constant {end + 16} : offset") == 1
+    assert text.count("%draft_descriptor_size = index.constant 48 : offset") == 3
+    assert "kernel.launch @graph_codebook_sample[%dg_route]" in text
+    assert f"scalar.constant {end + 48} : i64" in (package / "program/storage.loom").read_text()
 
     # git apply can exit successfully while skipping all files in a nested destination.
     checkout = tmp / "enclosing"
@@ -71,7 +92,7 @@ def check_package(tmp):
     nested = checkout / "models" / "staged"
     shutil.copytree(SOURCE, nested)
     draft.apply_sources(nested)
-    for path in ("program/llm.loom", "program/storage.loom", "program/control.loom"):
+    for path in ("program/llm.loom", "program/storage.loom", "program/control.loom", "weights.loom"):
         assert (package / path).read_bytes() != (SOURCE / path).read_bytes(), path
         assert (nested / path).read_bytes() == (package / path).read_bytes(), path
 
@@ -90,10 +111,35 @@ def check_package(tmp):
         return set(re.findall(r"kernel\.launch @(\w+)", source))
 
     assert set(new) - set(old) == launches(text) - launches(base)
+    first = "qt_prep_w1_scales_2b_k"
+    expected = old[first].replace("2730", "1706").replace("2,730", "1,706")
+    assert new[first] == expected
+    # Apart from these scheduling directives, the reduction order and
+    # projection source must match the existing verifier exactly.
+    mix, head = "v8c_moe_mix_norm_round", "v8c_q4_linear_262144x3072"
+    clean_mix = new[mix].replace(" unroll(%chunk)", "")
+    clean_mix, count = re.subn(r"(?m)^ +%chunk = index.constant 10 : index\n", "", clean_mix)
+    assert count == 1 and clean_mix == old[mix]
+    clean_head, count = re.subn(r" pipeline\(%schedule[234]\)", "", new[head])
+    assert count == 3
+    clean_head, count = re.subn(r"(?m)^ +%schedule[234] = index.constant 2 : index\n", "", clean_head)
+    assert count == 3 and clean_head == old[head]
     assert {name for name in old if new.get(name) != old[name]} == {
+        mix,
+        head,
+        "qt_prep_w1_scales_2b_k",
         "hist_append_multi",
         "ngram_propose_1",
+        "q1k_pick",
     }
+    # The extra predictor decides whether to offer more MTP guesses.
+    # Every retained proposal must use the same sampled shortlist entry.
+    pick = new["q1k_pick"]
+    assert "view.store %learn_keep, %write_id[0]" in pick
+    assert "scf.select %learn_drop, %learn_empty, %mapped : i32" in pick
+    assert "%mapped = func.call @q1k_id(%logits, %carry, %row, %entry)" in pick
+    assert "%learn_later = scalar.cmpi sgt, %slot32, %one32 : i32" in pick
+    assert "%learn_open = scalar.andi %learn_sampled, %ctl_on : i1" in pick
     assert base == (SOURCE / "program/llm.loom").read_text()
     return text
 
@@ -124,9 +170,10 @@ def check_install(tmp):
     for variant, suffix, origin_key, slots in (
         (None, "-dflash", "prepared", None),
         ("abliterated", "-abliterated-dflash", "prepared_abliterated", 8),
+        ("abliterated", "-abliterated-dflash", "prepared_abliterated", 16),
     ):
         args = SimpleNamespace(
-            dest=tmp / "models", variant=variant, weights=None, dflash=True,
+            dest=tmp / f"models-{slots or 'default'}", variant=variant, weights=None, dflash=True,
             dflash_checkpoint=tmp / "local.safetensors", cache_dir=None, slots=slots, run=False,
         )
         with (
@@ -188,7 +235,7 @@ def check_pack(tmp):
 
 
 def kernel(text, name):
-    start = text.index(f'kernel.def export("{name}")')
+    start = text.rindex("\nkernel.def ", 0, text.index(f'export("{name}") @{name}(')) + 1
     body = text[start : text.index("\n}", text.index("} launch(", start)) + 2]
     if "(%active: buffer)" in body:
         # loom-test cannot bind a launch-geometry argument. Use the enabled
@@ -202,12 +249,13 @@ def kernel(text, name):
             "workgroups(%route_x,", f"workgroups({groups},"
         )
         body = header + "} launch(" + code
-    # The four-word descriptor can be tested without allocating 135 MB per case.
-    return body.replace("index.constant 134922496 : offset", "index.constant 0 : offset")
+    # Test the descriptor and its eight hints without allocating 219 MB per case.
+    body = body.replace("index.constant 219021328 : offset", "index.constant 16 : offset")
+    return body.replace("index.constant 219021312 : offset", "index.constant 0 : offset")
 
 
 def metadata(start, size=8, spans=1, owner=0, seed=4279, credit=8, fresh=False, selected=True):
-    meta = np.zeros(76, "<i4")
+    meta = np.zeros(4 + 16 * 9, "<i4")
     meta[:4] = [spans, 2, 0, spans * size]
     flags = (1 if selected else 0) | (4 | (credit << 8) if credit else 0) | (64 if fresh else 0)
     for i in range(spans):
@@ -236,6 +284,8 @@ def gpu_checks(text, tmp):
         "draft_publish_2048",
         "ngram_propose_1",
         "hist_append_multi",
+        "warm8_pack",
+        "warm8_history",
     ):
         code.append(kernel(text, name))
     cases, types = [], {}
@@ -246,8 +296,7 @@ def gpu_checks(text, tmp):
 
     def data(name, value):
         arr = np.ascontiguousarray(value).reshape(-1)
-        assert arr.dtype in [np.dtype("float32"), np.dtype("int32")]
-        kind = "f32" if arr.dtype.kind == "f" else "i32"
+        kind = {"f": "f32", "i": "i32", "h": "i16", "b": "i8"}[arr.dtype.char]
         path = f"{len(cases)}_{name}.npy"
         np.save(tmp / path, arr)
         types[name] = f"tensor<{arr.size}x{kind}>"
@@ -270,6 +319,122 @@ def gpu_checks(text, tmp):
 
     def fill(n, value=-1):
         return np.full(n, value, "<i4")
+
+    def epoch(length, position, owner, seed, hints=()):
+        assert len(hints) <= 8
+        return ints(length, position, owner, seed, *hints, *([0] * (8 - len(hints))))
+
+    code.append(next(line for line in text.splitlines() if line.startswith("amdgpu.target<gfx11-generic> @qt_km_dec_w32 ")))
+    for match in re.finditer(r"^(?:low\.)?func.def inline .*?@qt_km_d\w+\(", text, re.M):
+        code.append(text[match.start() : text.index("\n}", match.end()) + 2])
+    start = text.index("func.def inline @w2_load_cached(")
+    code.append(text[start : text.index("\n}", start) + 2])
+    for name in ("v8_moe_dedup", "v8_moe_w2", "v8_slot_w2", "w2_cache_k"):
+        code.append(kernel(text, name))
+
+    for name in ("v8_moe_route", "v8_moe_route_dedup", "joint_route"):
+        code.append(kernel(text, name))
+
+    # Compare the selected IDs, exact gates and packed plan, including
+    # inactive rows, shared experts, ties and 80 distinct winners.
+    rng = np.random.default_rng(9385)
+    for live in range(13):
+        case(f"joint_route_{live}")
+        x = rng.normal(size=(8, 512)).astype("<f4")
+        bias = rng.uniform(-0.05, 0.05, size=512).astype("<f4")
+        rows = np.where(np.arange(8) < live, np.arange(8), -1).astype("<i4")
+        if live == 9:
+            x.fill(0)
+            bias.fill(0)
+        if live == 10:
+            x.fill(-100)
+            x[:, 502:] = 100
+        if live == 11:
+            x[1::2] = x[0]
+            rows[1::3] = -1
+        if live == 12:
+            x.fill(-1)
+            bias.fill(0)
+            for i in range(8):
+                x[i, 10 * i : 10 * i + 10] = 1
+        data("x", x)
+        data("bias", bias)
+        data("rows", rows)
+        for prefix in ("", "ref_"):
+            data(prefix + "ids", fill(80, -333))
+            data(prefix + "gate", np.full(80, -333, "<f4"))
+            data(prefix + "plan", fill(800, -333))
+        call("joint_route", "x", "bias", "rows", "ids", "gate", "plan")
+        call("v8_moe_route", "x", "bias", "rows", "ref_ids", "ref_gate")
+        call("v8_moe_dedup", "ref_ids", "ref_plan")
+        # The original fused router visits experts in a different order.
+        # Its per-slot weights must still agree bit for bit.
+        data("fused_gate", np.full(80, -333, "<f4"))
+        data("fused_plan", fill(800, -333))
+        call("v8_moe_route_dedup", "x", "bias", "rows", "fused_gate", "fused_plan")
+        code.append(f"  check.expect.bitwise actual(%gate) expected(%fused_gate) : {types['gate']}")
+        for name in ("ids", "gate", "plan"):
+            code.append(f"  check.expect.bitwise actual(%{name}) expected(%ref_{name}) : {types[name]}")
+        end()
+
+    # The same expert can appear in different slots, with disjoint nonzero
+    # inputs. Compare both FP32 K splits before mixing, including idle rows.
+    rng = np.random.default_rng(47)
+    for active in (3, 8):
+        case(f"slot_w2_{active}")
+        ids = fill(80).reshape(8, 10)
+        for i in range(active):
+            ids[i] = np.roll(np.arange(10) + i, 3 * i)
+        h = rng.uniform(0, 8, (8, 10, 4096)).astype("<f4")
+        h[rng.random(h.shape) < 0.88] = 0
+        h[0, :, :] = 0
+        h[1, :, 31::32] = 1
+        data("hidden", (h.view("<u4") >> 16).astype("<i2"))
+        data("weights", rng.integers(-128, 128, 17 * 1572864, dtype="i1"))
+        # Include ordinary cache hits, all-max codes, exceptions, and a raw W1 expert.
+        scales = rng.integers(119, 123, (512, 32, 4, 6, 128), dtype="i1")
+        scales[2].fill(122)
+        scales[3].fill(127)
+        scales[4, :, :, 2, 0] = 111
+        scales[5, :, :, 0, -1] = 126
+        data("scales", scales[:17])
+        data("source", scales.transpose(0, 3, 1, 4, 2))
+        shared = np.zeros(50333696, dtype="i1")
+        shared.view("<i4")[-512 + 6] = 1
+        data("cache", shared)
+        code.append("  %offset = check.literal value(0) : i64")
+        types["offset"] = "i64"
+        call("w2_cache_k", "offset", "cache", "source")
+        data("ids", ids)
+        data("plan", fill(800))
+        for out in ("grouped", "slot"):
+            data(out, np.full(8 * 2 * 10 * 768, -17, "<f4"))
+        call("v8_moe_dedup", "ids", "plan")
+        call("v8_moe_w2", "hidden", "weights", "scales", "plan", "grouped")
+        call("v8_slot_w2", "hidden", "weights", "scales", "ids", "slot", "cache")
+        code.append(f"  check.expect.bitwise actual(%slot) expected(%grouped) : {types['slot']}")
+        end()
+
+    # A short packet may refer to any of the 16 KV owners.
+    for spans in (1, 2, 4, 8):
+        case(f"warm_owners_{spans}")
+        meta = metadata(13, size=8 // spans, spans=spans, fresh=True)
+        owners = [15, 8, 7, 0, 12, 5, 1, 3][:spans]
+        meta[7 : 7 + 9 * spans : 9] = owners
+        data("meta", meta)
+        for name in ("raw", "pos", "row", "prev"):
+            data(name, fill(32))
+        data("pm", fill(4))
+        call("warm8_pack", "meta", "raw", "pos", "row", "prev", "pm")
+        check("row", ints(*np.repeat(owners, 8 // spans), *([-1] * 24)))
+        check("pm", ints(8, -1, -1, -1))
+        data("tokens", np.arange(32, dtype="<i4") + 4)
+        data("full", fill(16 * (332032 // 4), -7))
+        data("small", fill(16 * (332032 // 4), -7))
+        call("hist_append_multi", "meta", "tokens", "full")
+        call("warm8_history", "meta", "tokens", "small")
+        code.append(f"  check.expect.bitwise actual(%small) expected(%full) : {types['full']}")
+        end()
 
     case("shortlist_bounds_and_ties")
     counts = ints(0, 1, 255, 256, 257, 2048, 2049)
@@ -307,8 +472,8 @@ def gpu_checks(text, tmp):
         data("omega", np.ones(64, "<f4"))
         data("positions", fill(2048, -7))
         data("phase", np.zeros(2048 * 128, "<f4"))
-        data("state", ints(512, begin, 0, 4279))
-        data("prior", fill(4))
+        data("state", epoch(512, begin, 0, 4279))
+        data("prior", fill(12))
         call("draft_begin_epoch", "state", "prior")
         call("dflash_prompt_map_2048", "meta", "omega", "positions", "phase")
         call("draft_publish_2048", "state", "prior", "meta", "positions")
@@ -328,8 +493,8 @@ def gpu_checks(text, tmp):
         # check.expect observes the final buffers. The next epoch has saved
         # the published descriptor in prior and cleared the live length.
         finish = begin + count if length else begin
-        check("prior", ints(length, finish, 0, 4279))
-        check("state", ints(0, finish, 0, 4279))
+        check("prior", epoch(length, finish, 0, 4279))
+        check("state", fill(12, 0))
         call("dflash_draft_metadata", "nextmeta", "tokens", "geo", "sampling", "flag")
         call("draft_limit_history", "prior", "nextmeta", "geo", "flag")
         check("geo", ints(length, start - length, 0))
@@ -346,8 +511,8 @@ def gpu_checks(text, tmp):
         case(f"prefill_tail_{tag}")
         data("first", metadata(0, 4096, credit=0, fresh=True, selected=sel_first))
         data("tail", metadata(4096, 1, credit=0, fresh=fresh, selected=True))
-        data("state", fill(4, 0))
-        data("prior", fill(4))
+        data("state", fill(12, 0))
+        data("prior", fill(12))
         data("omega", np.ones(64, "<f4"))
         for name, rows in (("first", 2048), ("tail", 8)):
             data(name + "_pos", fill(rows))
@@ -357,7 +522,7 @@ def gpu_checks(text, tmp):
             call(f"draft_publish_{rows}", "state", "prior", name, name + "_pos")
         if not sel_first:
             check("first_pos", fill(2048))
-        check("state", ints(retained, 4097, 0, 4279))
+        check("state", epoch(retained, 4097, 0, 4279))
         end()
 
     # Reassign the same physical slot, change the seed, skip a packet, wrap
@@ -382,15 +547,16 @@ def gpu_checks(text, tmp):
         data("pos", fill(8, -7))
         data("phase", np.zeros(8 * 128, "<f4"))
         data("active", fill(1, -7))
-        data("state", ints(length, prev_end, row, seed))
-        data("prior", fill(4))
+        data("state", epoch(length, prev_end, row, seed))
+        data("prior", fill(12))
         data("geo", ints(2048, 2048, 0))
         data("flag", ints(route))
         call("draft_begin_epoch", "state", "prior")
         call("draft_limit_history", "prior", "meta", "geo", "flag")
         check("geo", ints(valid, 4096 - valid, 0))
         check("flag", ints(route if valid else 0))
-        call("dflash_commit_map", "meta", "pack", "committed", "freq", "pos", "phase", "active")
+        data("pred", ints(19, 42, 57, 0, 0, 0, 0, 0))
+        call("dflash_commit_map", "meta", "pack", "committed", "freq", "pos", "phase", "active", "pred", "state")
         written = fill(8)
         if spans == 1:
             written[:3] = [4096, 4097, 4098]
@@ -398,12 +564,53 @@ def gpu_checks(text, tmp):
         check("active", ints(1 if spans == 1 else 0))
         call("draft_publish_8", "state", "prior", "meta", "pos")
         new_length = min(2048, valid + 3) if spans == 1 else 0
-        check("state", ints(new_length, 4099 if spans == 1 else 4096, 0, 4279))
+        # Verifier row 3 is live but uncommitted. ID zero is a real token.
+        hints = [1] if spans == 1 else []
+        check("state", epoch(new_length, 4099 if spans == 1 else 4096, 0, 4279, hints))
         end()
 
+    # The predictions of spare rows are passed to just the next call.
+    # No hint on a full commit, discontinuity without scatter or shared batch.
+    limit = 2
+    for start, live, done in [(0, 8, 1), (0, 4, 4), (1, 5, 3), (0, 3, 0), (0, 3, 1)]:
+        # Expectations read the final buffer. Isolate each state in its own case.
+        for transfers in range(3):
+            case(f"hints_{start}_{live}_{done}_{transfers}")
+            data("meta", metadata(4096, live, 1))
+            data("pack", ints(start + live, 0, start, 0, 0, 0, live, *([0] * 9)))
+            data("committed", metadata(4096, done, 1))
+            data("freq", np.ones(64, "<f4"))
+            data("pos", fill(8, -7))
+            data("phase", np.zeros(8 * 128, "<f4"))
+            pred = ints(31, 262143, 0, 4096, 1234, 12, 33, 18)
+            data("pred", pred)
+            data("state", epoch(2, 4096, 0, 4279, [9] * 8))
+            data("prior", fill(12))
+            call("draft_begin_epoch", "state", "prior")
+            data("active", fill(1, -7))
+            call("dflash_commit_map", "meta", "pack", "committed", "freq", "pos", "phase", "active", "pred", "state")
+            check("active", ints(int(done > 0)))
+            count = min(live - done, limit) if done else 0
+            hint_ids = pred[start + done : start + done + count] + 1
+            for _ in range(transfers):
+                call("draft_begin_epoch", "state", "prior")
+            saved = epoch(0, 0, 0, 0, hint_ids)
+            before = epoch(2, 4096, 0, 4279, [9] * 8)
+            check("state", saved if transfers == 0 else fill(12, 0))
+            check("prior", (before, saved, fill(12, 0))[transfers])
+            end()
+
+    case("hint_reset")
+    data("state", epoch(2, 4000, 1, 100, [65536] * 8))
+    data("prior", fill(12, 34))
+    call("draft_reset_epoch", "state", "prior")
+    check("state", fill(12, 0))
+    check("prior", fill(12, 0))
+    end()
+
     case("skipped_scatter")
-    data("state", ints(103, 103, 0, 4279))
-    data("prior", fill(4))
+    data("state", epoch(103, 103, 0, 4279))
+    data("prior", fill(12))
     call("draft_begin_epoch", "state", "prior")
     call("draft_begin_epoch", "state", "prior")
     data("geo", ints(103, 0, 0))
@@ -431,19 +638,19 @@ def gpu_checks(text, tmp):
         )
     ):
         case(f"proposer_{i}_{prior}")
-        data("meta", metadata(len(history), size, owner=7, credit=credit, fresh=prior == "rebind"))
-        carry = np.zeros((8, 332032 // 4), "<i4")
-        carry[7, 331776 // 4 : 331776 // 4 + 4] = [len(history) - 2, score, 4279, 46170001]
+        data("meta", metadata(len(history), size, owner=15, credit=credit, fresh=prior == "rebind"))
+        carry = np.zeros((16, 332032 // 4), "<i4")
+        carry[15, 331776 // 4 : 331776 // 4 + 4] = [len(history) - 2, score, 4279, 46170001]
         if matched:
-            carry[7, 69632 // 4 : 69632 // 4 + len(history)] = history
+            carry[15, 69632 // 4 : 69632 // 4 + len(history)] = history
         data("carry", carry)
         tokens = fill(128)
         tokens[0] = 6
         data("tok", tokens)
         data("need", fill(1))
         prev_end = len(history) - 1 if prior == "gap" else len(history)
-        data("state", ints(prev_end, prev_end, 7, 4279))
-        data("prior", fill(4))
+        data("state", epoch(prev_end, prev_end, 15, 4279))
+        data("prior", fill(12))
         if prior == "seam":
             call("draft_reset_epoch", "state", "prior")
         call("ngram_propose_1", "meta", "tok", "carry", "need", "state")
@@ -502,15 +709,15 @@ def gpu_checks(text, tmp):
     # other row drains. Same-seed restore and fresh prompts both release it.
     for i, (seed, start, wanted) in enumerate(((4279, None, 5), (4280, None, 0), (4279, 0, 0), (4279, 6, 0))):
         case(f"mixed_to_solo_{i}")
-        data("multi", metadata(3, size=4, spans=2, owner=6))
+        data("multi", metadata(3, size=4, spans=2, owner=14))
         data("tokens", np.arange(32, dtype="<i4") + 4)
-        data("carry", np.zeros((8, 332032 // 4), "<i4"))
+        data("carry", np.zeros((16, 332032 // 4), "<i4"))
         call("hist_append_multi", "multi", "tokens", "carry")
         if start is not None:
-            data("fresh", metadata(start, size=7 - start, owner=7, credit=0, fresh=start > 0))
+            data("fresh", metadata(start, size=7 - start, owner=15, credit=0, fresh=start > 0))
             call("hist_append_multi", "fresh", "tokens", "carry")
-        data("single", metadata(7, owner=7, seed=seed))
-        data("state", ints(1, 7, 7, seed))
+        data("single", metadata(7, owner=15, seed=seed))
+        data("state", epoch(1, 7, 15, seed))
         data("need", fill(1))
         call("ngram_propose_1", "single", "tokens", "carry", "need", "state")
         check("need", ints(wanted))
@@ -533,7 +740,7 @@ def gpu_checks(text, tmp):
     assert report["sample_count"] == len(cases)
     assert not any(report[k] for k in ("failed_sample_count", "planning_issue_count", "skipped_case_count"))
     assert all(s["passed"] for s in report["samples"])
-    print(f"OK: {len(cases)} gfx1151 checks of shortlist, history, dispatch and n-gram fallback")
+    print(f"OK: {len(cases)} gfx1151 checks of W2, shortlist, history, dispatch and n-gram fallback")
 
 
 if __name__ == "__main__":

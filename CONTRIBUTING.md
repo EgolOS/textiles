@@ -132,6 +132,71 @@ new [release](https://github.com/peonist-ai/textiles/releases), tagged
    more, and so must `rows`. Without a limit, Loom can add rows until the
    program fails.
 
+## Performance changes
+
+To make an existing program faster, use the
+[performance template](.github/PULL_REQUEST_TEMPLATE/performance.md). Add
+`?template=performance.md` to the address of the new pull request page
+(`&template=performance.md` if the address already has a `?`), or run
+`gh pr create --template performance.md`.
+
+- **Commits.** A pull request can hold many optimizations. Give each one its
+  own commit, so that it can be measured and reverted alone.
+- **Measurements.** Run the full matrix in the template on base and head, back
+  to back, on one machine with the same settings. A quick run is enough for a
+  draft. Before merge, use 20 passes for single-stream decode
+  ([BetterBench](https://github.com/GGZ14/BetterBench) does this by default).
+  BetterBench does not measure decode at long context: state your method.
+- **Verdicts.** For single-stream decode, use the benchmark's significance
+  verdict. For other speed rows, run each side at least three times. Report a
+  change only if the ranges do not overlap. Otherwise, write "noise".
+- **Small gains are welcome.** If the end-to-end result is noise, give the
+  component gain and show that nothing got slower.
+- **Slower rows.** List each real slowdown under "Trade-offs". The program
+  owner must accept it before merge.
+- **Output changes.** Give each optimization a class: bit-exact, numerically
+  close or quality trade-off. The template lists the evidence for each. For a
+  numerically close change, the IFEval score must stay within its run-to-run
+  variation. State that variation.
+- **New commits.** If a later commit changes program code that the matrix runs,
+  measure head again. The base results stay valid if the machine and settings
+  are the same. Changes to tests, documents and provenance need no new run.
+- **Published speeds.** A text program must update `reported` in
+  `provenance.json` in a last commit, after the measurement. Use the 32K
+  prefill, weighted single-stream decode and max_sessions rows.
+- **Progression charts.** If the pull request sets a new best value on a chart,
+  add a milestone to it. See [Progression charts](#progression-charts).
+
+The author supplies the matrix. The reviewer runs a smoke check: startup, T=0
+hashes, a long-context needle test and a few speeds.
+
+## Progression charts
+
+A program README can show how decode, prefill or other speeds improved. The data
+is in `docs/progression/<author>/<program>.json`. The
+[progression guide](docs/progression/README.md) lists the fields.
+
+- **When to add a milestone.** Add one to each chart where your result is better
+  than the last milestone and its verdict is "faster". Do not add noise, or a
+  component gain with no end-to-end gain. If no chart qualifies, change nothing.
+- **What to add.** Append `value`, `date`, `pr`, `author` and a short `label`.
+  Use the head value from your pull request, with the metric and prompt length
+  that the chart names. `date` is the day you add the milestone. `author` is your
+  GitHub handle.
+- **When the workload changes.** If you measured with more sessions or other
+  settings, give the milestone a new `stage` and state the difference in `footer`.
+- **Other text.** Read `title`, `subtitle`, `goal`, `callouts` and `footer`
+  again. Correct any text that your milestone makes wrong.
+- **When to commit.** Open the pull request first, because the milestone needs its
+  number. Add the milestone in a last commit, together with `reported`. If you
+  measure again, update the value.
+- **New charts.** A chart needs at least two milestones. A new program can add its
+  file when it has a second result.
+
+Change only the `.json` file. After the merge, CI draws the charts and updates the
+program README. To see a chart before that, run
+`python3 tools/progression.py <author>/<program>`.
+
 ## Before you open the pull request
 
 ```

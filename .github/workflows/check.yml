@@ -4,6 +4,7 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch: # progression.yml checks its commit this way
 
 permissions:
   contents: read
@@ -18,9 +19,13 @@ jobs:
           fetch-depth: 0
       - run: bash tools/check.sh
       - run: python3 tools/test-index.py
+      - run: python3 tools/test-progression.py
+      # Reports bad chart data. progression.yml commits the result after the merge.
+      - run: python3 tools/progression.py --embed
+      - run: git checkout -- .
       - if: github.event_name == 'pull_request'
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: python3 tools/build-index.py --strict-since "$BASE"
-      - if: github.event_name == 'push'
+      - if: github.event_name != 'pull_request'
         run: python3 tools/build-index.py

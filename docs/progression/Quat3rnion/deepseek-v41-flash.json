@@ -1,0 +1,69 @@
+{
+  "name": "DeepSeek-V4.1-Flash",
+  "hardware": ["AMD Strix Halo", "gfx1151"],
+  "charts": {
+    "decode": {
+      "title": "From 20.0 to 34.3 tokens per second",
+      "subtitle": "VQ13-INT8 lifted target decode to 27.6. Confidence-gated DSpark reached 34.3 inside stock 110 GB.",
+      "metric": "Single-stream decode",
+      "unit": "tokens per second",
+      "milestones": [
+        {"value": 20.0, "date": "2026-12-23", "pr": 24, "author": "Quat3rnion", "label": "Initial Loom port", "stage": "d=0 1MAD13"},
+        {"value": 22.46, "date": "2026-12-24", "pr": 24, "author": "Quat3rnion", "label": "Vectorized Q4_K", "stage": "d=0 1MAD13"},
+        {"value": 24.9, "date": "2026-12-24", "pr": 24, "author": "Quat3rnion", "label": "Fused HC4 + MoE", "stage": "d=0 1MAD13"},
+        {"value": 27.14, "date": "2026-12-25", "pr": 24, "author": "Quat3rnion", "label": "VQ13-INT8 weights", "stage": "d=0 VQ13"},
+        {"value": 30.36, "date": "2026-12-25", "pr": 24, "author": "Quat3rnion", "label": "Stock 110G d=3", "stage": "stock 110G DSpark"},
+        {"value": 33.43, "date": "2026-12-26", "pr": 24, "author": "Quat3rnion", "label": "Gated DSpark d=5", "stage": "stock 110G DSpark"},
+        {"value": 34.28, "date": "2026-12-26", "pr": 24, "author": "Quat3rnion", "label": "WMMA16 + Split-K", "stage": "stock 110G DSpark",
+         "also": [{"pr": 35, "author": "Quat3rnion", "label": "Installer + BB 29.51 C1."}]}
+      ],
+      "callouts": [
+        {"title": "Full 129K vocab, stock 110 GB", "text": "No memory wrapper. Target d=0 hit 27.62 tok/s (+38% vs day 1); BetterBench C1 rose 27.28 to 29.51 tok/s.", "width": 440}
+      ],
+      "footer": [
+        "Short-context single-stream decode on Frame (gfx1151). d=0 1MAD13 through Dec 24, VQ13-INT8 on Dec 25, stock 110 GB DSpark d=3/d=5 through Dec 26.",
+        "github.com/peonist-ai/textiles   /   34.28 tok/s avg across 6 prompts (26.98-43.48), d=5, Halogen 0.24.2"
+      ]
+    },
+    "concurrency": {
+      "title": "4-client decode up 46% on BetterBench",
+      "subtitle": "Persistent p40 MoE, zero-lds_w Q4_K WMMA16, and adaptive draft caps lifted C4 from 31.9 to 46.7 tok/s.",
+      "metric": "4-client aggregate decode",
+      "unit": "tokens per second",
+      "milestones": [
+        {"value": 31.94, "date": "2026-12-25", "pr": 24, "author": "Quat3rnion", "label": "Stock 110G d=3 baseline", "stage": "4 sessions"},
+        {"value": 46.69, "date": "2026-12-26", "pr": 24, "author": "Quat3rnion", "label": "Wave 45F d=5 + p40 MoE", "stage": "4 sessions",
+         "also": [{"pr": 35, "author": "Quat3rnion", "label": "C1 26.6, C2 37.4, C8 46.6 tok/s."}]}
+      ],
+      "callouts": [
+        {"title": "Controlled BetterBench sweep", "text": "Both runs executed 48/48 requests with 0 errors on stock Halogen 0.24.2 (110 GB pool, HALOGEN_KV_SLOTS=4).", "width": 440}
+      ],
+      "footer": [
+        "BetterBench Quick concurrency sweep at level 4 (48 requests, temp 0.7, cold nonce) on Frame (gfx1151, stock 110 GB Halogen 0.24.2).",
+        "github.com/peonist-ai/textiles   /   bench.quaternion.sh/deepseek-v41-flash   /   +46.2% C4 aggregate"
+      ]
+    },
+    "prefill": {
+      "title": "3.7x faster 16K prefill in three days",
+      "subtitle": "VQ13-INT8 and MoE tiling doubled prefill to 621 tok/s. Bounded Replay doubled it again to 1,226 (1,173 stock 110 GB).",
+      "metric": "Prefill at 16K",
+      "unit": "tokens per second",
+      "milestones": [
+        {"value": 313.5, "date": "2026-12-24", "pr": 24, "author": "Quat3rnion", "label": "1,024-token chunks", "stage": "1MAD13"},
+        {"value": 508.88, "date": "2026-12-25", "pr": 24, "author": "Quat3rnion", "label": "VQ13-INT8 + p2048", "stage": "VQ13-INT8"},
+        {"value": 594.42, "date": "2026-12-25", "pr": 24, "author": "Quat3rnion", "label": "Coalesced Q + WMMA", "stage": "VQ13-INT8"},
+        {"value": 621.45, "date": "2026-12-25", "pr": 24, "author": "Quat3rnion", "label": "MoE b3 + BF16 reduce", "stage": "VQ13-INT8"},
+        {"value": 1226.07, "date": "2026-12-25", "pr": 24, "author": "Quat3rnion", "label": "Bounded Replay", "stage": "bounded replay"},
+        {"value": 1173, "date": "2026-12-26", "pr": 24, "author": "Quat3rnion", "label": "Stock 110G pool", "stage": "stock 110G",
+         "also": [{"pr": 35, "author": "Quat3rnion", "label": "1,191 at 19.5K; BB 1,108."}]}
+      ],
+      "callouts": [
+        {"title": "2x from Bounded Decoder Replay", "text": "Encoder-only chunks skip layers 20-39 until the final replay window. Fits stock 110 GB with L38-39 streamed.", "width": 460}
+      ],
+      "footer": [
+        "Uncached ~16K-token prefill (16,075-17,000 tok) with NIAH PASS. Peak 1,226.07 (1,238.93 at p4096) used 116 GB resident; 1,173 runs inside stock 110 GB.",
+        "github.com/peonist-ai/textiles   /   BetterBench cold prefill: 1,107.7 at 16K target, 1,128.9 tok/s at 64K target"
+      ]
+    }
+  }
+}
