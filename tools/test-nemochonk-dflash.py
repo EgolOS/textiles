@@ -59,6 +59,8 @@ def check_package(tmp):
     assert text.count("kernel.launch @draft_reset_epoch(") == 1
     assert text.count("kernel.launch @draft_begin_epoch(") == 2
     assert text.count("kernel.launch @draft_limit_history(") == 1
+    for name in ("dsa32_carry_proj_knorm", "dsa32_carry_append"):
+        assert text.count(f"kernel.launch @{name}(") == base.count(f"kernel.launch @{name}(")
     assert text.count("kernel.launch @draft_publish_8(") == 4
     assert text.count("kernel.launch @draft_publish_2048(") == 1
     end = 51249152 + 16 * 5 * 2048 * 4 * 128 * 2
@@ -258,6 +260,8 @@ def gpu_checks(text, tmp):
         "draft_publish_2048",
         "ngram_propose_1",
         "hist_append_multi",
+        "warm8_pack",
+        "warm8_history",
     ):
         code.append(kernel(text, name))
     cases, types = [], {}
@@ -292,6 +296,27 @@ def gpu_checks(text, tmp):
 
     def fill(n, value=-1):
         return np.full(n, value, "<i4")
+
+    # A short packet may refer to any of the 16 KV owners.
+    for spans in (1, 2, 4, 8):
+        case(f"warm_owners_{spans}")
+        meta = metadata(13, size=8 // spans, spans=spans, fresh=True)
+        owners = [15, 8, 7, 0, 12, 5, 1, 3][:spans]
+        meta[7 : 7 + 9 * spans : 9] = owners
+        data("meta", meta)
+        for name in ("raw", "pos", "row", "prev"):
+            data(name, fill(32))
+        data("pm", fill(4))
+        call("warm8_pack", "meta", "raw", "pos", "row", "prev", "pm")
+        check("row", ints(*np.repeat(owners, 8 // spans), *([-1] * 24)))
+        check("pm", ints(8, -1, -1, -1))
+        data("tokens", np.arange(32, dtype="<i4") + 4)
+        data("full", fill(16 * (332032 // 4), -7))
+        data("small", fill(16 * (332032 // 4), -7))
+        call("hist_append_multi", "meta", "tokens", "full")
+        call("warm8_history", "meta", "tokens", "small")
+        code.append(f"  check.expect.bitwise actual(%small) expected(%full) : {types['full']}")
+        end()
 
     case("shortlist_bounds_and_ties")
     counts = ints(0, 1, 255, 256, 257, 2048, 2049)
