@@ -88,6 +88,18 @@ Tested with `halogen-flash-server 0.25.0` (Loom 0.3.0, `native` mode, model id
   after the last declaration (template token IDs for `;`, `;\n` and `;\n\n`
   are 1059, 1365 and 1640; rendered prompts equal the template string and
   therefore its token IDs).
+- Chat-render fixes (verified on the probe package against the official
+  template): tool-schema string defaults escape exactly like the template's
+  `|tojson` filter (quotes, backslashes, control characters, UTF-8 and astral
+  characters produce identical prompt strings); a `tool` message outside an
+  assistant turn returns HTTP 400 `Tool message outside of assistant` like the
+  template while a valid assistant `tool_calls` + `tool` chain still answers;
+  and the Hermes text renderer skips tool entries with an empty member list
+  (non-object entries) instead of reading past an empty members buffer.
+- Other session limit: `HALOGEN_KV_SLOTS=2` starts cleanly (`rows 2, sessions 2`)
+  and answers correctly ("What is 6 * 7?" → "The answer is 42."; a weather
+  tool call and tool follow-up returned 200; a `tool` message outside an
+  assistant turn returned 400).
 - Four-session default: four simultaneous requests all returned HTTP 200
   (`ok`) in 2.53 s. More clients than rows: eight simultaneous requests all
   returned HTTP 200 in 5.24 s (two batches of four); in-flight and queued
@@ -108,6 +120,9 @@ Tested with `halogen-flash-server 0.25.0` (Loom 0.3.0, `native` mode, model id
   three-line haiku differed in line 3 with the same meaning (near-tie numeric
   difference from 80 quantized layers). The 70B eos token id in the GGUF is 2;
   this package uses 68 as required by the chat template.
+- xIELU parity: `expm1(min(x, eps))` uses a Taylor series for |x| < 1/32 and
+  `exp(x) - 1` otherwise; the kernel test passes at 3e-8 absolute tolerance on
+  near-zero inputs where the previous `exp(x) - 1` form failed (~2.4e-7 off).
 - Package preparation: `inspect_gguf.py` reports 804 tensors, 80 layers,
   H=8192, 64/8 heads, ffn 43008, vocab 131072, 80 xIELU values; tokenizer has
   131,072 tokens / 998 added control tokens.
