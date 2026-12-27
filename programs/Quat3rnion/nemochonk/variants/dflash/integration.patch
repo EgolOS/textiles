@@ -780,8 +780,8 @@ diff --git a/program/llm.loom b/program/llm.loom
    %apf_pref_t3724 = buffer.alloca<global> align(256) %apf_pref_t3724b : buffer
    %apf_slice4590off = index.constant 0 : offset
 @@ -178202,6 +178546,13 @@
-   kernel.launch @pp_nemo_write(%apf_pref_t3, %apf_pref_t13, %w1107, %w1108) : (buffer, buffer, view<6xi8>, view<6xi8>)
-   kernel.launch @pp_nemo_read(%apf_pref_t3, %w1109, %apf_pref_t7) : (buffer, view<6xi8>, buffer)
+   kernel.launch @pp_linear_3072x12288_2048(%apf_act_pack_x, %w1106bf, %apf_pref_t4595, %apf_tmeta) : (buffer, view<75497472xi8>, buffer, buffer)
+   kernel.launch @pp_final_residual(%apf_pref_t3, %apf_pref_t4595, %w1107, %w1108, %w1109, %apf_pref_t7) : (buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, buffer)
    kernel.launch @pp_nemo_norm_3072(%apf_pref_t7, %w1110, %apf_pref_t9) : (buffer, view<6144xi8>, buffer)
 +  kernel.launch @dflash_prompt_tap_4096(%apf_pref_t9, %metadata, %pp_4096_query, %pp_4096_layer4) : (buffer, buffer, buffer, index)
 +  kernel.launch @dflash_prompt_map_2048(%metadata, %pp_4096_freq, %pp_4096_pos, %pp_4096_angles) : (buffer, view<256xi8>, buffer, buffer)

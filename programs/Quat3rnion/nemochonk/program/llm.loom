@@ -36138,63 +36138,6 @@ kernel.def export("pp_nemo_embed") @pp_nemo_embed() {
   view.store %value, %h[%batch_id, 2, %i] : f32, view<4096x3x3072xf32>
   kernel.return
 }
-kernel.def export("pp_nemo_read") @pp_nemo_read() {
-  %groups = index.constant 12 : index
-  %threads = index.constant 256 : index
-  %literal_one = index.constant 1 : index
-  %batch = index.constant 4096 : index
-  kernel.launch.config workgroups(%groups, %literal_one, %batch) workgroup_size(%threads, %literal_one, %literal_one) : index
-} launch(%residual: buffer, %read_logit: buffer, %dst: buffer) {
-  %batch_id = kernel.workgroup.id<z> : index
-  %o = index.constant 0 : offset
-  %lane = kernel.workitem.id<x> : index
-  %h = buffer.view %residual[%o] : buffer -> view<4096x3x3072xf32>
-  %tile = kernel.workgroup.id<x> : index
-  %stride = index.constant 256 : index
-  %base = index.mul %tile, %stride : index
-  %i = index.add %base, %lane : index
-  %literal_zero = scalar.constant 0.0 : f32
-  %r = buffer.view %read_logit[%o] : buffer -> view<3xbf16>
-  %y = buffer.view %dst[%o] : buffer -> view<4096x3072xf32>
-  %literal_one = scalar.constant 1.0 : f32
-  %r0b = view.load %r[0] : view<3xbf16> -> bf16
-  %r0v = scalar.extf %r0b : bf16 to f32
-  %r0abs = scalar.absf %r0v : f32
-  %r0neg = scalar.negf %r0abs : f32
-  %r0e = scalar.expf<afn> %r0neg : f32
-  %r0pos = scalar.cmpf oge, %r0v, %literal_zero : f32
-  %r0num = scf.select %r0pos, %literal_one, %r0e : f32
-  %r0den = scalar.addf %literal_one, %r0e : f32
-  %r0 = scalar.divf %r0num, %r0den : f32
-  %v0 = view.load %h[%batch_id, 0, %i] : view<4096x3x3072xf32> -> f32
-  %p0 = scalar.mulf %v0, %r0 : f32
-  %r1b = view.load %r[1] : view<3xbf16> -> bf16
-  %r1v = scalar.extf %r1b : bf16 to f32
-  %r1abs = scalar.absf %r1v : f32
-  %r1neg = scalar.negf %r1abs : f32
-  %r1e = scalar.expf<afn> %r1neg : f32
-  %r1pos = scalar.cmpf oge, %r1v, %literal_zero : f32
-  %r1num = scf.select %r1pos, %literal_one, %r1e : f32
-  %r1den = scalar.addf %literal_one, %r1e : f32
-  %r1 = scalar.divf %r1num, %r1den : f32
-  %v1 = view.load %h[%batch_id, 1, %i] : view<4096x3x3072xf32> -> f32
-  %p1 = scalar.mulf %v1, %r1 : f32
-  %r2b = view.load %r[2] : view<3xbf16> -> bf16
-  %r2v = scalar.extf %r2b : bf16 to f32
-  %r2abs = scalar.absf %r2v : f32
-  %r2neg = scalar.negf %r2abs : f32
-  %r2e = scalar.expf<afn> %r2neg : f32
-  %r2pos = scalar.cmpf oge, %r2v, %literal_zero : f32
-  %r2num = scf.select %r2pos, %literal_one, %r2e : f32
-  %r2den = scalar.addf %literal_one, %r2e : f32
-  %r2 = scalar.divf %r2num, %r2den : f32
-  %v2 = view.load %h[%batch_id, 2, %i] : view<4096x3x3072xf32> -> f32
-  %p2 = scalar.mulf %v2, %r2 : f32
-  %pair = scalar.addf %p0, %p1 : f32
-  %value = scalar.addf %pair, %p2 : f32
-  view.store %value, %y[%batch_id, %i] : f32, view<4096x3072xf32>
-  kernel.return
-}
 kernel.def export("pp_nemo_norm_3072") @pp_nemo_norm_3072() {
   %groups = index.constant 1 : index
   %threads = index.constant 256 : index
@@ -36233,13 +36176,14 @@ kernel.def export("pp_nemo_norm_3072") @pp_nemo_norm_3072() {
   }
   kernel.return
 }
-kernel.def export("pp_nemo_write") @pp_nemo_write() {
+// Round the final update to BF16 before mixing. The three streams have no later reader.
+kernel.def export("pp_final_residual") @pp_final_residual() {
   %groups = index.constant 12 : index
   %threads = index.constant 256 : index
   %literal_one = index.constant 1 : index
   %batch = index.constant 4096 : index
   kernel.launch.config workgroups(%groups, %literal_one, %batch) workgroup_size(%threads, %literal_one, %literal_one) : index
-} launch(%residual: buffer, %update: buffer, %write_logit: buffer, %retention_logit: buffer) {
+} launch(%residual: buffer, %update: buffer, %write_logit: buffer, %retention_logit: buffer, %read_logit: buffer, %dst: buffer) {
   %batch_id = kernel.workgroup.id<z> : index
   %o = index.constant 0 : offset
   %lane = kernel.workitem.id<x> : index
@@ -36255,7 +36199,9 @@ kernel.def export("pp_nemo_write") @pp_nemo_write() {
   %literal_one = scalar.constant 1.0 : f32
   %literal_two = scalar.constant 2.0 : f32
   %discount = scalar.constant 0.1 : f32
-  %delta = view.load %x[%batch_id, %i] : view<4096x3072xf32> -> f32
+  %delta0_raw = view.load %x[%batch_id, %i] : view<4096x3072xf32> -> f32
+  %delta0_b = scalar.fptrunc %delta0_raw : f32 to bf16
+  %delta = scalar.extf %delta0_b : bf16 to f32
   %w0b = view.load %w[0] : view<3xbf16> -> bf16
   %w0v = scalar.extf %w0b : bf16 to f32
   %w0abs = scalar.absf %w0v : f32
@@ -36281,7 +36227,6 @@ kernel.def export("pp_nemo_write") @pp_nemo_write() {
   %saved0 = scalar.mulf %old0, %keep0 : f32
   %added0 = scalar.mulf %delta, %gain0 : f32
   %new0 = scalar.addf %saved0, %added0 : f32
-  view.store %new0, %h[%batch_id, 0, %i] : f32, view<4096x3x3072xf32>
   %w1b = view.load %w[1] : view<3xbf16> -> bf16
   %w1v = scalar.extf %w1b : bf16 to f32
   %w1abs = scalar.absf %w1v : f32
@@ -36307,7 +36252,6 @@ kernel.def export("pp_nemo_write") @pp_nemo_write() {
   %saved1 = scalar.mulf %old1, %keep1 : f32
   %added1 = scalar.mulf %delta, %gain1 : f32
   %new1 = scalar.addf %saved1, %added1 : f32
-  view.store %new1, %h[%batch_id, 1, %i] : f32, view<4096x3x3072xf32>
   %w2b = view.load %w[2] : view<3xbf16> -> bf16
   %w2v = scalar.extf %w2b : bf16 to f32
   %w2abs = scalar.absf %w2v : f32
@@ -36333,30 +36277,41 @@ kernel.def export("pp_nemo_write") @pp_nemo_write() {
   %saved2 = scalar.mulf %old2, %keep2 : f32
   %added2 = scalar.mulf %delta, %gain2 : f32
   %new2 = scalar.addf %saved2, %added2 : f32
-  view.store %new2, %h[%batch_id, 2, %i] : f32, view<4096x3x3072xf32>
-  kernel.return
-}
-kernel.def export("pp_moe_round") @pp_moe_round() {
-  %nx = index.constant 24 : index
-  %ny = index.constant 1 : index
-  %nt = index.constant 128 : index
-  %nz = index.constant 1 : index
-  %batch = index.constant 4096 : index
-  kernel.launch.config workgroups(%nx, %ny, %batch) workgroup_size(%nt, %nz, %nz) : index
-} launch(%input: buffer, %output: buffer) {
-  %batch_id = kernel.workgroup.id<z> : index
-  %o = index.constant 0 : offset
-  %lane = kernel.workitem.id<x> : index
-  %x = buffer.view %input[%o] : buffer -> view<4096x3072xf32>
-  %y = buffer.view %output[%o] : buffer -> view<4096x3072xf32>
-  %block = kernel.workgroup.id<x> : index
-  %width = index.constant 128 : index
-  %start = index.mul %block, %width : index
-  %i = index.add %start, %lane : index
-  %a = view.load %x[%batch_id, %i] : view<4096x3072xf32> -> f32
-  %result_b = scalar.fptrunc %a : f32 to bf16
-  %result = scalar.extf %result_b : bf16 to f32
-  view.store %result, %y[%batch_id, %i] : f32, view<4096x3072xf32>
+  %r = buffer.view %read_logit[%o] : buffer -> view<3xbf16>
+  %y = buffer.view %dst[%o] : buffer -> view<4096x3072xf32>
+  %r0b = view.load %r[0] : view<3xbf16> -> bf16
+  %r0v = scalar.extf %r0b : bf16 to f32
+  %r0abs = scalar.absf %r0v : f32
+  %r0neg = scalar.negf %r0abs : f32
+  %r0e = scalar.expf<afn> %r0neg : f32
+  %r0pos = scalar.cmpf oge, %r0v, %literal_zero : f32
+  %r0num = scf.select %r0pos, %literal_one, %r0e : f32
+  %r0den = scalar.addf %literal_one, %r0e : f32
+  %r0 = scalar.divf %r0num, %r0den : f32
+  %p0 = scalar.mulf %new0, %r0 : f32
+  %r1b = view.load %r[1] : view<3xbf16> -> bf16
+  %r1v = scalar.extf %r1b : bf16 to f32
+  %r1abs = scalar.absf %r1v : f32
+  %r1neg = scalar.negf %r1abs : f32
+  %r1e = scalar.expf<afn> %r1neg : f32
+  %r1pos = scalar.cmpf oge, %r1v, %literal_zero : f32
+  %r1num = scf.select %r1pos, %literal_one, %r1e : f32
+  %r1den = scalar.addf %literal_one, %r1e : f32
+  %r1 = scalar.divf %r1num, %r1den : f32
+  %p1 = scalar.mulf %new1, %r1 : f32
+  %r2b = view.load %r[2] : view<3xbf16> -> bf16
+  %r2v = scalar.extf %r2b : bf16 to f32
+  %r2abs = scalar.absf %r2v : f32
+  %r2neg = scalar.negf %r2abs : f32
+  %r2e = scalar.expf<afn> %r2neg : f32
+  %r2pos = scalar.cmpf oge, %r2v, %literal_zero : f32
+  %r2num = scf.select %r2pos, %literal_one, %r2e : f32
+  %r2den = scalar.addf %literal_one, %r2e : f32
+  %r2 = scalar.divf %r2num, %r2den : f32
+  %p2 = scalar.mulf %new2, %r2 : f32
+  %pair = scalar.addf %p0, %p1 : f32
+  %value = scalar.addf %pair, %p2 : f32
+  view.store %value, %y[%batch_id, %i] : f32, view<4096x3072xf32>
   kernel.return
 }
 kernel.def export("pp_moe_latent_bf16") @pp_moe_latent_bf16() {
@@ -178664,9 +178619,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %apf_slice5689Boff = index.constant 12582912 : offset
   %apf_slice5689B = buffer.view %apf_pref_t4595[%apf_slice5689Boff] : buffer -> view<6291456xi8>
   kernel.launch @pp_linear_3072x12288_2048(%apf_act_pack_x, %w1106bf, %apf_pref_t4595, %apf_tmeta) : (buffer, view<75497472xi8>, buffer, buffer)
-  kernel.launch @pp_moe_round(%apf_pref_t4595, %apf_pref_t13) : (buffer, buffer)
-  kernel.launch @pp_nemo_write(%apf_pref_t3, %apf_pref_t13, %w1107, %w1108) : (buffer, buffer, view<6xi8>, view<6xi8>)
-  kernel.launch @pp_nemo_read(%apf_pref_t3, %w1109, %apf_pref_t7) : (buffer, view<6xi8>, buffer)
+  kernel.launch @pp_final_residual(%apf_pref_t3, %apf_pref_t4595, %w1107, %w1108, %w1109, %apf_pref_t7) : (buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, buffer)
   kernel.launch @pp_nemo_norm_3072(%apf_pref_t7, %w1110, %apf_pref_t9) : (buffer, view<6144xi8>, buffer)
   %apf_predh_b = index.constant 196608 : offset
   %apf_predh = buffer.alloca<global> align(256) %apf_predh_b : buffer
@@ -250649,9 +250602,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   %vpf_slice5689Boff = index.constant 12582912 : offset
   %vpf_slice5689B = buffer.view %vpf_pref_t4595[%vpf_slice5689Boff] : buffer -> view<6291456xi8>
   kernel.launch @pp_linear_3072x12288_2048(%vpf_act_pack_x, %w1106bf, %vpf_pref_t4595, %vpf_tmeta) : (buffer, view<75497472xi8>, buffer, buffer)
-  kernel.launch @pp_moe_round(%vpf_pref_t4595, %vpf_pref_t13) : (buffer, buffer)
-  kernel.launch @pp_nemo_write(%vpf_pref_t3, %vpf_pref_t13, %w1107, %w1108) : (buffer, buffer, view<6xi8>, view<6xi8>)
-  kernel.launch @pp_nemo_read(%vpf_pref_t3, %w1109, %vpf_pref_t7) : (buffer, view<6xi8>, buffer)
+  kernel.launch @pp_final_residual(%vpf_pref_t3, %vpf_pref_t4595, %w1107, %w1108, %w1109, %vpf_pref_t7) : (buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, buffer)
   kernel.launch @pp_nemo_norm_3072(%vpf_pref_t7, %w1110, %vpf_pref_t9) : (buffer, view<6144xi8>, buffer)
   %vpf_predh_b = index.constant 196608 : offset
   %vpf_predh = buffer.alloca<global> align(256) %vpf_predh_b : buffer
