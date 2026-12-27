@@ -88,6 +88,14 @@ Tested with `halogen-flash-server 0.25.0` (Loom 0.3.0, `native` mode, model id
   after the last declaration (the template tokenizer's IDs for `;`, `;\n` and
   `;\n\n` are 1059, 1365 and 1640; the rendered prompt equals the template
   string and its token-ID list is identical to the template's).
+- Chat-render fixes (verified on the probe package against the official
+  template): tool-schema string defaults escape exactly like the template's
+  `|tojson` filter (quotes, backslashes, control characters, UTF-8 and astral
+  characters produce identical prompt strings); a `tool` message outside an
+  assistant turn returns HTTP 400 `Tool message outside of assistant` like the
+  template while a valid assistant `tool_calls` + `tool` chain still answers;
+  and the Hermes text renderer skips tool entries with an empty member list
+  (non-object entries) instead of reading past an empty members buffer.
 - Clean install check: `tools/install.py` with the package on this branch
   downloaded the 5,059,027,136-byte weight into the package root (sha256
   matched) and the installed package served the 0.25.0 tool-call, follow-up,
@@ -110,6 +118,9 @@ Tested with `halogen-flash-server 0.25.0` (Loom 0.3.0, `native` mode, model id
   at temperature 0; the second call reported `cached_tokens: 1380`.
 - Comparison with llama.cpp: greedy output matched the llama.cpp baseline on all
   six stored 8B golden prompts (75, 69, 80, 35, 88 and 719 prompt tokens).
+- xIELU parity: `expm1(min(x, eps))` uses a Taylor series for |x| < 1/32 and
+  `exp(x) - 1` otherwise; the kernel test passes at 3e-8 absolute tolerance on
+  near-zero inputs where the previous `exp(x) - 1` form failed (~2.4e-7 off).
 - `loom-skills` gates for the package: kernel coverage 43/43 (69/69 kernels),
   golden 6/6, sampling check 11/11, context admission 8,064 of 8,192 tokens.
 - Tokenizer note: the upstream `tokenizer.json` keeps its legacy normalizer;
