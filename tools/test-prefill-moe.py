@@ -137,7 +137,7 @@ def _pack_w1_scales(src, in_path, out_path, args, tmp):
     )
 
 
-def module(src, tag, tmp, benchmark, s1_name="s1", paired=False):
+def module(src, tag, tmp, benchmark, s1_name="s1", paired=False, inputs=""):
     calls = chain(src, "apf")
     steps = calls[1:next(i for i, (name, _) in enumerate(calls) if name == "mix_norm_pack")+1]
     perm = steps[0][1][1]
@@ -163,8 +163,10 @@ def module(src, tag, tmp, benchmark, s1_name="s1", paired=False):
         fname = s1_name if name == "s1" else name
         if name == "x" and "%x0_k0 = vector.slice %act_k0[0]" in _extract_kernel(src, "pp_moe_w1"):
             fname = "x_fragment"
-        if paired and name in ("ids", "x", "coeff", "meta"):
-            fname += "_pair"
+        if name in ("ids", "x", "coeff"):
+            fname += "_pair" if paired else inputs
+        if paired and name == "meta":
+            fname = "meta_pair"
         init = ("check.generate.fill value(-1)" if name in ("perm", "mid", "y", "out")
                 else f'check.file.read.npy path("{tmp / fname}.npy")')
         lines.append(f"  %{name} = {init} : tensor<{n}xi32>")
@@ -239,16 +241,35 @@ def check_w1_overflow(args, tmp, base_src, cand_src):
     print("W1 overflow lossless check: 128/tile (packed), 2730/expert (packed max), 2731 & 4096/expert (raw fallback) bit-exact PASS", flush=True)
 
 
+def panel_inputs(tmp, rng, suffix=""):
+    x = (rng.normal(size=(4096, 768)).astype("<f4").view("<u4") >> 16).astype("<u2")
+    np.save(tmp / ("x" + suffix), x.view("<i4").ravel())
+    packed = x.reshape(-1, 16, 2).transpose(0, 2, 1).copy()
+    np.save(tmp / ("x_fragment" + suffix), packed.view("<i4").ravel())
+    if not suffix:  # Both panels use the same normalization weights.
+        norm = (rng.normal(size=768).astype("<f4").view("<u4") >> 16).astype("<u2")
+        np.save(tmp / "norm", norm.view("<i4"))
+    np.save(tmp / ("coeff" + suffix), rng.uniform(.01, .2, 40960).astype("<f4").view("<i4"))
+
+
+def routes_for_panel(rng, n, routing, hot_start=502):
+    ids = np.full(40960, -1, dtype="<i4")
+    if routing == "hot":
+        ids[:10*n] = np.tile(np.arange(hot_start, hot_start + 10), n)
+    else:
+        p = None
+        if routing == "skew":
+            p = np.linspace(0, 1, 512)**2
+            p /= p.sum()
+        ids[:10*n] = np.array([rng.choice(512, 10, replace=False, p=p)
+                               for _ in range(n)]).ravel()
+    return ids
+
+
 def run(args, tmp):
     rng = np.random.default_rng(71)
     weights(args.parameter, tmp)
-    for name, shape in (("x", (4096, 768)), ("norm", (768,))):
-        bf = (rng.normal(size=shape).astype("<f4").view("<u4") >> 16).astype("<u2")
-        np.save(tmp / name, bf.view("<i4").ravel())
-        if name == "x":
-            packed = bf.reshape(-1, 16, 2).transpose(0, 2, 1).copy()
-            np.save(tmp / "x_fragment", packed.view("<i4").ravel())
-    np.save(tmp / "coeff", rng.uniform(.01, .2, 40960).astype("<f4").view("<i4"))
+    panel_inputs(tmp, rng)
     base_src = args.baseline.read_text()
     cand_src = args.source.read_text()
     # Prepare separate packed W1 scales once outside timed iterations for any arm using 2-bit W1 packing.
@@ -266,16 +287,7 @@ def run(args, tmp):
         check_w1_overflow(args, tmp, base_src, cand_src)
     arms = [("a", base_src), ("b", cand_src)]
     for n in args.rows:
-        ids = np.full(40960, -1, dtype="<i4")
-        # Include hot experts, empty experts, and many partial panels.
-        probabilities = np.linspace(0, 1, 512)**2
-        probabilities /= probabilities.sum()
-        if args.routing == "hot":
-            ids[:10*n] = np.tile(np.arange(502, 512), n)
-        else:
-            p = probabilities if args.routing == "skew" else None
-            ids[:10*n] = np.array([rng.choice(512, 10, replace=False, p=p)
-                                   for _ in range(n)]).ravel()
+        ids = routes_for_panel(rng, n, args.routing)
         np.save(tmp / "ids", ids)
         np.save(tmp / "meta", np.array([0, 0, 0, 0, n, 0], dtype="<i4"))
         for bench in ([False, True] if args.bench else [False]):
@@ -291,10 +303,16 @@ def run(args, tmp):
             ir = "".join(module(src, tag, tmp, bench, s1_name=s1_names[tag]) for tag, src in arms)
             paired = not bench and n == 4096
             if paired:
-                # Two known 4K inputs exercise all 81,920 routes, beyond a 16-bit offset.
-                for name in ("ids", "x_fragment", "coeff"):
-                    np.save(tmp / (name + "_pair"), np.tile(np.load(tmp / (name + ".npy")), 2))
+                # Run each 4K input through the baseline before checking the joint chain.
+                right = np.random.default_rng(72)
+                panel_inputs(tmp, right, "_right")
+                np.save(tmp / "ids_right", routes_for_panel(right, n, args.routing, hot_start=492))
+                for name in ("ids", "x", "x_fragment", "coeff"):
+                    halves = [np.load(tmp / f"{name}{suffix}.npy") for suffix in ("", "_right")]
+                    assert not np.array_equal(*halves)
+                    np.save(tmp / (name + "_pair"), np.concatenate(halves))
                 np.save(tmp / "meta_pair", np.array([1, 0, 0, 0, 8192, 0], dtype="<i4"))
+                ir += module(base_src, "right", tmp, False, s1_names["a"], inputs="_right")
                 ir += module(cand_src, "pair", tmp, False, s1_names["b"], paired=True)
             result = subprocess.run(cmd, input=ir, text=True, stdout=subprocess.PIPE)
             if result.returncode:
@@ -308,7 +326,7 @@ def run(args, tmp):
                 assert [len(v) for v in samples.values()] == [6, 5]
                 print("layer ms", samples)
                 continue
-            assert json.loads(result.stdout)["sample_count"] == 2 + paired
+            assert json.loads(result.stdout)["sample_count"] == (4 if paired else 2)
             p = np.load(tmp / "b_perm.npy")
             panels = p[:832*4].reshape(-1, 4)
             routes = p[832*4:832*4+10*n]
@@ -328,7 +346,9 @@ def run(args, tmp):
                 np.testing.assert_array_equal(a, b)
                 if paired:
                     full = np.load(tmp / f"pair_{key}.npy")
-                    np.testing.assert_array_equal(full, np.tile(a, 2))
+                    other = np.load(tmp / f"right_{key}.npy")
+                    assert not np.array_equal(a, other)
+                    np.testing.assert_array_equal(full, np.concatenate((a, other)))
             if paired:
                 routes = np.load(tmp / "pair_perm.npy")[1152*4:1152*4+81920]
                 np.testing.assert_array_equal(np.sort(routes), np.arange(81920))
