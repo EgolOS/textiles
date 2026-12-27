@@ -111082,7 +111082,39 @@ kernel.def export("dsa2048_append_m") @dsa2048_append_m() {
   kernel.return
 }
 
-kernel.def export("dsa2048_wmma_pack_m") @dsa2048_wmma_pack_m() {
+// Flip the sign bit and interleave 0x64 high bytes. The FP16 bit pattern is
+// 1024 + (q + 128), so subtracting 1152 recovers every i8 exactly before scaling.
+low.func.def inline target<amdgpu.gfx11.generic.core>(@qt_km_pf_w32) @pp_q8_to_half_bits(
+    %raw: reg<amdgpu.vgpr>, %hdr: reg<amdgpu.vgpr>) -> (reg<amdgpu.vgpr x2>) asm {
+  %p0 = v_perm_b32_src2_lit %hdr, %raw, 67175424
+  %p1 = v_perm_b32_src2_lit %hdr, %raw, 67306498
+  %out = concat(%p0, %p1) : (reg<amdgpu.vgpr>, reg<amdgpu.vgpr>) -> reg<amdgpu.vgpr x2>
+  return %out
+}
+func.def inline @pp_unpack_q8_16(%qi: vector<16xi8>, %sh: f16) -> (vector<16xf16>) {
+  %word = vector.bitcast %qi : vector<16xi8> to vector<4xi32>
+  %mask = vector.splati -2139062144 : vector<4xi32>
+  %sign = vector.xori %word, %mask : vector<4xi32>
+  %hdr = vector.splati 100 : vector<1xi32>
+  %raw0 = vector.slice %sign[0] : vector<4xi32> -> vector<1xi32>
+  %half0 = low.invoke @pp_q8_to_half_bits(%raw0, %hdr) : (vector<1xi32>, vector<1xi32>) -> (vector<2xi32>)
+  %raw1 = vector.slice %sign[1] : vector<4xi32> -> vector<1xi32>
+  %half1 = low.invoke @pp_q8_to_half_bits(%raw1, %hdr) : (vector<1xi32>, vector<1xi32>) -> (vector<2xi32>)
+  %raw2 = vector.slice %sign[2] : vector<4xi32> -> vector<1xi32>
+  %half2 = low.invoke @pp_q8_to_half_bits(%raw2, %hdr) : (vector<1xi32>, vector<1xi32>) -> (vector<2xi32>)
+  %raw3 = vector.slice %sign[3] : vector<4xi32> -> vector<1xi32>
+  %half3 = low.invoke @pp_q8_to_half_bits(%raw3, %hdr) : (vector<1xi32>, vector<1xi32>) -> (vector<2xi32>)
+  %lo = vector.concat<0> %half0, %half1 : vector<2xi32>, vector<2xi32> -> vector<4xi32>
+  %hi = vector.concat<0> %half2, %half3 : vector<2xi32>, vector<2xi32> -> vector<4xi32>
+  %both = vector.concat<0> %lo, %hi : vector<4xi32>, vector<4xi32> -> vector<8xi32>
+  %pos = vector.bitcast %both : vector<8xi32> to vector<16xf16>
+  %offset = vector.splatf 1152.0 : vector<16xf16>
+  %qf = vector.subf %pos, %offset : vector<16xf16>
+  %sv = vector.splat %sh : vector<16xf16>
+  %result = vector.mulf %qf, %sv : vector<16xf16>
+  func.return %result : vector<16xf16>
+}
+kernel.def target(@qt_km_pf_w32) export("dsa2048_wmma_pack_m") @dsa2048_wmma_pack_m() {
   %gx = index.constant 4096 : index
   %gy = index.constant 1 : index
   %wg = index.constant 128 : index
@@ -111211,34 +111243,24 @@ kernel.def export("dsa2048_wmma_pack_m") @dsa2048_wmma_pack_m() {
       %raw = index.cast %safe : i32 to index
       %sl_position = index.assume %raw [range(%raw, 0, 1048575)] : index
       %sl = func.call @kv_row(%row_origins, %kv_at, %sl_position) : (buffer, offset, index) -> (index)
+      %keys_all = vector.load %keys_s[%sl, 0] : view<33554432x8xf16> -> vector<8xf16>
+      %vals_all = vector.load %vals_s[%sl, 0] : view<33554432x8xf16> -> vector<8xf16>
       %is_lo_v = vector.splat %is_lo : vector<16xi1>
       %kg0_0 = index.constant 0 : index
       %kgc_0 = index.add %kg0_0, %v_st_col : index
       %krg_0_qi = vector.load %keys[%sl, %kgc_0] : view<33554432x256xi8> -> vector<16xi8>
-      %krg_0_qf = vector.sitofp %krg_0_qi : vector<16xi8> to vector<16xf32>
-      %krg_0_sh = view.load %keys_s[%sl, 0] : view<33554432x8xf16> -> f16
-      %krg_0_sf = scalar.extf %krg_0_sh : f16 to f32
-      %krg_0_sv = vector.splat %krg_0_sf : vector<16xf32>
-      %krg_0_fp = vector.mulf %krg_0_qf, %krg_0_sv : vector<16xf32>
-      %krg_0 = vector.fptrunc %krg_0_fp : vector<16xf32> to vector<16xf16>
+      %krg_0_sh = vector.extract %keys_all[0] : vector<8xf16> -> f16
+      %krg_0 = func.call @pp_unpack_q8_16(%krg_0_qi, %krg_0_sh) : (vector<16xi8>, f16) -> (vector<16xf16>)
       %kg0_1 = index.constant 32 : index
       %kgc_1 = index.add %kg0_1, %v_st_col : index
       %krg_1_qi = vector.load %keys[%sl, %kgc_1] : view<33554432x256xi8> -> vector<16xi8>
-      %krg_1_qf = vector.sitofp %krg_1_qi : vector<16xi8> to vector<16xf32>
-      %krg_1_sh = view.load %keys_s[%sl, 1] : view<33554432x8xf16> -> f16
-      %krg_1_sf = scalar.extf %krg_1_sh : f16 to f32
-      %krg_1_sv = vector.splat %krg_1_sf : vector<16xf32>
-      %krg_1_fp = vector.mulf %krg_1_qf, %krg_1_sv : vector<16xf32>
-      %krg_1 = vector.fptrunc %krg_1_fp : vector<16xf32> to vector<16xf16>
+      %krg_1_sh = vector.extract %keys_all[1] : vector<8xf16> -> f16
+      %krg_1 = func.call @pp_unpack_q8_16(%krg_1_qi, %krg_1_sh) : (vector<16xi8>, f16) -> (vector<16xf16>)
       %kg0_2 = index.constant 64 : index
       %kgc_2 = index.add %kg0_2, %v_st_col : index
       %krg_2_qi = vector.load %keys[%sl, %kgc_2] : view<33554432x256xi8> -> vector<16xi8>
-      %krg_2_qf = vector.sitofp %krg_2_qi : vector<16xi8> to vector<16xf32>
-      %krg_2_sh = view.load %keys_s[%sl, 2] : view<33554432x8xf16> -> f16
-      %krg_2_sf = scalar.extf %krg_2_sh : f16 to f32
-      %krg_2_sv = vector.splat %krg_2_sf : vector<16xf32>
-      %krg_2_fp = vector.mulf %krg_2_qf, %krg_2_sv : vector<16xf32>
-      %krg_2 = vector.fptrunc %krg_2_fp : vector<16xf32> to vector<16xf16>
+      %krg_2_sh = vector.extract %keys_all[2] : vector<8xf16> -> f16
+      %krg_2 = func.call @pp_unpack_q8_16(%krg_2_qi, %krg_2_sh) : (vector<16xi8>, f16) -> (vector<16xf16>)
       %kmg_0 = scf.select %kvld, %krg_0, %z16h : vector<16xf16>
       %kpg_0, %_ukp_0 = kernel.subgroup.shuffle<xor> %kmg_0, %c_exch, %c_w32 : vector<16xf16>, i32, i32
       %k0v_0 = vector.select %is_lo_v, %kmg_0, %kpg_0 : vector<16xf16>
@@ -111256,12 +111278,8 @@ kernel.def export("dsa2048_wmma_pack_m") @dsa2048_wmma_pack_m() {
       %kg0_3 = index.constant 96 : index
       %kgc_3 = index.add %kg0_3, %v_st_col : index
       %krg_3_qi = vector.load %keys[%sl, %kgc_3] : view<33554432x256xi8> -> vector<16xi8>
-      %krg_3_qf = vector.sitofp %krg_3_qi : vector<16xi8> to vector<16xf32>
-      %krg_3_sh = view.load %keys_s[%sl, 3] : view<33554432x8xf16> -> f16
-      %krg_3_sf = scalar.extf %krg_3_sh : f16 to f32
-      %krg_3_sv = vector.splat %krg_3_sf : vector<16xf32>
-      %krg_3_fp = vector.mulf %krg_3_qf, %krg_3_sv : vector<16xf32>
-      %krg_3 = vector.fptrunc %krg_3_fp : vector<16xf32> to vector<16xf16>
+      %krg_3_sh = vector.extract %keys_all[3] : vector<8xf16> -> f16
+      %krg_3 = func.call @pp_unpack_q8_16(%krg_3_qi, %krg_3_sh) : (vector<16xi8>, f16) -> (vector<16xf16>)
       %kmg_1 = scf.select %kvld, %krg_1, %z16h : vector<16xf16>
       %kpg_1, %_ukp_1 = kernel.subgroup.shuffle<xor> %kmg_1, %c_exch, %c_w32 : vector<16xf16>, i32, i32
       %k0v_1 = vector.select %is_lo_v, %kmg_1, %kpg_1 : vector<16xf16>
@@ -111279,12 +111297,8 @@ kernel.def export("dsa2048_wmma_pack_m") @dsa2048_wmma_pack_m() {
       %kg0_4 = index.constant 128 : index
       %kgc_4 = index.add %kg0_4, %v_st_col : index
       %krg_4_qi = vector.load %keys[%sl, %kgc_4] : view<33554432x256xi8> -> vector<16xi8>
-      %krg_4_qf = vector.sitofp %krg_4_qi : vector<16xi8> to vector<16xf32>
-      %krg_4_sh = view.load %keys_s[%sl, 4] : view<33554432x8xf16> -> f16
-      %krg_4_sf = scalar.extf %krg_4_sh : f16 to f32
-      %krg_4_sv = vector.splat %krg_4_sf : vector<16xf32>
-      %krg_4_fp = vector.mulf %krg_4_qf, %krg_4_sv : vector<16xf32>
-      %krg_4 = vector.fptrunc %krg_4_fp : vector<16xf32> to vector<16xf16>
+      %krg_4_sh = vector.extract %keys_all[4] : vector<8xf16> -> f16
+      %krg_4 = func.call @pp_unpack_q8_16(%krg_4_qi, %krg_4_sh) : (vector<16xi8>, f16) -> (vector<16xf16>)
       %kmg_2 = scf.select %kvld, %krg_2, %z16h : vector<16xf16>
       %kpg_2, %_ukp_2 = kernel.subgroup.shuffle<xor> %kmg_2, %c_exch, %c_w32 : vector<16xf16>, i32, i32
       %k0v_2 = vector.select %is_lo_v, %kmg_2, %kpg_2 : vector<16xf16>
@@ -111302,12 +111316,8 @@ kernel.def export("dsa2048_wmma_pack_m") @dsa2048_wmma_pack_m() {
       %kg0_5 = index.constant 160 : index
       %kgc_5 = index.add %kg0_5, %v_st_col : index
       %krg_5_qi = vector.load %keys[%sl, %kgc_5] : view<33554432x256xi8> -> vector<16xi8>
-      %krg_5_qf = vector.sitofp %krg_5_qi : vector<16xi8> to vector<16xf32>
-      %krg_5_sh = view.load %keys_s[%sl, 5] : view<33554432x8xf16> -> f16
-      %krg_5_sf = scalar.extf %krg_5_sh : f16 to f32
-      %krg_5_sv = vector.splat %krg_5_sf : vector<16xf32>
-      %krg_5_fp = vector.mulf %krg_5_qf, %krg_5_sv : vector<16xf32>
-      %krg_5 = vector.fptrunc %krg_5_fp : vector<16xf32> to vector<16xf16>
+      %krg_5_sh = vector.extract %keys_all[5] : vector<8xf16> -> f16
+      %krg_5 = func.call @pp_unpack_q8_16(%krg_5_qi, %krg_5_sh) : (vector<16xi8>, f16) -> (vector<16xf16>)
       %kmg_3 = scf.select %kvld, %krg_3, %z16h : vector<16xf16>
       %kpg_3, %_ukp_3 = kernel.subgroup.shuffle<xor> %kmg_3, %c_exch, %c_w32 : vector<16xf16>, i32, i32
       %k0v_3 = vector.select %is_lo_v, %kmg_3, %kpg_3 : vector<16xf16>
@@ -111325,12 +111335,8 @@ kernel.def export("dsa2048_wmma_pack_m") @dsa2048_wmma_pack_m() {
       %kg0_6 = index.constant 192 : index
       %kgc_6 = index.add %kg0_6, %v_st_col : index
       %krg_6_qi = vector.load %keys[%sl, %kgc_6] : view<33554432x256xi8> -> vector<16xi8>
-      %krg_6_qf = vector.sitofp %krg_6_qi : vector<16xi8> to vector<16xf32>
-      %krg_6_sh = view.load %keys_s[%sl, 6] : view<33554432x8xf16> -> f16
-      %krg_6_sf = scalar.extf %krg_6_sh : f16 to f32
-      %krg_6_sv = vector.splat %krg_6_sf : vector<16xf32>
-      %krg_6_fp = vector.mulf %krg_6_qf, %krg_6_sv : vector<16xf32>
-      %krg_6 = vector.fptrunc %krg_6_fp : vector<16xf32> to vector<16xf16>
+      %krg_6_sh = vector.extract %keys_all[6] : vector<8xf16> -> f16
+      %krg_6 = func.call @pp_unpack_q8_16(%krg_6_qi, %krg_6_sh) : (vector<16xi8>, f16) -> (vector<16xf16>)
       %kmg_4 = scf.select %kvld, %krg_4, %z16h : vector<16xf16>
       %kpg_4, %_ukp_4 = kernel.subgroup.shuffle<xor> %kmg_4, %c_exch, %c_w32 : vector<16xf16>, i32, i32
       %k0v_4 = vector.select %is_lo_v, %kmg_4, %kpg_4 : vector<16xf16>
@@ -111348,12 +111354,8 @@ kernel.def export("dsa2048_wmma_pack_m") @dsa2048_wmma_pack_m() {
       %kg0_7 = index.constant 224 : index
       %kgc_7 = index.add %kg0_7, %v_st_col : index
       %krg_7_qi = vector.load %keys[%sl, %kgc_7] : view<33554432x256xi8> -> vector<16xi8>
-      %krg_7_qf = vector.sitofp %krg_7_qi : vector<16xi8> to vector<16xf32>
-      %krg_7_sh = view.load %keys_s[%sl, 7] : view<33554432x8xf16> -> f16
-      %krg_7_sf = scalar.extf %krg_7_sh : f16 to f32
-      %krg_7_sv = vector.splat %krg_7_sf : vector<16xf32>
-      %krg_7_fp = vector.mulf %krg_7_qf, %krg_7_sv : vector<16xf32>
-      %krg_7 = vector.fptrunc %krg_7_fp : vector<16xf32> to vector<16xf16>
+      %krg_7_sh = vector.extract %keys_all[7] : vector<8xf16> -> f16
+      %krg_7 = func.call @pp_unpack_q8_16(%krg_7_qi, %krg_7_sh) : (vector<16xi8>, f16) -> (vector<16xf16>)
       %kmg_5 = scf.select %kvld, %krg_5, %z16h : vector<16xf16>
       %kpg_5, %_ukp_5 = kernel.subgroup.shuffle<xor> %kmg_5, %c_exch, %c_w32 : vector<16xf16>, i32, i32
       %k0v_5 = vector.select %is_lo_v, %kmg_5, %kpg_5 : vector<16xf16>
@@ -111456,24 +111458,16 @@ kernel.def export("dsa2048_wmma_pack_m") @dsa2048_wmma_pack_m() {
       %vd0_0 = index.constant 0 : index
       %vdhl_0 = index.add %vd0_0, %v_st_col : index
       %vr_ld_0_qi = vector.load %vals[%sl, %vdhl_0] : view<33554432x256xi8> -> vector<16xi8>
-      %vr_ld_0_qf = vector.sitofp %vr_ld_0_qi : vector<16xi8> to vector<16xf32>
-      %vr_ld_0_sh = view.load %vals_s[%sl, 0] : view<33554432x8xf16> -> f16
-      %vr_ld_0_sf = scalar.extf %vr_ld_0_sh : f16 to f32
-      %vr_ld_0_sv = vector.splat %vr_ld_0_sf : vector<16xf32>
-      %vr_ld_0_fp = vector.mulf %vr_ld_0_qf, %vr_ld_0_sv : vector<16xf32>
-      %vr_ld_0 = vector.fptrunc %vr_ld_0_fp : vector<16xf32> to vector<16xf16>
+      %vr_ld_0_sh = vector.extract %vals_all[0] : vector<8xf16> -> f16
+      %vr_ld_0 = func.call @pp_unpack_q8_16(%vr_ld_0_qi, %vr_ld_0_sh) : (vector<16xi8>, f16) -> (vector<16xf16>)
       %vm_0 = scf.select %kvld, %vr_ld_0, %z16h : vector<16xf16>
       vector.store %vm_0, %v_lds_v0[%lane16, %v_st_col] : vector<16xf16>, view<16x40xf16>
       kernel.barrier<workgroup> scope(subgroup) ordering(acq_rel)
       %vd0_1 = index.constant 32 : index
       %vdhl_1 = index.add %vd0_1, %v_st_col : index
       %vr_ld_1_qi = vector.load %vals[%sl, %vdhl_1] : view<33554432x256xi8> -> vector<16xi8>
-      %vr_ld_1_qf = vector.sitofp %vr_ld_1_qi : vector<16xi8> to vector<16xf32>
-      %vr_ld_1_sh = view.load %vals_s[%sl, 1] : view<33554432x8xf16> -> f16
-      %vr_ld_1_sf = scalar.extf %vr_ld_1_sh : f16 to f32
-      %vr_ld_1_sv = vector.splat %vr_ld_1_sf : vector<16xf32>
-      %vr_ld_1_fp = vector.mulf %vr_ld_1_qf, %vr_ld_1_sv : vector<16xf32>
-      %vr_ld_1 = vector.fptrunc %vr_ld_1_fp : vector<16xf32> to vector<16xf16>
+      %vr_ld_1_sh = vector.extract %vals_all[1] : vector<8xf16> -> f16
+      %vr_ld_1 = func.call @pp_unpack_q8_16(%vr_ld_1_qi, %vr_ld_1_sh) : (vector<16xi8>, f16) -> (vector<16xf16>)
       %as_0 = vector.mulf %a0, %al_v : vector<8xf32>
       %vrf_0 = vector.fragment.load<rhs> %v_lds_v0[%c0, %c0] shape [%c16, %c16] : view<16x40xf16> -> vector<16xf16>
       %na_0 = vector.mma %p_lhs, %vrf_0, %as_0 : vector<16xf16>, vector<16xf16>, vector<8xf32>
@@ -111486,12 +111480,8 @@ kernel.def export("dsa2048_wmma_pack_m") @dsa2048_wmma_pack_m() {
       %vd0_2 = index.constant 64 : index
       %vdhl_2 = index.add %vd0_2, %v_st_col : index
       %vr_ld_2_qi = vector.load %vals[%sl, %vdhl_2] : view<33554432x256xi8> -> vector<16xi8>
-      %vr_ld_2_qf = vector.sitofp %vr_ld_2_qi : vector<16xi8> to vector<16xf32>
-      %vr_ld_2_sh = view.load %vals_s[%sl, 2] : view<33554432x8xf16> -> f16
-      %vr_ld_2_sf = scalar.extf %vr_ld_2_sh : f16 to f32
-      %vr_ld_2_sv = vector.splat %vr_ld_2_sf : vector<16xf32>
-      %vr_ld_2_fp = vector.mulf %vr_ld_2_qf, %vr_ld_2_sv : vector<16xf32>
-      %vr_ld_2 = vector.fptrunc %vr_ld_2_fp : vector<16xf32> to vector<16xf16>
+      %vr_ld_2_sh = vector.extract %vals_all[2] : vector<8xf16> -> f16
+      %vr_ld_2 = func.call @pp_unpack_q8_16(%vr_ld_2_qi, %vr_ld_2_sh) : (vector<16xi8>, f16) -> (vector<16xf16>)
       %as_2 = vector.mulf %a2, %al_v : vector<8xf32>
       %vrf_2 = vector.fragment.load<rhs> %v_lds_v1[%c0, %c0] shape [%c16, %c16] : view<16x40xf16> -> vector<16xf16>
       %na_2 = vector.mma %p_lhs, %vrf_2, %as_2 : vector<16xf16>, vector<16xf16>, vector<8xf32>
@@ -111504,12 +111494,8 @@ kernel.def export("dsa2048_wmma_pack_m") @dsa2048_wmma_pack_m() {
       %vd0_3 = index.constant 96 : index
       %vdhl_3 = index.add %vd0_3, %v_st_col : index
       %vr_ld_3_qi = vector.load %vals[%sl, %vdhl_3] : view<33554432x256xi8> -> vector<16xi8>
-      %vr_ld_3_qf = vector.sitofp %vr_ld_3_qi : vector<16xi8> to vector<16xf32>
-      %vr_ld_3_sh = view.load %vals_s[%sl, 3] : view<33554432x8xf16> -> f16
-      %vr_ld_3_sf = scalar.extf %vr_ld_3_sh : f16 to f32
-      %vr_ld_3_sv = vector.splat %vr_ld_3_sf : vector<16xf32>
-      %vr_ld_3_fp = vector.mulf %vr_ld_3_qf, %vr_ld_3_sv : vector<16xf32>
-      %vr_ld_3 = vector.fptrunc %vr_ld_3_fp : vector<16xf32> to vector<16xf16>
+      %vr_ld_3_sh = vector.extract %vals_all[3] : vector<8xf16> -> f16
+      %vr_ld_3 = func.call @pp_unpack_q8_16(%vr_ld_3_qi, %vr_ld_3_sh) : (vector<16xi8>, f16) -> (vector<16xf16>)
       %as_4 = vector.mulf %a4, %al_v : vector<8xf32>
       %vrf_4 = vector.fragment.load<rhs> %v_lds_v0[%c0, %c0] shape [%c16, %c16] : view<16x40xf16> -> vector<16xf16>
       %na_4 = vector.mma %p_lhs, %vrf_4, %as_4 : vector<16xf16>, vector<16xf16>, vector<8xf32>
@@ -111522,12 +111508,8 @@ kernel.def export("dsa2048_wmma_pack_m") @dsa2048_wmma_pack_m() {
       %vd0_4 = index.constant 128 : index
       %vdhl_4 = index.add %vd0_4, %v_st_col : index
       %vr_ld_4_qi = vector.load %vals[%sl, %vdhl_4] : view<33554432x256xi8> -> vector<16xi8>
-      %vr_ld_4_qf = vector.sitofp %vr_ld_4_qi : vector<16xi8> to vector<16xf32>
-      %vr_ld_4_sh = view.load %vals_s[%sl, 4] : view<33554432x8xf16> -> f16
-      %vr_ld_4_sf = scalar.extf %vr_ld_4_sh : f16 to f32
-      %vr_ld_4_sv = vector.splat %vr_ld_4_sf : vector<16xf32>
-      %vr_ld_4_fp = vector.mulf %vr_ld_4_qf, %vr_ld_4_sv : vector<16xf32>
-      %vr_ld_4 = vector.fptrunc %vr_ld_4_fp : vector<16xf32> to vector<16xf16>
+      %vr_ld_4_sh = vector.extract %vals_all[4] : vector<8xf16> -> f16
+      %vr_ld_4 = func.call @pp_unpack_q8_16(%vr_ld_4_qi, %vr_ld_4_sh) : (vector<16xi8>, f16) -> (vector<16xf16>)
       %as_6 = vector.mulf %a6, %al_v : vector<8xf32>
       %vrf_6 = vector.fragment.load<rhs> %v_lds_v1[%c0, %c0] shape [%c16, %c16] : view<16x40xf16> -> vector<16xf16>
       %na_6 = vector.mma %p_lhs, %vrf_6, %as_6 : vector<16xf16>, vector<16xf16>, vector<8xf32>
@@ -111540,12 +111522,8 @@ kernel.def export("dsa2048_wmma_pack_m") @dsa2048_wmma_pack_m() {
       %vd0_5 = index.constant 160 : index
       %vdhl_5 = index.add %vd0_5, %v_st_col : index
       %vr_ld_5_qi = vector.load %vals[%sl, %vdhl_5] : view<33554432x256xi8> -> vector<16xi8>
-      %vr_ld_5_qf = vector.sitofp %vr_ld_5_qi : vector<16xi8> to vector<16xf32>
-      %vr_ld_5_sh = view.load %vals_s[%sl, 5] : view<33554432x8xf16> -> f16
-      %vr_ld_5_sf = scalar.extf %vr_ld_5_sh : f16 to f32
-      %vr_ld_5_sv = vector.splat %vr_ld_5_sf : vector<16xf32>
-      %vr_ld_5_fp = vector.mulf %vr_ld_5_qf, %vr_ld_5_sv : vector<16xf32>
-      %vr_ld_5 = vector.fptrunc %vr_ld_5_fp : vector<16xf32> to vector<16xf16>
+      %vr_ld_5_sh = vector.extract %vals_all[5] : vector<8xf16> -> f16
+      %vr_ld_5 = func.call @pp_unpack_q8_16(%vr_ld_5_qi, %vr_ld_5_sh) : (vector<16xi8>, f16) -> (vector<16xf16>)
       %as_8 = vector.mulf %a8, %al_v : vector<8xf32>
       %vrf_8 = vector.fragment.load<rhs> %v_lds_v0[%c0, %c0] shape [%c16, %c16] : view<16x40xf16> -> vector<16xf16>
       %na_8 = vector.mma %p_lhs, %vrf_8, %as_8 : vector<16xf16>, vector<16xf16>, vector<8xf32>
@@ -111558,12 +111536,8 @@ kernel.def export("dsa2048_wmma_pack_m") @dsa2048_wmma_pack_m() {
       %vd0_6 = index.constant 192 : index
       %vdhl_6 = index.add %vd0_6, %v_st_col : index
       %vr_ld_6_qi = vector.load %vals[%sl, %vdhl_6] : view<33554432x256xi8> -> vector<16xi8>
-      %vr_ld_6_qf = vector.sitofp %vr_ld_6_qi : vector<16xi8> to vector<16xf32>
-      %vr_ld_6_sh = view.load %vals_s[%sl, 6] : view<33554432x8xf16> -> f16
-      %vr_ld_6_sf = scalar.extf %vr_ld_6_sh : f16 to f32
-      %vr_ld_6_sv = vector.splat %vr_ld_6_sf : vector<16xf32>
-      %vr_ld_6_fp = vector.mulf %vr_ld_6_qf, %vr_ld_6_sv : vector<16xf32>
-      %vr_ld_6 = vector.fptrunc %vr_ld_6_fp : vector<16xf32> to vector<16xf16>
+      %vr_ld_6_sh = vector.extract %vals_all[6] : vector<8xf16> -> f16
+      %vr_ld_6 = func.call @pp_unpack_q8_16(%vr_ld_6_qi, %vr_ld_6_sh) : (vector<16xi8>, f16) -> (vector<16xf16>)
       %as_10 = vector.mulf %a10, %al_v : vector<8xf32>
       %vrf_10 = vector.fragment.load<rhs> %v_lds_v1[%c0, %c0] shape [%c16, %c16] : view<16x40xf16> -> vector<16xf16>
       %na_10 = vector.mma %p_lhs, %vrf_10, %as_10 : vector<16xf16>, vector<16xf16>, vector<8xf32>
@@ -111576,12 +111550,8 @@ kernel.def export("dsa2048_wmma_pack_m") @dsa2048_wmma_pack_m() {
       %vd0_7 = index.constant 224 : index
       %vdhl_7 = index.add %vd0_7, %v_st_col : index
       %vr_ld_7_qi = vector.load %vals[%sl, %vdhl_7] : view<33554432x256xi8> -> vector<16xi8>
-      %vr_ld_7_qf = vector.sitofp %vr_ld_7_qi : vector<16xi8> to vector<16xf32>
-      %vr_ld_7_sh = view.load %vals_s[%sl, 7] : view<33554432x8xf16> -> f16
-      %vr_ld_7_sf = scalar.extf %vr_ld_7_sh : f16 to f32
-      %vr_ld_7_sv = vector.splat %vr_ld_7_sf : vector<16xf32>
-      %vr_ld_7_fp = vector.mulf %vr_ld_7_qf, %vr_ld_7_sv : vector<16xf32>
-      %vr_ld_7 = vector.fptrunc %vr_ld_7_fp : vector<16xf32> to vector<16xf16>
+      %vr_ld_7_sh = vector.extract %vals_all[7] : vector<8xf16> -> f16
+      %vr_ld_7 = func.call @pp_unpack_q8_16(%vr_ld_7_qi, %vr_ld_7_sh) : (vector<16xi8>, f16) -> (vector<16xf16>)
       %as_12 = vector.mulf %a12, %al_v : vector<8xf32>
       %vrf_12 = vector.fragment.load<rhs> %v_lds_v0[%c0, %c0] shape [%c16, %c16] : view<16x40xf16> -> vector<16xf16>
       %na_12 = vector.mma %p_lhs, %vrf_12, %as_12 : vector<16xf16>, vector<16xf16>, vector<8xf32>
@@ -112423,7 +112393,7 @@ kernel.def export("dsa256_score_m") @dsa256_score_m() {
 }
 
 // [W14E4_DSA512_SCORE_M:512tok,2x_k_reuse,post_mma_w_loads,sc_cap=524288]
-kernel.def export("dsa512_score_m") @dsa512_score_m() {
+kernel.def target(@qt_km_pf_w32) export("dsa512_score_m") @dsa512_score_m() {
   %gx = index.constant 1 : index
   %gy = index.constant 80 : index
   %wg = index.constant 512 : index
@@ -112595,12 +112565,21 @@ kernel.def export("dsa512_score_m") @dsa512_score_m() {
             %kv_sum = func.call @kv_row(%row_origins, %kv_at, %ks_safe_position) : (buffer, offset, index) -> (index)
             %ks_safe = index.assume %kv_sum [range(%kv_sum, 0, 33554431)] : index
             %kf_qi = vector.load %k[%ks_safe, %kc] : view<33554432x128xi8> -> vector<8xi8>
-            %kf_qf = vector.sitofp %kf_qi : vector<8xi8> to vector<8xf32>
             %kf_sh = view.load %ks_64[%ks_safe, %kf_blk] : view<33554432x4xf16> -> f16
-            %kf_sf = scalar.extf %kf_sh : f16 to f32
-            %kf_sv = vector.splat %kf_sf : vector<8xf32>
-            %kf = vector.mulf %kf_qf, %kf_sv : vector<8xf32>
-            %kh = vector.fptrunc %kf : vector<8xf32> to vector<8xf16>
+            %kf_word = vector.bitcast %kf_qi : vector<8xi8> to vector<2xi32>
+            %kf_mask = vector.splati -2139062144 : vector<2xi32>
+            %kf_sign = vector.xori %kf_word, %kf_mask : vector<2xi32>
+            %kf_hdr = vector.splati 100 : vector<1xi32>
+            %kf_raw0 = vector.slice %kf_sign[0] : vector<2xi32> -> vector<1xi32>
+            %kf_half0 = low.invoke @pp_q8_to_half_bits(%kf_raw0, %kf_hdr) : (vector<1xi32>, vector<1xi32>) -> (vector<2xi32>)
+            %kf_raw1 = vector.slice %kf_sign[1] : vector<2xi32> -> vector<1xi32>
+            %kf_half1 = low.invoke @pp_q8_to_half_bits(%kf_raw1, %kf_hdr) : (vector<1xi32>, vector<1xi32>) -> (vector<2xi32>)
+            %kf_lo = vector.concat<0> %kf_half0, %kf_half1 : vector<2xi32>, vector<2xi32> -> vector<4xi32>
+            %kf_pos = vector.bitcast %kf_lo : vector<4xi32> to vector<8xf16>
+            %kf_offset = vector.splatf 1152.0 : vector<8xf16>
+            %kf_qf = vector.subf %kf_pos, %kf_offset : vector<8xf16>
+            %kf_sv = vector.splat %kf_sh : vector<8xf16>
+            %kh = vector.mulf %kf_qf, %kf_sv : vector<8xf16>
             vector.store %kh, %k_lds[%kr, %kc] : vector<8xf16>, view<32x136xf16>
             kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
             %s0 = index.add %base, %col : index

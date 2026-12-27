@@ -61,8 +61,11 @@ def module(src, tag, tmp, inputs, arena, capacity, bench, batch, emit_pool_decl=
     lines.extend(origins + paged)
     if paged and emit_pool_decl:
         lines += re.findall(r"^config.decl @llm.pool .*$", src, re.M)
+    if "low.invoke @pp_q8_to_half_bits(" in src:
+        lines += re.findall(r"^amdgpu\.target<[^>]+> @qt_km_pf_w32 \{[^\n]*\}", src, re.M)
+        lines += re.findall(r"^low\.func\.def inline [^\n]+@pp_q8_to_half_bits\(.*?^}", src, re.M | re.S)
     for op in ("score_m", "select_k"):
-        start = src.index(f'kernel.def export("dsa{width}_{op}")')
+        start = src.rindex("kernel.def ", 0, src.index(f'export("dsa{width}_{op}")'))
         kernel = src[start:src.index("\n}", src.index("} launch(", start))+2]
         # The fixture starts at offset zero and packs just the index keys and
         # scales for each lane instead of the entire 1M-token server arena.
@@ -129,6 +132,8 @@ def module(src, tag, tmp, inputs, arena, capacity, bench, batch, emit_pool_decl=
     if bench:
         lines.append(f"check.benchmark<@{tag}_case> @{tag}_lat {{}}")
     text = "\n".join(lines).replace("@recurrent_base", f"@{tag}_base")
+    for name in ("qt_km_pf_w32", "pp_q8_to_half_bits"):
+        text = text.replace(f"@{name}", f"@{tag}_{name}")
     text = re.sub(r"@kv_(map|row)\b", rf"@{tag}_kv_\1", text)
     text = re.sub(r"@(dsa\d+_f32_to_(?:sort|u16)_key)\b", rf"@{tag}_\1", text)
     text = text.replace(f'export("dsa{width}_score_m") @dsa{width}_score_m',
@@ -145,7 +150,7 @@ def native(args, src, width, tmp):
 
     old = args.baseline.read_text()
     base_m = re.search(r"kernel\.launch @dsa(\d+)_score_m\(", old)
-    assert base_m and int(base_m[1]) in (64, 128, 256), "baseline must use dsa{64,128,256}_score_m"
+    assert base_m and int(base_m[1]) in (64, 128, 256, 512), "unsupported baseline score width"
     base_width = int(base_m[1])
     batch = max(256, width)
     rng = np.random.default_rng(71)

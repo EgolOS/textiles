@@ -60,12 +60,20 @@ def parse(lines):
 
 def functions(text):
     out = {}
-    for m in re.finditer(r'^(?:kernel\.def export\("\w+"\)|func\.def inline) @(\w+)\((.*?)^\}$', text, re.M | re.S):
+    for m in re.finditer(r'^(?:kernel\.def (?:target\(@\w+\) )?export\("\w+"\)|func\.def inline) @(\w+)\((.*?)^\}$', text, re.M | re.S):
         body = m[0]
         head = body.index("} launch(") if body.startswith("kernel") else 0
         names = re.findall(r"(%\w+): (\w+)", body[head:body.index("{\n", head + 2)])
         grid = parse(body[:head].split("\n")[1:])[0] if head else None
         out[m[1]] = (names, body[body.index("{\n", head + 2) + 2:], grid, body)
+    # Model the exact byte selectors used by the two gfx11 permutes.
+    if "@pp_q8_to_half_bits(" in text:
+        asm = re.search(r"@pp_q8_to_half_bits\([^}]+?asm \{(.*?)\n}", text, re.S)[1]
+        assert "%out = concat(%p0, %p1)" in asm
+        selectors = [int(re.search(rf"%p{i} = v_perm_b32_src2_lit %hdr, %raw, (\d+)", asm)[1])
+                     for i in range(2)]
+        order = [b for word in selectors for b in word.to_bytes(4, "little")]
+        out["pp_q8_to_half_bits"] = (None, order, None, asm)
     return out
 
 
@@ -158,6 +166,10 @@ class Group:
         dialect, name = op.split(".", 1)
         kind = rest.rsplit(" to ", 1)[-1].rsplit(" -> ", 1)[-1].rsplit(" : ", 1)[-1].strip()
         inner = re.sub(r"vector<\d+x(\w+)>", r"\1", kind)
+        if op == "low.invoke" and rest.startswith("@pp_q8_to_half_bits("):
+            order = self.code["pp_q8_to_half_bits"][1]
+            data = np.concatenate(a, axis=1).view("u1")
+            return np.ascontiguousarray(data[:, order]).view("<i4")
         if op == "func.call":
             names, body, _, _ = self.code[re.match(r"@(\w+)", rest)[1]]
             if isinstance(body, str):
@@ -229,8 +241,14 @@ class Group:
             return (a[0].astype("<u4") << 16).view("<f4") if "bf16" in rest else a[0].astype("<f4")
         if name == "splat":
             return np.repeat(a[0][:, None], int(re.match(r"vector<(\d+)", kind)[1]), 1)
-        if name == "splatf":
-            return np.full((self.n, int(re.match(r"vector<(\d+)", kind)[1])), float(rest.split()[0]), TYPES[inner])
+        if name in ("splatf", "splati"):
+            value = (float if name == "splatf" else int)(rest.split()[0])
+            return np.full((self.n, int(re.match(r"vector<(\d+)", kind)[1])), value, TYPES[inner])
+        if name == "slice":
+            start = int(re.search(r"\[(\d+)\]", rest)[1])
+            return a[0][:, start:start + int(re.match(r"vector<(\d+)", kind)[1])]
+        if name == "concat":
+            return np.concatenate(a, axis=1)
         if name == "from_elements":
             return np.stack(a, 1)
         if name == "extract":
