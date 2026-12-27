@@ -868,7 +868,8 @@ def pack_all(src_dir: Path, dst_dir: Path, copy_engram: bool = False, skip_exper
         print("[5/6] Linking file-backed Engram shards ...")
         for l in ENGRAM_LAYERS:
             key = f"model.layers.{l}.engram_layer.multi_head_embedding.embedding.weight"
-            src_shard = src_dir / db.weight_map[key]
+            # Link the blob, not a snapshot symlink relative to the HF cache.
+            src_shard = (src_dir / db.weight_map[key]).resolve(strict=True)
             dst_shard = param_dir / f"engram_{l}.safetensors"
             if dst_shard.exists() or dst_shard.is_symlink():
                 dst_shard.unlink()
