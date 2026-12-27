@@ -258,10 +258,10 @@ def _unpack_bf16_pack(raw_i32, total_tokens):
     return out[:total_tokens]
 
 
-def run_fused(args, sources, tmp, spans, bench):
+def run_fused(args, sources, tmp, spans, bench, fused_base=False):
     import numpy as np
 
-    ir = fused_module(sources[0], "a", tmp, bench, False) + fused_module(sources[1], "b", tmp, bench, True)
+    ir = fused_module(sources[0], "a", tmp, bench, fused_base) + fused_module(sources[1], "b", tmp, bench, True)
     res = _run_loom(args, ir, tmp, bench)
     if bench:
         a, b = res
@@ -286,6 +286,11 @@ def run_fused(args, sources, tmp, spans, bench):
     a_hv, b_hv = a_ar[:n, HV_OFF//4:ST_OFF//4], b_ar[:n, HV_OFF//4:ST_OFF//4]
     a_st, b_st = a_ar[:n, ST_OFF//4:], b_ar[:n, ST_OFF//4:]
     assert np.any(a_st) and np.any(b_st), "recurrent state is zero"
+    if fused_base:
+        np.testing.assert_array_equal(a_ar.view("<u4"), b_ar.view("<u4"))
+        np.testing.assert_array_equal(a_pk.view("<u4"), b_pk.view("<u4"))
+        print(f"Fused GDP {spans}: history, state and packed BF16 outputs identical")
+        return
 
     # Both paths compute the exact same math; fused uses f16/f32 WMMA tile ordering vs unfused WY.
     conv_max = max(float(np.max(np.abs(a_hq - b_hq))),
@@ -364,6 +369,8 @@ def native(args, src, tmp):
             np.save(tmp/"f_meta", meta)
             np.save(tmp/"f_counts", np.array([0, 0, 0, 0, sum(spans), 0], dtype="<i4"))
             run_fused(args, sources, tmp, spans, False)
+            if f'kernel.def export("{FUSED}")' in sources[0]:
+                run_fused(args, sources, tmp, spans, False, fused_base=True)
             if args.bench:
                 run_fused(args, sources, tmp, spans, True)
 

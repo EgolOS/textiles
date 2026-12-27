@@ -7688,7 +7688,7 @@ kernel.def export("nemo_gdp_pf") @nemo_gdp_pf() {
         %kdd_r0_r = index.mul %b_diag, %k16 : index
         %kdd_r0 = index.assume %kdd_r0_r [range(%kdd_r0_r, 0, 32)] : index
         %kdd_z8 = vector.splatf 0.0 : vector<8xf32>
-        %kdd_acc = scf.for %kdd_kb = [%k0 to %k8 step %k2](%kdd_it = %kdd_z8 : vector<8xf32>) -> (vector<8xf32>) {
+        %kdd_acc = scf.for %kdd_kb = [%k0 to %k8 step %k2](%kdd_it = %kdd_z8 : vector<8xf32>) -> (vector<8xf32>) unroll {
           %kdd_k0_r = index.mul %kdd_kb, %k16 : index
           %kdd_k0 = index.assume %kdd_k0_r [range(%kdd_k0_r, 0, 96)] : index
           %kdd_k1_r = index.add %kdd_k0, %k16 : index
@@ -8165,7 +8165,7 @@ kernel.def export("nemo_gdp_pf") @nemo_gdp_pf() {
       }
       scf.if %is_p2_w11 {
         %ko0_z8 = vector.splatf 0.0 : vector<8xf32>
-        %ko0_acc = scf.for %ko0_kb = [%k0 to %k8 step %k2](%ko0_it = %ko0_z8 : vector<8xf32>) -> (vector<8xf32>) {
+        %ko0_acc = scf.for %ko0_kb = [%k0 to %k8 step %k2](%ko0_it = %ko0_z8 : vector<8xf32>) -> (vector<8xf32>) unroll {
           %ko0_k0_r = index.mul %ko0_kb, %k16 : index
           %ko0_k0 = index.assume %ko0_k0_r [range(%ko0_k0_r, 0, 96)] : index
           %ko0_k1_r = index.add %ko0_k0, %k16 : index
@@ -8193,7 +8193,7 @@ kernel.def export("nemo_gdp_pf") @nemo_gdp_pf() {
         %ko0_neg = vector.subf %ko0_z8, %ko0_d1 : vector<8xf32>
         vector.fragment.store<result> %ko0_neg, %a_off_view[%k0, %k0] shape [%k16, %k16] : vector<8xf32>, view<48x24xf16>
         %ko1_z8 = vector.splatf 0.0 : vector<8xf32>
-        %ko1_acc = scf.for %ko1_kb = [%k0 to %k8 step %k2](%ko1_it = %ko1_z8 : vector<8xf32>) -> (vector<8xf32>) {
+        %ko1_acc = scf.for %ko1_kb = [%k0 to %k8 step %k2](%ko1_it = %ko1_z8 : vector<8xf32>) -> (vector<8xf32>) unroll {
           %ko1_k0_r = index.mul %ko1_kb, %k16 : index
           %ko1_k0 = index.assume %ko1_k0_r [range(%ko1_k0_r, 0, 96)] : index
           %ko1_k1_r = index.add %ko1_k0, %k16 : index
@@ -8225,7 +8225,7 @@ kernel.def export("nemo_gdp_pf") @nemo_gdp_pf() {
         %qkd_ck_r = index.mul %v_grp, %k16 : index
         %qkd_ck = index.assume %qkd_ck_r [range(%qkd_ck_r, 0, 32)] : index
         %qkd_z8 = vector.splatf 0.0 : vector<8xf32>
-        %qkd_acc = scf.for %qkd_kb = [%k0 to %k8 step %k2](%qkd_it = %qkd_z8 : vector<8xf32>) -> (vector<8xf32>) {
+        %qkd_acc = scf.for %qkd_kb = [%k0 to %k8 step %k2](%qkd_it = %qkd_z8 : vector<8xf32>) -> (vector<8xf32>) unroll {
           %qkd_k0_r = index.mul %qkd_kb, %k16 : index
           %qkd_k0 = index.assume %qkd_k0_r [range(%qkd_k0_r, 0, 96)] : index
           %qkd_k1_r = index.add %qkd_k0, %k16 : index
@@ -8260,7 +8260,7 @@ kernel.def export("nemo_gdp_pf") @nemo_gdp_pf() {
       }
       scf.if %is_p2_w15 {
         %ko2_z8 = vector.splatf 0.0 : vector<8xf32>
-        %ko2_acc = scf.for %ko2_kb = [%k0 to %k8 step %k2](%ko2_it = %ko2_z8 : vector<8xf32>) -> (vector<8xf32>) {
+        %ko2_acc = scf.for %ko2_kb = [%k0 to %k8 step %k2](%ko2_it = %ko2_z8 : vector<8xf32>) -> (vector<8xf32>) unroll {
           %ko2_k0_r = index.mul %ko2_kb, %k16 : index
           %ko2_k0 = index.assume %ko2_k0_r [range(%ko2_k0_r, 0, 96)] : index
           %ko2_k1_r = index.add %ko2_k0, %k16 : index
