@@ -96557,7 +96557,7 @@ kernel.def export("mtp_prep_1") @mtp_prep_1() {
       view.store %dpos, %po[%s] : i32, view<1xi32>
       view.store %row32, %ro[%s] : i32, view<1xi32>
     }
-    %curb = scalar.assume %cur32 [range(%cur32, 0, 4095)] : i32
+    %curb = scalar.assume %cur32 [range(%cur32, 0, 8191)] : i32
     %cur = index.cast %curb : i32 to index
     %ev = func.call @pixtral_embed(%meta, %tokens, %tokens, %embedding, %cur, %col) : (buffer, buffer, buffer, buffer, index, index) -> (f32)
     view.store %ev, %eo[%s, %col] : f32, view<1x3072xf32>
@@ -97874,7 +97874,7 @@ kernel.def export("mtp_short_pick_1_chain_q1s") @mtp_short_pick_1_chain_q1s() {
       %mapped = func.call @nemo_short_id(%carry, %row, %entry) : (buffer, index, index) -> (i32)
       %cur32 = view.load %recs[%s, 4] : view<4x9xi32> -> i32
       %dst32 = scalar.addi %cur32, %slot32 : i32
-      %dstb = scalar.assume %dst32 [range(%dst32, 0, 4095)] : i32
+      %dstb = scalar.assume %dst32 [range(%dst32, 0, 8191)] : i32
       %dst_i = index.cast %dstb : i32 to index
       %write_at = func.call @packet_offset(%meta, %dst_i) : (buffer, index) -> (offset)
       %write_id = buffer.view %tokens[%write_at] : buffer -> view<1xi32>
@@ -98579,7 +98579,7 @@ func.def inline @nemo_short_pick(%meta: buffer, %logits: buffer, %tokens: buffer
     %mapped = func.call @nemo_short_id(%carry, %row, %entry) : (buffer, index, index) -> (i32)
     %cur32 = view.load %recs[%s, 4] : view<4x9xi32> -> i32
     %dst32 = scalar.addi %cur32, %one32 : i32
-    %dstb = scalar.assume %dst32 [range(%dst32, 0, 4095)] : i32
+    %dstb = scalar.assume %dst32 [range(%dst32, 0, 8191)] : i32
     %dst_i = index.cast %dstb : i32 to index
     %write_at = func.call @packet_offset(%meta, %dst_i) : (buffer, index) -> (offset)
     %write_id = buffer.view %tokens[%write_at] : buffer -> view<1xi32>
@@ -98696,7 +98696,7 @@ kernel.def export("mtp_next_1") @mtp_next_1() {
       %pg_lt = scalar.cmpi slt, %phys_i32, %max_pages_32 : i32
       %pg_ok = scalar.andi %pg_ge0, %pg_lt : i1
       %p32 = scalar.addi %cur32_chk, %step32 : i32
-      %pb = scalar.assume %p32 [range(%p32, 0, 4095)] : i32
+      %pb = scalar.assume %p32 [range(%p32, 0, 8191)] : i32
       %pslot = index.cast %pb : i32 to index
       %pat = func.call @packet_offset(%meta, %pslot) : (buffer, index) -> (offset)
       %pidv = buffer.view %tokens[%pat] : buffer -> view<1xi32>
@@ -98728,7 +98728,7 @@ kernel.def export("mtp_next_1") @mtp_next_1() {
       view.store %one32, %go[%s] : i32, view<1xi32>
     }
     %prev32 = scalar.addi %cur32, %step32 : i32
-    %prevb = scalar.assume %prev32 [range(%prev32, 0, 4095)] : i32
+    %prevb = scalar.assume %prev32 [range(%prev32, 0, 8191)] : i32
     %prev_slot = index.cast %prevb : i32 to index
     %ev = func.call @pixtral_embed(%meta, %tokens, %tokens, %embedding, %prev_slot, %col) : (buffer, buffer, buffer, buffer, index, index) -> (f32)
     view.store %ev, %eo[%s, %col] : f32, view<1x3072xf32>
@@ -100344,7 +100344,7 @@ kernel.def export("q1k_pick") @q1k_pick(%lc_row: buffer) {
       %mapped = func.call @q1k_id(%logits, %carry, %row, %entry) : (buffer, buffer, index, index) -> (i32)
       %cur32 = view.load %recs[%s, 4] : view<4x9xi32> -> i32
       %dst32 = scalar.addi %cur32, %slot32 : i32
-      %dstb = scalar.assume %dst32 [range(%dst32, 0, 4095)] : i32
+      %dstb = scalar.assume %dst32 [range(%dst32, 0, 8191)] : i32
       %dst_i = index.cast %dstb : i32 to index
       %write_at = func.call @packet_offset(%meta, %dst_i) : (buffer, index) -> (offset)
       %write_id = buffer.view %tokens[%write_at] : buffer -> view<1xi32>
@@ -104143,7 +104143,7 @@ kernel.def export("q1k_pick_2") @q1k_pick_2(%lc_row: buffer) {
       %mapped = func.call @q1k_id_off(%logits, %lbase, %carry, %row, %entry) : (buffer, offset, buffer, index, index) -> (i32)
       %cur32 = view.load %recs[%s, 4] : view<4x9xi32> -> i32
       %dst32 = scalar.addi %cur32, %slot32 : i32
-      %dstb = scalar.assume %dst32 [range(%dst32, 0, 4095)] : i32
+      %dstb = scalar.assume %dst32 [range(%dst32, 0, 8191)] : i32
       %dst_i = index.cast %dstb : i32 to index
       %write_at = func.call @packet_offset(%meta, %dst_i) : (buffer, index) -> (offset)
       %write_id = buffer.view %tokens[%write_at] : buffer -> view<1xi32>
@@ -104465,7 +104465,7 @@ kernel.def export("q1k_pick_4") @q1k_pick_4(%lc_row: buffer) {
       %mapped = func.call @q1k_id_off(%logits, %lbase, %carry, %row, %entry) : (buffer, offset, buffer, index, index) -> (i32)
       %cur32 = view.load %recs[%s, 4] : view<4x9xi32> -> i32
       %dst32 = scalar.addi %cur32, %slot32 : i32
-      %dstb = scalar.assume %dst32 [range(%dst32, 0, 4095)] : i32
+      %dstb = scalar.assume %dst32 [range(%dst32, 0, 8191)] : i32
       %dst_i = index.cast %dstb : i32 to index
       %write_at = func.call @packet_offset(%meta, %dst_i) : (buffer, index) -> (offset)
       %write_id = buffer.view %tokens[%write_at] : buffer -> view<1xi32>
@@ -104697,7 +104697,7 @@ kernel.def export("mtp_short_pick_1_chain") @mtp_short_pick_1_chain() {
       %mapped = func.call @nemo_short_id(%carry, %row, %entry) : (buffer, index, index) -> (i32)
       %cur32 = view.load %recs[%s, 4] : view<4x9xi32> -> i32
       %dst32 = scalar.addi %cur32, %slot32 : i32
-      %dstb = scalar.assume %dst32 [range(%dst32, 0, 4095)] : i32
+      %dstb = scalar.assume %dst32 [range(%dst32, 0, 8191)] : i32
       %dst_i = index.cast %dstb : i32 to index
       %write_at = func.call @packet_offset(%meta, %dst_i) : (buffer, index) -> (offset)
       %write_id = buffer.view %tokens[%write_at] : buffer -> view<1xi32>
@@ -113309,7 +113309,7 @@ kernel.def export("mtp_prep_2") @mtp_prep_2() {
       view.store %dpos, %po[%s] : i32, view<2xi32>
       view.store %row32, %ro[%s] : i32, view<2xi32>
     }
-    %curb = scalar.assume %cur32 [range(%cur32, 0, 4095)] : i32
+    %curb = scalar.assume %cur32 [range(%cur32, 0, 8191)] : i32
     %cur = index.cast %curb : i32 to index
     %ev = func.call @pixtral_embed(%meta, %tokens, %tokens, %embedding, %cur, %col) : (buffer, buffer, buffer, buffer, index, index) -> (f32)
     view.store %ev, %eo[%s, %col] : f32, view<2x3072xf32>
@@ -114803,7 +114803,7 @@ kernel.def export("mtp_prep_4") @mtp_prep_4() {
       view.store %dpos, %po[%s] : i32, view<4xi32>
       view.store %row32, %ro[%s] : i32, view<4xi32>
     }
-    %curb = scalar.assume %cur32 [range(%cur32, 0, 4095)] : i32
+    %curb = scalar.assume %cur32 [range(%cur32, 0, 8191)] : i32
     %cur = index.cast %curb : i32 to index
     %ev = func.call @pixtral_embed(%meta, %tokens, %tokens, %embedding, %cur, %col) : (buffer, buffer, buffer, buffer, index, index) -> (f32)
     view.store %ev, %eo[%s, %col] : f32, view<4x3072xf32>
@@ -117863,7 +117863,7 @@ kernel.def export("ngram_propose_1") @ngram_propose_1() {
       %crel = index.scale %row_i, %cstride : index, offset -> offset
       %ho = index.add %crel, %hoff : offset
       %hist = buffer.view %carry[%ho] : buffer -> view<65536xi32>
-      %curb = scalar.assume %cur32 [range(%cur32, 0, 4095)] : i32
+      %curb = scalar.assume %cur32 [range(%cur32, 0, 8191)] : i32
       %cur_i = index.cast %curb : i32 to index
       %best_packed = scf.if %do_search -> (i32) {
         %read_at = func.call @packet_offset(%meta, %cur_i) : (buffer, index) -> (offset)
@@ -117997,7 +117997,7 @@ kernel.def export("ngram_propose_1") @ngram_propose_1() {
             %j32 = index.cast %j : index to i32
             %dst_r = index.add %cur_i, %j : index
             %dst_p1 = index.add %dst_r, %i1 : index
-            %dst_i = index.assume %dst_p1 [range(%dst_p1, 0, 4095)] : index
+            %dst_i = index.assume %dst_p1 [range(%dst_p1, 0, 8191)] : index
             %in_k = scalar.cmpi slt, %j32, %k32 : i32
             %v = scf.if %in_k -> (i32) {
               %hp32 = scalar.addi %src_abs, %j32 : i32
@@ -118020,7 +118020,7 @@ kernel.def export("ngram_propose_1") @ngram_propose_1() {
           scf.for %j = [%i0 to %len_m1_i step %i1] {
             %dst_r = index.add %cur_i, %j : index
             %dst_p1 = index.add %dst_r, %i1 : index
-            %dst_i = index.assume %dst_p1 [range(%dst_p1, 0, 4095)] : index
+            %dst_i = index.assume %dst_p1 [range(%dst_p1, 0, 8191)] : index
             %write_at = func.call @packet_offset(%meta, %dst_i) : (buffer, index) -> (offset)
             %write_id = buffer.view %tokens[%write_at] : buffer -> view<1xi32>
             view.store %neg1, %write_id[0] : i32, view<1xi32>
@@ -118106,7 +118106,7 @@ kernel.def export("ngram_propose_2") @ngram_propose_2() {
       %crel = index.scale %row_i, %cstride : index, offset -> offset
       %ho = index.add %crel, %hoff : offset
       %hist = buffer.view %carry[%ho] : buffer -> view<65536xi32>
-      %curb = scalar.assume %cur32 [range(%cur32, 0, 4095)] : i32
+      %curb = scalar.assume %cur32 [range(%cur32, 0, 8191)] : i32
       %cur_i = index.cast %curb : i32 to index
       %best_packed = scf.if %do_search -> (i32) {
         %read_at = func.call @packet_offset(%meta, %cur_i) : (buffer, index) -> (offset)
@@ -118240,7 +118240,7 @@ kernel.def export("ngram_propose_2") @ngram_propose_2() {
             %j32 = index.cast %j : index to i32
             %dst_r = index.add %cur_i, %j : index
             %dst_p1 = index.add %dst_r, %i1 : index
-            %dst_i = index.assume %dst_p1 [range(%dst_p1, 0, 4095)] : index
+            %dst_i = index.assume %dst_p1 [range(%dst_p1, 0, 8191)] : index
             %in_k = scalar.cmpi slt, %j32, %k32 : i32
             %v = scf.if %in_k -> (i32) {
               %hp32 = scalar.addi %src_abs, %j32 : i32
@@ -118263,7 +118263,7 @@ kernel.def export("ngram_propose_2") @ngram_propose_2() {
           scf.for %j = [%pad_from to %len_m1_i step %i1] {
             %dst_r = index.add %cur_i, %j : index
             %dst_p1 = index.add %dst_r, %i1 : index
-            %dst_i = index.assume %dst_p1 [range(%dst_p1, 0, 4095)] : index
+            %dst_i = index.assume %dst_p1 [range(%dst_p1, 0, 8191)] : index
             %write_at = func.call @packet_offset(%meta, %dst_i) : (buffer, index) -> (offset)
             %write_id = buffer.view %tokens[%write_at] : buffer -> view<1xi32>
             view.store %neg1, %write_id[0] : i32, view<1xi32>
@@ -118350,7 +118350,7 @@ kernel.def export("ngram_propose_4") @ngram_propose_4() {
       %crel = index.scale %row_i, %cstride : index, offset -> offset
       %ho = index.add %crel, %hoff : offset
       %hist = buffer.view %carry[%ho] : buffer -> view<65536xi32>
-      %curb = scalar.assume %cur32 [range(%cur32, 0, 4095)] : i32
+      %curb = scalar.assume %cur32 [range(%cur32, 0, 8191)] : i32
       %cur_i = index.cast %curb : i32 to index
       %best_packed = scf.if %do_search -> (i32) {
         %read_at = func.call @packet_offset(%meta, %cur_i) : (buffer, index) -> (offset)
@@ -118484,7 +118484,7 @@ kernel.def export("ngram_propose_4") @ngram_propose_4() {
             %j32 = index.cast %j : index to i32
             %dst_r = index.add %cur_i, %j : index
             %dst_p1 = index.add %dst_r, %i1 : index
-            %dst_i = index.assume %dst_p1 [range(%dst_p1, 0, 4095)] : index
+            %dst_i = index.assume %dst_p1 [range(%dst_p1, 0, 8191)] : index
             %in_k = scalar.cmpi slt, %j32, %k32 : i32
             %v = scf.if %in_k -> (i32) {
               %hp32 = scalar.addi %src_abs, %j32 : i32
@@ -118507,7 +118507,7 @@ kernel.def export("ngram_propose_4") @ngram_propose_4() {
           scf.for %j = [%pad_from to %len_m1_i step %i1] {
             %dst_r = index.add %cur_i, %j : index
             %dst_p1 = index.add %dst_r, %i1 : index
-            %dst_i = index.assume %dst_p1 [range(%dst_p1, 0, 4095)] : index
+            %dst_i = index.assume %dst_p1 [range(%dst_p1, 0, 8191)] : index
             %write_at = func.call @packet_offset(%meta, %dst_i) : (buffer, index) -> (offset)
             %write_id = buffer.view %tokens[%write_at] : buffer -> view<1xi32>
             view.store %neg1, %write_id[0] : i32, view<1xi32>
@@ -274767,7 +274767,7 @@ kernel.def export("ngram_propose_8") @ngram_propose_8() {
       %crel = index.scale %row_i, %cstride : index, offset -> offset
       %ho = index.add %crel, %hoff : offset
       %hist = buffer.view %carry[%ho] : buffer -> view<65536xi32>
-      %curb = scalar.assume %cur32 [range(%cur32, 0, 4095)] : i32
+      %curb = scalar.assume %cur32 [range(%cur32, 0, 8191)] : i32
       %cur_i = index.cast %curb : i32 to index
       %best_packed = scf.if %do_search -> (i32) {
         %read_at = func.call @packet_offset(%meta, %cur_i) : (buffer, index) -> (offset)
@@ -274901,7 +274901,7 @@ kernel.def export("ngram_propose_8") @ngram_propose_8() {
             %j32 = index.cast %j : index to i32
             %dst_r = index.add %cur_i, %j : index
             %dst_p1 = index.add %dst_r, %i1 : index
-            %dst_i = index.assume %dst_p1 [range(%dst_p1, 0, 4095)] : index
+            %dst_i = index.assume %dst_p1 [range(%dst_p1, 0, 8191)] : index
             %in_k = scalar.cmpi slt, %j32, %k32 : i32
             %v = scf.if %in_k -> (i32) {
               %hp32 = scalar.addi %src_abs, %j32 : i32
@@ -274924,7 +274924,7 @@ kernel.def export("ngram_propose_8") @ngram_propose_8() {
           scf.for %j = [%pad_from to %len_m1_i step %i1] {
             %dst_r = index.add %cur_i, %j : index
             %dst_p1 = index.add %dst_r, %i1 : index
-            %dst_i = index.assume %dst_p1 [range(%dst_p1, 0, 4095)] : index
+            %dst_i = index.assume %dst_p1 [range(%dst_p1, 0, 8191)] : index
             %write_at = func.call @packet_offset(%meta, %dst_i) : (buffer, index) -> (offset)
             %write_id = buffer.view %tokens[%write_at] : buffer -> view<1xi32>
             view.store %neg1, %write_id[0] : i32, view<1xi32>
@@ -275005,7 +275005,7 @@ kernel.def export("mtp_prep_8") @mtp_prep_8() {
       view.store %dpos, %po[%s] : i32, view<8xi32>
       view.store %row32, %ro[%s] : i32, view<8xi32>
     }
-    %curb = scalar.assume %cur32 [range(%cur32, 0, 4095)] : i32
+    %curb = scalar.assume %cur32 [range(%cur32, 0, 8191)] : i32
     %cur = index.cast %curb : i32 to index
     %ev = func.call @pixtral_embed(%meta, %tokens, %tokens, %embedding, %cur, %col) : (buffer, buffer, buffer, buffer, index, index) -> (f32)
     view.store %ev, %eo[%s, %col] : f32, view<8x3072xf32>
@@ -278251,7 +278251,7 @@ kernel.def export("q1k_pick_8") @q1k_pick_8(%lc_row: buffer) {
       %mapped = func.call @q1k_id_off(%logits, %lbase, %carry, %row, %entry) : (buffer, offset, buffer, index, index) -> (i32)
       %cur32 = view.load %recs[%s, 4] : view<8x9xi32> -> i32
       %dst32 = scalar.addi %cur32, %slot32 : i32
-      %dstb = scalar.assume %dst32 [range(%dst32, 0, 4095)] : i32
+      %dstb = scalar.assume %dst32 [range(%dst32, 0, 8191)] : i32
       %dst_i = index.cast %dstb : i32 to index
       %write_at = func.call @packet_offset(%meta, %dst_i) : (buffer, index) -> (offset)
       %write_id = buffer.view %tokens[%write_at] : buffer -> view<1xi32>
@@ -278352,7 +278352,7 @@ kernel.def export("ngram_propose_16") @ngram_propose_16() {
       %crel = index.scale %row_i, %cstride : index, offset -> offset
       %ho = index.add %crel, %hoff : offset
       %hist = buffer.view %carry[%ho] : buffer -> view<65536xi32>
-      %curb = scalar.assume %cur32 [range(%cur32, 0, 4095)] : i32
+      %curb = scalar.assume %cur32 [range(%cur32, 0, 8191)] : i32
       %cur_i = index.cast %curb : i32 to index
       %best_packed = scf.if %do_search -> (i32) {
         %read_at = func.call @packet_offset(%meta, %cur_i) : (buffer, index) -> (offset)
@@ -278486,7 +278486,7 @@ kernel.def export("ngram_propose_16") @ngram_propose_16() {
             %j32 = index.cast %j : index to i32
             %dst_r = index.add %cur_i, %j : index
             %dst_p1 = index.add %dst_r, %i1 : index
-            %dst_i = index.assume %dst_p1 [range(%dst_p1, 0, 4095)] : index
+            %dst_i = index.assume %dst_p1 [range(%dst_p1, 0, 8191)] : index
             %in_k = scalar.cmpi slt, %j32, %k32 : i32
             %v = scf.if %in_k -> (i32) {
               %hp32 = scalar.addi %src_abs, %j32 : i32
@@ -278509,7 +278509,7 @@ kernel.def export("ngram_propose_16") @ngram_propose_16() {
           scf.for %j = [%pad_from to %len_m1_i step %i1] {
             %dst_r = index.add %cur_i, %j : index
             %dst_p1 = index.add %dst_r, %i1 : index
-            %dst_i = index.assume %dst_p1 [range(%dst_p1, 0, 4095)] : index
+            %dst_i = index.assume %dst_p1 [range(%dst_p1, 0, 8191)] : index
             %write_at = func.call @packet_offset(%meta, %dst_i) : (buffer, index) -> (offset)
             %write_id = buffer.view %tokens[%write_at] : buffer -> view<1xi32>
             view.store %neg1, %write_id[0] : i32, view<1xi32>
@@ -278590,7 +278590,7 @@ kernel.def export("mtp_prep_16") @mtp_prep_16() {
       view.store %dpos, %po[%s] : i32, view<16xi32>
       view.store %row32, %ro[%s] : i32, view<16xi32>
     }
-    %curb = scalar.assume %cur32 [range(%cur32, 0, 4095)] : i32
+    %curb = scalar.assume %cur32 [range(%cur32, 0, 8191)] : i32
     %cur = index.cast %curb : i32 to index
     %ev = func.call @pixtral_embed(%meta, %tokens, %tokens, %embedding, %cur, %col) : (buffer, buffer, buffer, buffer, index, index) -> (f32)
     view.store %ev, %eo[%s, %col] : f32, view<16x3072xf32>
@@ -282965,7 +282965,7 @@ kernel.def export("q1k_pick_16") @q1k_pick_16(%lc_row: buffer) {
       %mapped = func.call @q1k_id_off(%logits, %lbase, %carry, %row, %entry) : (buffer, offset, buffer, index, index) -> (i32)
       %cur32 = view.load %recs[%s, 4] : view<16x9xi32> -> i32
       %dst32 = scalar.addi %cur32, %slot32 : i32
-      %dstb = scalar.assume %dst32 [range(%dst32, 0, 4095)] : i32
+      %dstb = scalar.assume %dst32 [range(%dst32, 0, 8191)] : i32
       %dst_i = index.cast %dstb : i32 to index
       %write_at = func.call @packet_offset(%meta, %dst_i) : (buffer, index) -> (offset)
       %write_id = buffer.view %tokens[%write_at] : buffer -> view<1xi32>
