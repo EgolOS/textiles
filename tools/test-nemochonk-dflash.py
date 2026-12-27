@@ -90,7 +90,14 @@ def check_package(tmp):
         return set(re.findall(r"kernel\.launch @(\w+)", source))
 
     assert set(new) - set(old) == launches(text) - launches(base)
+    # Apart from these scheduling directives, the reduction order and
+    # projection source must match the existing verifier exactly.
+    mix = "v8c_moe_mix_norm_round"
+    clean_mix = new[mix].replace(" unroll(%chunk)", "")
+    clean_mix, count = re.subn(r"(?m)^ +%chunk = index.constant 10 : index\n", "", clean_mix)
+    assert count == 1 and clean_mix == old[mix]
     assert {name for name in old if new.get(name) != old[name]} == {
+        mix,
         "hist_append_multi",
         "ngram_propose_1",
     }
