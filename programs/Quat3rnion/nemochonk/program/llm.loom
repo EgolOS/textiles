@@ -47178,6 +47178,49 @@ kernel.def export("nemo_verify_rows_c8") @nemo_verify_rows_c8() {
   kernel.return
 }
 
+// The 4K advance and drafter have both finished. Rebase the remaining text
+// on the same row in device order, without a host readback or a second grant.
+kernel.def export("nemo_panel_tail") @nemo_panel_tail() {
+  %one = index.constant 1 : index
+  kernel.launch.config workgroups(%one, %one, %one) workgroup_size(%one, %one, %one) : index
+} launch(%metadata: buffer, %tokens: buffer) {
+  %origin = index.constant 0 : offset
+  %packet = buffer.view %metadata[%origin] : buffer -> view<14xi32>
+  %word = view.load %packet[13] : view<14xi32> -> i32
+  %shift = scalar.constant 8 : i32
+  %mask = scalar.constant 255 : i32
+  %flags = scalar.andi %word, %mask : i32
+  %tail = scalar.shrui %word, %shift : i32
+  %position = view.load %packet[5] : view<14xi32> -> i32
+  %prefix = scalar.constant 4096 : i32
+  %start = scalar.addi %position, %prefix : i32
+  %limit = scalar.constant 1024 : i32
+  %length = scalar.minui %tail, %limit : i32
+  %zero = scalar.constant 0 : i32
+  view.store %tail, %packet[3] : i32, view<14xi32>
+  view.store %length, %packet[4] : i32, view<14xi32>
+  view.store %start, %packet[5] : i32, view<14xi32>
+  view.store %flags, %packet[10] : i32, view<14xi32>
+  view.store %zero, %packet[13] : i32, view<14xi32>
+  %off = index.constant 16384 : offset
+  %src = buffer.view %tokens[%off] : buffer -> view<1025xi32>
+  %dst = buffer.view %tokens[%origin] : buffer -> view<1025xi32>
+  %bounded = scalar.assume %tail [range(%tail, 1, 1025)] : i32
+  %count = index.cast %bounded : i32 to index
+  %c0 = index.constant 0 : index
+  %c1 = index.constant 1 : index
+  scf.for %i = [%c0 to %count step %c1] {
+    %token = view.load %src[%i] : view<1025xi32> -> i32
+    view.store %token, %dst[%i] : i32, view<1025xi32>
+  }
+  kernel.return
+}
+
+command.def public @llm_panel_tail() launch(%metadata: buffer, %tokens: buffer) {
+  kernel.launch @nemo_panel_tail(%metadata, %tokens) : (buffer, buffer)
+  command.return
+}
+
 // @encode_epoch shortens a lone 1025-token span to 1024 before @llm_seam adds its last token. Restore that token
 // so the seam draws at the span's real position.
 kernel.def export("nemo_seam_row") @nemo_seam_row() {

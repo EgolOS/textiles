@@ -1,4 +1,4 @@
-"""Check the native launch, decoded Mistral wire format, mixed-batch guards, and 8-span routing."""
+"""Check the native launch, decoded Mistral wire format, mixed-batch guards, 8-span routing, and short prefill tails."""
 
 import argparse
 import json
@@ -20,7 +20,7 @@ def loom_test_bin():
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--gpu", action="store_true",
-                    help="also run gfx1151 kernel checks for @nemo_verify_rows_c16 and 5-8-span @map_tokens_4096")
+                    help="also run gfx1151 kernel checks for @nemo_verify_rows_c16, 5-8-span @map_tokens_4096 and short prefill tails")
 args = parser.parse_args()
 
 package = ROOT / "programs" / NEMO
@@ -212,7 +212,7 @@ def run_gpu_checks():
 
     with tempfile.TemporaryDirectory() as tmp_s:
         tmp = Path(tmp_s)
-        code = [extract("nemo_verify_rows_c16"), extract("map_tokens_4096")]
+        code = [extract("nemo_verify_rows_c16"), extract("map_tokens_4096"), extract("nemo_panel_tail")]
         types = {}
         cases = []
 
@@ -294,6 +294,24 @@ def run_gpu_checks():
             expect(tag, "tm", want_tm)
             code.extend(["  check.return", "}"])
 
+        # Rebase tail tokens on a cached row without changing the sampling record or stale padding.
+        for n in (1, 2, 3, 4, 5, 6, 7, 8, 1025):
+            tag = f"panel_tail_{n}"
+            cases.append(tag)
+            code.append(f"check.case public @{tag} {{")
+            packet = np.array([1, 2, 0, 4096, 4096, 65536, 13, 15, 0, 17, 64 | 32, 20, 1085,
+                               (n << 8) | 33, 1, 2, 3, 4], "<i4")
+            ids = np.arange(1000, 1000 + 8192, dtype="<i4")
+            data(tag, "packet", packet)
+            data(tag, "ids", ids)
+            code.append(f"  kernel.launch @nemo_panel_tail(%packet, %ids) : ({types['packet']}, {types['ids']})")
+            packet[3:6] = n, min(n, 1024), 65536 + 4096
+            packet[10], packet[13] = 33, 0  # sample with penalties, no second admission
+            ids[:n] = ids[4096:4096 + n]
+            expect(tag, "packet", packet)
+            expect(tag, "ids", ids)
+            code.extend(["  check.return", "}"])
+
         (tmp / "cases.loom").write_text("\n".join(code) + "\n")
         res = subprocess.run(
             [loom_test_bin(), "cases.loom", "--target=amdgpu:gfx1151", "--device=amdgpu"],
@@ -303,7 +321,7 @@ def run_gpu_checks():
             raise SystemExit(res.stdout[-2000:] or f"loom-test exited {res.returncode}")
         report = json.loads(res.stdout)
         assert report["sample_count"] == len(cases) and all(s["passed"] for s in report["samples"])
-        print(f"OK: {len(cases)} gfx1151 checks (@nemo_verify_rows_c16 [2,2,2,1,8] + 5-8-span @map_tokens_4096)")
+        print(f"OK: {len(cases)} gfx1151 checks (@nemo_verify_rows_c16 [2,2,2,1,8], 5-8 spans and short prefill tails)")
 
 
 if args.gpu:
