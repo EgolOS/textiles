@@ -59,8 +59,24 @@ def check_package(tmp):
     assert text.count("kernel.launch @draft_reset_epoch(") == 1
     assert text.count("kernel.launch @draft_begin_epoch(") == 2
     assert text.count("kernel.launch @draft_limit_history(") == 1
+    assert text.count("kernel.launch @v8_slot_w2(") == 28
     for name in ("dsa32_carry_proj_knorm", "dsa32_carry_append"):
         assert text.count(f"kernel.launch @{name}(") == base.count(f"kernel.launch @{name}(")
+    assert text.count("kernel.launch @joint_route(") == 28
+    assert text.count("kernel.launch @v8_moe_route_dedup(") == base.count("kernel.launch @v8_moe_route_dedup(") - 28
+    # Every new plan must feed W1 and the same slot IDs must feed W2.
+    calls = re.findall(r"kernel\.launch @(joint_route|v8_moe_w1|v8_slot_w2)\(([^)]+)\)", text)
+    for i, (name, args) in enumerate(calls):
+        if name != "joint_route":
+            continue
+        _, _, row, ids, _, plan = args.split(", ")
+        w1, w2 = calls[i + 1 : i + 3]
+        assert row == "%v8_row" and plan == "%v8_plan"
+        assert w1[0] == "v8_moe_w1" and w1[1].split(", ")[3] == plan
+        assert w2[0] == "v8_slot_w2" and w2[1].split(", ")[3] == ids
+        assert w2[1].split(", ")[5] == w1[1].split(", ")[2]
+    assert "kernel.launch @w2_cache_k(%w2_in, %output, %input)" in text
+    assert "%inoff_w2s = func.call @input" in (package / "weights.loom").read_text()
     assert text.count("kernel.launch @draft_publish_8(") == 4
     assert text.count("kernel.launch @draft_publish_2048(") == 1
     end = 51249152 + 16 * 5 * 2048 * 4 * 128 * 2
@@ -76,7 +92,7 @@ def check_package(tmp):
     nested = checkout / "models" / "staged"
     shutil.copytree(SOURCE, nested)
     draft.apply_sources(nested)
-    for path in ("program/llm.loom", "program/storage.loom", "program/control.loom"):
+    for path in ("program/llm.loom", "program/storage.loom", "program/control.loom", "weights.loom"):
         assert (package / path).read_bytes() != (SOURCE / path).read_bytes(), path
         assert (nested / path).read_bytes() == (package / path).read_bytes(), path
 
@@ -95,6 +111,9 @@ def check_package(tmp):
         return set(re.findall(r"kernel\.launch @(\w+)", source))
 
     assert set(new) - set(old) == launches(text) - launches(base)
+    first = "qt_prep_w1_scales_2b_k"
+    expected = old[first].replace("2730", "1706").replace("2,730", "1,706")
+    assert new[first] == expected
     # Apart from these scheduling directives, the reduction order and
     # projection source must match the existing verifier exactly.
     mix, head = "v8c_moe_mix_norm_round", "v8c_q4_linear_262144x3072"
@@ -108,6 +127,7 @@ def check_package(tmp):
     assert {name for name in old if new.get(name) != old[name]} == {
         mix,
         head,
+        "qt_prep_w1_scales_2b_k",
         "hist_append_multi",
         "ngram_propose_1",
         "q1k_pick",
@@ -215,7 +235,7 @@ def check_pack(tmp):
 
 
 def kernel(text, name):
-    start = text.index(f'kernel.def export("{name}")')
+    start = text.rindex("\nkernel.def ", 0, text.index(f'export("{name}") @{name}(')) + 1
     body = text[start : text.index("\n}", text.index("} launch(", start)) + 2]
     if "(%active: buffer)" in body:
         # loom-test cannot bind a launch-geometry argument. Use the enabled
@@ -276,8 +296,7 @@ def gpu_checks(text, tmp):
 
     def data(name, value):
         arr = np.ascontiguousarray(value).reshape(-1)
-        assert arr.dtype in [np.dtype("float32"), np.dtype("int32")]
-        kind = "f32" if arr.dtype.kind == "f" else "i32"
+        kind = {"f": "f32", "i": "i32", "h": "i16", "b": "i8"}[arr.dtype.char]
         path = f"{len(cases)}_{name}.npy"
         np.save(tmp / path, arr)
         types[name] = f"tensor<{arr.size}x{kind}>"
@@ -304,6 +323,97 @@ def gpu_checks(text, tmp):
     def epoch(length, position, owner, seed, hints=()):
         assert len(hints) <= 8
         return ints(length, position, owner, seed, *hints, *([0] * (8 - len(hints))))
+
+    code.append(next(line for line in text.splitlines() if line.startswith("amdgpu.target<gfx11-generic> @qt_km_dec_w32 ")))
+    for match in re.finditer(r"^(?:low\.)?func.def inline .*?@qt_km_d\w+\(", text, re.M):
+        code.append(text[match.start() : text.index("\n}", match.end()) + 2])
+    start = text.index("func.def inline @w2_load_cached(")
+    code.append(text[start : text.index("\n}", start) + 2])
+    for name in ("v8_moe_dedup", "v8_moe_w2", "v8_slot_w2", "w2_cache_k"):
+        code.append(kernel(text, name))
+
+    for name in ("v8_moe_route", "v8_moe_route_dedup", "joint_route"):
+        code.append(kernel(text, name))
+
+    # Compare the selected IDs, exact gates and packed plan, including
+    # inactive rows, shared experts, ties and 80 distinct winners.
+    rng = np.random.default_rng(9385)
+    for live in range(13):
+        case(f"joint_route_{live}")
+        x = rng.normal(size=(8, 512)).astype("<f4")
+        bias = rng.uniform(-0.05, 0.05, size=512).astype("<f4")
+        rows = np.where(np.arange(8) < live, np.arange(8), -1).astype("<i4")
+        if live == 9:
+            x.fill(0)
+            bias.fill(0)
+        if live == 10:
+            x.fill(-100)
+            x[:, 502:] = 100
+        if live == 11:
+            x[1::2] = x[0]
+            rows[1::3] = -1
+        if live == 12:
+            x.fill(-1)
+            bias.fill(0)
+            for i in range(8):
+                x[i, 10 * i : 10 * i + 10] = 1
+        data("x", x)
+        data("bias", bias)
+        data("rows", rows)
+        for prefix in ("", "ref_"):
+            data(prefix + "ids", fill(80, -333))
+            data(prefix + "gate", np.full(80, -333, "<f4"))
+            data(prefix + "plan", fill(800, -333))
+        call("joint_route", "x", "bias", "rows", "ids", "gate", "plan")
+        call("v8_moe_route", "x", "bias", "rows", "ref_ids", "ref_gate")
+        call("v8_moe_dedup", "ref_ids", "ref_plan")
+        # The original fused router visits experts in a different order.
+        # Its per-slot weights must still agree bit for bit.
+        data("fused_gate", np.full(80, -333, "<f4"))
+        data("fused_plan", fill(800, -333))
+        call("v8_moe_route_dedup", "x", "bias", "rows", "fused_gate", "fused_plan")
+        code.append(f"  check.expect.bitwise actual(%gate) expected(%fused_gate) : {types['gate']}")
+        for name in ("ids", "gate", "plan"):
+            code.append(f"  check.expect.bitwise actual(%{name}) expected(%ref_{name}) : {types[name]}")
+        end()
+
+    # The same expert can appear in different slots, with disjoint nonzero
+    # inputs. Compare both FP32 K splits before mixing, including idle rows.
+    rng = np.random.default_rng(47)
+    for active in (3, 8):
+        case(f"slot_w2_{active}")
+        ids = fill(80).reshape(8, 10)
+        for i in range(active):
+            ids[i] = np.roll(np.arange(10) + i, 3 * i)
+        h = rng.uniform(0, 8, (8, 10, 4096)).astype("<f4")
+        h[rng.random(h.shape) < 0.88] = 0
+        h[0, :, :] = 0
+        h[1, :, 31::32] = 1
+        data("hidden", (h.view("<u4") >> 16).astype("<i2"))
+        data("weights", rng.integers(-128, 128, 17 * 1572864, dtype="i1"))
+        # Include ordinary cache hits, all-max codes, exceptions, and a raw W1 expert.
+        scales = rng.integers(119, 123, (512, 32, 4, 6, 128), dtype="i1")
+        scales[2].fill(122)
+        scales[3].fill(127)
+        scales[4, :, :, 2, 0] = 111
+        scales[5, :, :, 0, -1] = 126
+        data("scales", scales[:17])
+        data("source", scales.transpose(0, 3, 1, 4, 2))
+        shared = np.zeros(50333696, dtype="i1")
+        shared.view("<i4")[-512 + 6] = 1
+        data("cache", shared)
+        code.append("  %offset = check.literal value(0) : i64")
+        types["offset"] = "i64"
+        call("w2_cache_k", "offset", "cache", "source")
+        data("ids", ids)
+        data("plan", fill(800))
+        for out in ("grouped", "slot"):
+            data(out, np.full(8 * 2 * 10 * 768, -17, "<f4"))
+        call("v8_moe_dedup", "ids", "plan")
+        call("v8_moe_w2", "hidden", "weights", "scales", "plan", "grouped")
+        call("v8_slot_w2", "hidden", "weights", "scales", "ids", "slot", "cache")
+        code.append(f"  check.expect.bitwise actual(%slot) expected(%grouped) : {types['slot']}")
+        end()
 
     # A short packet may refer to any of the 16 KV owners.
     for spans in (1, 2, 4, 8):
@@ -630,7 +740,7 @@ def gpu_checks(text, tmp):
     assert report["sample_count"] == len(cases)
     assert not any(report[k] for k in ("failed_sample_count", "planning_issue_count", "skipped_case_count"))
     assert all(s["passed"] for s in report["samples"])
-    print(f"OK: {len(cases)} gfx1151 checks of shortlist, history, dispatch and n-gram fallback")
+    print(f"OK: {len(cases)} gfx1151 checks of W2, shortlist, history, dispatch and n-gram fallback")
 
 
 if __name__ == "__main__":
