@@ -9405,8 +9405,17 @@ kernel.def target(@qt_km_pf_w32) export("pp_moe_w1") @pp_moe_w1() {
   // Ping-pong K32 tiles. Only live routes stage activations; padded WMMA
   // lanes read LDS row zero and the epilogue discards their results.
   %lds = buffer.view %sm[%o] : buffer -> view<2x4x128x8xbf16>
-  %tile = kernel.workgroup.id<x> : index
-  %g = kernel.workgroup.id<y> : index
+  // Transpose the grid in bands of eight panels. Both dimensions are multiples of eight.
+  %panel_x = kernel.workgroup.id<x> : index
+  %panel_y = kernel.workgroup.id<y> : index
+  %panel_width = index.constant 32 : index
+  %panel_span = index.constant 8 : index
+  %panel_row = index.rem %panel_y, %panel_span : index
+  %panel_block = index.div %panel_y, %panel_span : index
+  %panel_id = index.madd %panel_row, %panel_width, %panel_x : index
+  %tile = index.div %panel_id, %panel_span : index
+  %panel_low = index.rem %panel_id, %panel_span : index
+  %g = index.madd %panel_block, %panel_span, %panel_low : index
   %tid = kernel.workitem.id<x> : index
   %origin = index.constant 0 : index
   %step = index.constant 1 : index
