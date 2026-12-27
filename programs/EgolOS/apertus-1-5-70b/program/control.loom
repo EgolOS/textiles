@@ -1330,6 +1330,7 @@ func.def @last_user(%request: buffer, %begin: i64, %length: i64) -> (i64) {
 //   0-1 previous role (0 none, 1 user, 2 assistant, 3 tool)
 //   2   the first system message was already rendered by chat_begin
 //   4   thinking enabled for the generation prompt
+//   5   previous message was an assistant turn (tool-role placement check)
 //   8+  1 + index of the last user message (0: none); reasoning is rendered
 //       only after it when HISTORY_THINK_AFTER_QUERY (Qwen-style templates)
 // chat_begin renders the system block whenever tools are present or the
@@ -1491,8 +1492,8 @@ func.def public @chat_message(%raw: buffer, %role: buffer, %content: buffer, %pa
   %three64 = scalar.constant 3 : i64
   %four64 = scalar.constant 4 : i64
   %keep_mask = scalar.constant -4 : i64
-  %sixteen_bit = scalar.constant 16 : i64
-  %clear_both = scalar.constant -20 : i64
+  %in_asst_bit = scalar.constant 32 : i64
+  %clear_both = scalar.constant -36 : i64
   %false = scalar.constant false : i1
   %assistant_role = global.load @assistant : buffer
   %user_role = global.load @user : buffer
@@ -1529,7 +1530,7 @@ func.def public @chat_message(%raw: buffer, %role: buffer, %content: buffer, %pa
   %prior_role = scalar.andi %state, %three64 : i64
   %prior_tool = scalar.cmpi eq, %prior_role, %three64 : i64
   %not_tool = scalar.cmpi eq, %tool, %false : i1
-  %in_asst_bits = scalar.andi %state, %sixteen_bit : i64
+  %in_asst_bits = scalar.andi %state, %in_asst_bit : i64
   %in_asst = scalar.cmpi ne, %in_asst_bits, %zero64 : i64
   %tool_allowed = scalar.ori %not_tool, %in_asst : i1
   func.call @a_check_tool(%tool_allowed) : (i1)
@@ -1627,7 +1628,7 @@ func.def public @chat_message(%raw: buffer, %role: buffer, %content: buffer, %pa
   %clear_open = scalar.constant -9 : i64
   %cleared = scalar.andi %next_role, %clear_open : i64
   %next = scalar.ori %cleared, %bit_open : i64
-  %asst_bit = scf.select %assistant, %sixteen_bit, %zero64 : i64
+  %asst_bit = scf.select %assistant, %in_asst_bit, %zero64 : i64
   %next_state = scalar.ori %next, %asst_bit : i64
   func.return %fragment, %next_state, %empty, %zero64 : buffer, i64, buffer, i64
 }
