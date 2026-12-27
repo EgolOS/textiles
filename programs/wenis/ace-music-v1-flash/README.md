@@ -9,7 +9,19 @@ Generates full-length **48 kHz stereo** music (instrumental or vocal with lyrics
 
 Review the upstream [ACE Music v1 Flash Community License Agreement](https://huggingface.co/ACE-Music/ACE-Music-V1-Flash) before using the weights.
 
-## Prepare weights
+## Download the prepared package
+
+[peonist-ai/ace-music-v1-flash-loom](https://huggingface.co/peonist-ai/ace-music-v1-flash-loom) holds the program with its weights already prepared. It needs no PyTorch. The weights are under the ACE Music v1 Flash Community License Agreement, included in the download.
+
+```bash
+hf download peonist-ai/ace-music-v1-flash-loom --local-dir "$HOME/models/ace-music-pkg"
+```
+
+Then go to [Run on halogen](#run-on-halogen). It needs a halogen-flash-server release after 0.24.2.
+
+## Prepare the weights yourself (optional)
+
+`prepare_weights.py` needs PyTorch, on the CPU only.
 
 Download the pinned upstream checkpoint (`24af681c6be59f85cca8213a898de2e0b854ea04`) and prepare the package into a working directory outside this repository:
 
