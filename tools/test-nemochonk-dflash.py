@@ -105,7 +105,16 @@ def check_package(tmp):
         head,
         "hist_append_multi",
         "ngram_propose_1",
+        "q1k_pick",
     }
+    # The extra predictor decides whether to offer more MTP guesses.
+    # Every retained proposal must use the same sampled shortlist entry.
+    pick = new["q1k_pick"]
+    assert "view.store %learn_keep, %write_id[0]" in pick
+    assert "scf.select %learn_drop, %learn_empty, %mapped : i32" in pick
+    assert "%mapped = func.call @q1k_id(%logits, %carry, %row, %entry)" in pick
+    assert "%learn_later = scalar.cmpi sgt, %slot32, %one32 : i32" in pick
+    assert "%learn_open = scalar.andi %learn_sampled, %ctl_on : i1" in pick
     assert base == (SOURCE / "program/llm.loom").read_text()
     return text
 
