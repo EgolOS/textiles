@@ -13,8 +13,10 @@ generation on a single 128 GB Strix Halo machine.
 - **Conversations at once and context for each:** 4 conversations at once
   (`rows: 4`, `max_sessions: 4`) and 8,192 tokens of context each. Do not set
   `HALOGEN_KV_SLOTS` above 4; the kernels are built for at most 4 rows. Requests
-  past the limit wait in the queue. The model was trained for up to 262,144
-  tokens; this preset deliberately keeps 8,192 so the package fits in 11 GiB.
+  past the limit wait in the queue. The 12,288-position KV pool is shared by all
+  sessions and the prefix cache, so the four sessions cannot all hold full
+  8,192-token histories at once. The model was trained for up to 262,144 tokens;
+  this preset deliberately keeps 8,192 so the package fits in 11 GiB.
 - **Tools, reasoning levels, images:** tool calls in the model's native Apertus
   format (`call_format: apertus`, structured as `{"name": arguments}` entries
   inside `<|tools_prefix|>[...]<|tools_suffix|>`), with tool declarations
@@ -34,6 +36,11 @@ generation on a single 128 GB Strix Halo machine.
   forcing are refused with 400 by the Loom engine (this call format has no
   forced form yet). No reasoning levels (Deliberation is disabled in this
   package), no images or audio (text-only checkpoint).
+- **Requests must set `max_tokens`:** `halogen-flash-server 0.25.0` defaults to
+  8,192 output tokens, which does not fit an 8,192-token context once the prompt
+  is counted (a 63-token prompt with `max_tokens: 8192` needs 8,254 stored
+  tokens and is rejected with HTTP 400). Send `max_tokens` (for example 4,096)
+  on every request, or start the server with `HALOGEN_MAX_TOKENS_DEFAULT=4096`.
 - **Sampling options applied:** temperature, top_p, top_k, seed, min_p,
   presence_penalty, frequency_penalty and repeat_penalty through the package's
   sampler options and halogen's sampler overlay.
@@ -105,6 +112,11 @@ Tested with `halogen-flash-server 0.25.0` (Loom 0.3.0, `native` mode, model id
   six stored 8B golden prompts (75, 69, 80, 35, 88 and 719 prompt tokens).
 - `loom-skills` gates for the package: kernel coverage 43/43 (69/69 kernels),
   golden 6/6, sampling check 11/11, context admission 8,064 of 8,192 tokens.
+- Tokenizer note: the upstream `tokenizer.json` keeps its legacy normalizer;
+  nine active `Replace` rules rewrite literal spellings such as `<thought>` to
+  their control-token forms before tokenization, while the `<answer>`/`</answer>`
+  deletion rules never fire because those added tokens are `normalized: false`.
+  Prompts without those literals are unaffected.
 
 ## License and notices
 
