@@ -453,18 +453,18 @@ def gpu_checks(text, tmp):
         )
     ):
         case(f"proposer_{i}_{prior}")
-        data("meta", metadata(len(history), size, owner=7, credit=credit, fresh=prior == "rebind"))
-        carry = np.zeros((8, 332032 // 4), "<i4")
-        carry[7, 331776 // 4 : 331776 // 4 + 4] = [len(history) - 2, score, 4279, 46170001]
+        data("meta", metadata(len(history), size, owner=15, credit=credit, fresh=prior == "rebind"))
+        carry = np.zeros((16, 332032 // 4), "<i4")
+        carry[15, 331776 // 4 : 331776 // 4 + 4] = [len(history) - 2, score, 4279, 46170001]
         if matched:
-            carry[7, 69632 // 4 : 69632 // 4 + len(history)] = history
+            carry[15, 69632 // 4 : 69632 // 4 + len(history)] = history
         data("carry", carry)
         tokens = fill(128)
         tokens[0] = 6
         data("tok", tokens)
         data("need", fill(1))
         prev_end = len(history) - 1 if prior == "gap" else len(history)
-        data("state", ints(prev_end, prev_end, 7, 4279))
+        data("state", ints(prev_end, prev_end, 15, 4279))
         data("prior", fill(4))
         if prior == "seam":
             call("draft_reset_epoch", "state", "prior")
@@ -524,15 +524,15 @@ def gpu_checks(text, tmp):
     # other row drains. Same-seed restore and fresh prompts both release it.
     for i, (seed, start, wanted) in enumerate(((4279, None, 5), (4280, None, 0), (4279, 0, 0), (4279, 6, 0))):
         case(f"mixed_to_solo_{i}")
-        data("multi", metadata(3, size=4, spans=2, owner=6))
+        data("multi", metadata(3, size=4, spans=2, owner=14))
         data("tokens", np.arange(32, dtype="<i4") + 4)
-        data("carry", np.zeros((8, 332032 // 4), "<i4"))
+        data("carry", np.zeros((16, 332032 // 4), "<i4"))
         call("hist_append_multi", "multi", "tokens", "carry")
         if start is not None:
-            data("fresh", metadata(start, size=7 - start, owner=7, credit=0, fresh=start > 0))
+            data("fresh", metadata(start, size=7 - start, owner=15, credit=0, fresh=start > 0))
             call("hist_append_multi", "fresh", "tokens", "carry")
-        data("single", metadata(7, owner=7, seed=seed))
-        data("state", ints(1, 7, 7, seed))
+        data("single", metadata(7, owner=15, seed=seed))
+        data("state", ints(1, 7, 15, seed))
         data("need", fill(1))
         call("ngram_propose_1", "single", "tokens", "carry", "need", "state")
         check("need", ints(wanted))

@@ -213,7 +213,7 @@ diff --git a/program/llm.loom b/program/llm.loom
        %p_bits = scalar.bitcast %p_cum : f32 to i32
        %conf_v = scf.select %p_ok, %p_bits, %z32 : i32
        view.store %conf_v, %conf[%s] : i32, view<1xi32>
-@@ -117203,6 +117288,32 @@
+@@ -117203,6 +117288,35 @@
          %slotb = scalar.assume %slot32 [range(%slot32, 0, 65535)] : i32
          %slot_i = index.cast %slotb : i32 to index
          view.store %tok, %hist[%slot_i] : i32, view<65536xi32>
@@ -242,11 +242,14 @@ diff --git a/program/llm.loom b/program/llm.loom
 +          view.store %z32, %schedule[1] : i32, view<4xi32>
 +          view.store %seed, %schedule[2] : i32, view<4xi32>
 +          view.store %mark, %schedule[3] : i32, view<4xi32>
++          %warm_schedule = buffer.view %carry[%schedule_base] : buffer -> view<6xi32>
++          view.store %z32, %warm_schedule[4] : i32, view<6xi32>
++          view.store %z32, %warm_schedule[5] : i32, view<6xi32>
 +        }
        }
      }
    }
-@@ -117215,7 +117326,7 @@
+@@ -117215,7 +117329,7 @@
    %gz = index.constant 1 : index
    %wg = index.constant 512 : index
    kernel.launch.config workgroups(%gx, %gy, %gz) workgroup_size(%wg, %gz, %gz) : index
@@ -255,7 +258,7 @@ diff --git a/program/llm.loom b/program/llm.loom
    %o = index.constant 0 : offset
    %o16 = index.constant 16 : offset
    %s = kernel.workgroup.id<y> : index
-@@ -117387,7 +117498,61 @@
+@@ -117387,7 +117501,83 @@
          scf.yield %neg1 : i32
        }
        scf.if %is_t0 {
@@ -303,7 +306,29 @@ diff --git a/program/llm.loom b/program/llm.loom
 +        %shared = scalar.andi %same_seed, %saw_batch : i1
 +        %next_mark = scf.select %shared, %shared_mark, %mark : i32
 +        view.store %next_mark, %history[3] : i32, view<4xi32>
-+        %low_score = scalar.cmpi slt, %balance, %z32 : i32
++        %short_schedule = buffer.view %carry[%schedule_at] : buffer -> view<6xi32>
++        %old_short = view.load %short_schedule[4] : view<6xi32> -> i32
++        %old_age = view.load %short_schedule[5] : view<6xi32> -> i32
++        %age_limit = scalar.constant 1 : i32
++        %low_credit = scalar.cmpi slt, %balance, %z32 : i32
++        %age_sum = scf.select %low_credit, %age_limit, %old_age : i32
++        %age_top = scalar.minsi %age_sum, %age_limit : i32
++        %age = scf.select %use_previous, %age_top, %z32 : i32
++        %fast_init = scalar.constant 7 : i32
++        %fast_max = scalar.constant 24 : i32
++        %fast_min = scalar.constant -12 : i32
++        %fast_price = scalar.constant 11 : i32
++        %fast_points = scalar.addi %earned, %earned : i32
++        %fast_diff = scalar.subi %fast_points, %fast_price : i32
++        %fast_sum = scalar.addi %old_short, %fast_diff : i32
++        %fast_cap = scalar.minsi %fast_sum, %fast_max : i32
++        %fast_clip = scalar.maxsi %fast_cap, %fast_min : i32
++        %fast_balance = scf.select %use_previous, %fast_clip, %fast_init : i32
++        view.store %fast_balance, %short_schedule[4] : i32, view<6xi32>
++        view.store %age, %short_schedule[5] : i32, view<6xi32>
++        %settled = scalar.cmpi sge, %age, %age_limit : i32
++        %chosen = scf.select %settled, %fast_balance, %balance : i32
++        %low_score = scalar.cmpi slt, %chosen, %z32 : i32
 +        %short = scalar.cmpi sle, %max_k, %c1_32 : i32
 +        %prefer_mtp = scalar.ori %low_score, %short : i1
 +        // Consult the same live descriptor the verifier will snapshot on this epoch.
@@ -318,7 +343,7 @@ diff --git a/program/llm.loom b/program/llm.loom
          %len_m1_b = scalar.assume %len_m1 [range(%len_m1, 0, 7)] : i32
          %len_m1_i = index.cast %len_m1_b : i32 to index
          scf.if %hit {
-@@ -117426,7 +117591,8 @@
+@@ -117426,7 +117616,8 @@
            }
            view.store %z32, %nm[%s] : i32, view<1xi32>
          } else {
@@ -328,7 +353,7 @@ diff --git a/program/llm.loom b/program/llm.loom
            %k_mtp = scalar.minsi %max_k, %c3_mtp : i32
            scf.for %j = [%i0 to %len_m1_i step %i1] {
              %dst_r = index.add %cur_i, %j : index
-@@ -140164,7 +140330,8 @@
+@@ -140164,7 +140355,8 @@
      %q_cb_2 = scalar.constant 2 : i32
      %q_le_2 = scalar.cmpi sle, %nlive, %q_cb_2 : i32
      scf.if %q_le_2 {
@@ -338,7 +363,7 @@ diff --git a/program/llm.loom b/program/llm.loom
          %q_b2_di_off = index.mul %q_b2_i, %q_step_d : index
          %q_b2_wi_off = index.mul %q_b2_i, %q_step_w : index
          %q_b2_wi_0 = index.add %q_bw_0, %q_b2_wi_off : index
-@@ -140336,7 +140503,8 @@
+@@ -140336,7 +140528,8 @@
        %q_cb_3 = scalar.constant 3 : i32
        %q_le_3 = scalar.cmpi sle, %nlive, %q_cb_3 : i32
        scf.if %q_le_3 {
@@ -348,7 +373,7 @@ diff --git a/program/llm.loom b/program/llm.loom
            %q_b3_di_off = index.mul %q_b3_i, %q_step_d : index
            %q_b3_wi_off = index.mul %q_b3_i, %q_step_w : index
            %q_b3_wi_0 = index.add %q_bw_0, %q_b3_wi_off : index
-@@ -140538,7 +140706,8 @@
+@@ -140538,7 +140731,8 @@
          %q_cb_4 = scalar.constant 4 : i32
          %q_le_4 = scalar.cmpi sle, %nlive, %q_cb_4 : i32
          scf.if %q_le_4 {
@@ -358,7 +383,7 @@ diff --git a/program/llm.loom b/program/llm.loom
              %q_b4_di_off = index.mul %q_b4_i, %q_step_d : index
              %q_b4_wi_off = index.mul %q_b4_i, %q_step_w : index
              %q_b4_wi_0 = index.add %q_bw_0, %q_b4_wi_off : index
-@@ -144586,7 +144755,8 @@
+@@ -144586,7 +144780,8 @@
      %step = index.constant 1 : index
      %end = index.constant 10 : index
      %z = scalar.constant 0.0 : f32
@@ -368,7 +393,7 @@ diff --git a/program/llm.loom b/program/llm.loom
        %coeff = view.load %c[%verify_row, %r] : view<8x10xf32> -> f32
        %p0a = view.load %p[%verify_row, 0, %r, %lane] : view<8x2x10x768xf32> -> f32
        %p0b = view.load %p[%verify_row, 1, %r, %lane] : view<8x2x10x768xf32> -> f32
-@@ -160600,7 +160770,14 @@
+@@ -160600,7 +160795,14 @@
    }
    kernel.return
  }
@@ -383,7 +408,7 @@ diff --git a/program/llm.loom b/program/llm.loom
    %kv_pool = config.get @llm.pool : index
    kernel.launch @recurrent_fork(%metadata, %origins, %arena) : (buffer, buffer, buffer)
    %private = index.constant 0 : offset
-@@ -162459,7 +162636,32 @@
+@@ -162459,7 +162661,32 @@
 
    kernel.launch @nemo_write(%t3, %t13, %w62, %w63) : (buffer, buffer, view<6xi8>, view<6xi8>)
 
@@ -416,7 +441,7 @@ diff --git a/program/llm.loom b/program/llm.loom
    kernel.launch @nemo_snapshot(%t3, %t5) : (buffer, buffer)
    %t276b = index.constant 16384 : offset
    %t276 = buffer.alloca<global> align(256) %t276b : buffer
-@@ -163494,6 +163696,7 @@
+@@ -163494,6 +163721,7 @@
    kernel.launch @nemo_write(%t3, %t13, %w316, %w317) : (buffer, buffer, view<6xi8>, view<6xi8>)
 
    kernel.launch @step_readnorm(%t3, %w318, %w319, %t9) : (buffer, view<6xi8>, view<6144xi8>, buffer)
@@ -424,7 +449,7 @@ diff --git a/program/llm.loom b/program/llm.loom
    kernel.launch @nemo_snapshot(%t3, %t5) : (buffer, buffer)
    %t1332b = index.constant 16384 : offset
    %t1332 = buffer.alloca<global> align(256) %t1332b : buffer
-@@ -164654,6 +164857,7 @@
+@@ -164654,6 +164882,7 @@
    kernel.launch @nemo_write(%t3, %t13, %w604, %w605) : (buffer, buffer, view<6xi8>, view<6xi8>)
 
    kernel.launch @step_readnorm(%t3, %w606, %w607, %t9) : (buffer, view<6xi8>, view<6144xi8>, buffer)
@@ -432,7 +457,7 @@ diff --git a/program/llm.loom b/program/llm.loom
    kernel.launch @nemo_snapshot(%t3, %t5) : (buffer, buffer)
    %t2528b = index.constant 16384 : offset
    %t2528 = buffer.alloca<global> align(256) %t2528b : buffer
-@@ -165814,6 +166018,7 @@
+@@ -165814,6 +166043,7 @@
    kernel.launch @nemo_write(%t3, %t13, %w892, %w893) : (buffer, buffer, view<6xi8>, view<6xi8>)
 
    kernel.launch @step_readnorm(%t3, %w894, %w895, %t9) : (buffer, view<6xi8>, view<6144xi8>, buffer)
@@ -440,7 +465,7 @@ diff --git a/program/llm.loom b/program/llm.loom
    kernel.launch @nemo_snapshot(%t3, %t5) : (buffer, buffer)
    %t3724b = index.constant 16384 : offset
    %t3724 = buffer.alloca<global> align(256) %t3724b : buffer
-@@ -166702,6 +166907,13 @@
+@@ -166702,6 +166932,13 @@
    kernel.launch @nemo_write(%t3, %t13, %w1107, %w1108) : (buffer, buffer, view<6xi8>, view<6xi8>)
 
    kernel.launch @step_readnorm(%t3, %w1109, %w1110, %t9) : (buffer, view<6xi8>, view<6144xi8>, buffer)
@@ -454,7 +479,7 @@ diff --git a/program/llm.loom b/program/llm.loom
 
    kernel.launch @q4_linear_262144x3072(%t9, %w1111, %adv_log) : (buffer, view<521162752xi8>, buffer)
    kernel.launch @spec_export_1(%t9, %residual) : (buffer, buffer)
-@@ -166887,7 +167099,32 @@
+@@ -166887,7 +167124,32 @@
    %a4_t262 = buffer.alloca<global> align(256) %a4_t262b : buffer
    kernel.launch @v4_gdp_norm(%a4_t256, %a4_t252, %w60, %a4_t262) : (buffer, buffer, view<3072xi8>, buffer)
    kernel.launch @v4_q4_linear_3072x1536(%a4_t262, %w61, %a4_t13) : (buffer, view<2654208xi8>, buffer)
@@ -487,7 +512,7 @@ diff --git a/program/llm.loom b/program/llm.loom
    %a4_t276b = index.constant 65536 : offset
    %a4_t276 = buffer.alloca<global> align(256) %a4_t276b : buffer
    %a4_t280b = index.constant 4096 : offset
-@@ -167593,6 +167830,7 @@
+@@ -167593,6 +167855,7 @@
    kernel.launch @v4_gdp_norm(%a4_t1312, %a4_t1308, %w314, %a4_t1318) : (buffer, buffer, view<3072xi8>, buffer)
    kernel.launch @v4_q4_linear_3072x1536(%a4_t1318, %w315, %a4_t13) : (buffer, view<2654208xi8>, buffer)
    kernel.launch @v4_res_dual(%a4_t3, %a4_t13, %w316, %w317, %w318, %w319, %a4_t9, %a4_t5) : (buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer)
@@ -495,7 +520,7 @@ diff --git a/program/llm.loom b/program/llm.loom
    %a4_t1332b = index.constant 65536 : offset
    %a4_t1332 = buffer.alloca<global> align(256) %a4_t1332b : buffer
    %a4_t1336b = index.constant 4096 : offset
-@@ -168385,6 +168623,7 @@
+@@ -168385,6 +168648,7 @@
    kernel.launch @v4_gdp_norm(%a4_t2508, %a4_t2504, %w602, %a4_t2514) : (buffer, buffer, view<3072xi8>, buffer)
    kernel.launch @v4_q4_linear_3072x1536(%a4_t2514, %w603, %a4_t13) : (buffer, view<2654208xi8>, buffer)
    kernel.launch @v4_res_dual(%a4_t3, %a4_t13, %w604, %w605, %w606, %w607, %a4_t9, %a4_t5) : (buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer)
@@ -503,7 +528,7 @@ diff --git a/program/llm.loom b/program/llm.loom
    %a4_t2528b = index.constant 65536 : offset
    %a4_t2528 = buffer.alloca<global> align(256) %a4_t2528b : buffer
    %a4_t2532b = index.constant 4096 : offset
-@@ -169177,6 +169416,7 @@
+@@ -169177,6 +169441,7 @@
    kernel.launch @v4_gdp_norm(%a4_t3704, %a4_t3700, %w890, %a4_t3710) : (buffer, buffer, view<3072xi8>, buffer)
    kernel.launch @v4_q4_linear_3072x1536(%a4_t3710, %w891, %a4_t13) : (buffer, view<2654208xi8>, buffer)
    kernel.launch @v4_res_dual(%a4_t3, %a4_t13, %w892, %w893, %w894, %w895, %a4_t9, %a4_t5) : (buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer)
@@ -511,7 +536,7 @@ diff --git a/program/llm.loom b/program/llm.loom
    %a4_t3724b = index.constant 65536 : offset
    %a4_t3724 = buffer.alloca<global> align(256) %a4_t3724b : buffer
    %a4_t3728b = index.constant 4096 : offset
-@@ -169773,6 +170013,13 @@
+@@ -169773,6 +170038,13 @@
    kernel.launch @v4_q4_linear_12288x3072_act(%a4_t9, %w1105, %a4_t4593) : (buffer, view<21233664xi8>, buffer)
    kernel.launch @v4_q4_linear_3072x12288_round(%a4_t4593, %w1106, %a4_t13) : (buffer, view<21233664xi8>, buffer)
    kernel.launch @v4_res_write(%a4_t3, %a4_t13, %w1107, %w1108, %w1109, %w1110, %a4_t9) : (buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer)
@@ -525,7 +550,7 @@ diff --git a/program/llm.loom b/program/llm.loom
    %a4_predh_b = index.constant 49152 : offset
    %a4_predh = buffer.alloca<global> align(256) %a4_predh_b : buffer
    kernel.launch @advance_gather_last_4(%metadata, %a4_t9, %a4_predh) : (buffer, buffer, buffer)
-@@ -169964,7 +170211,32 @@
+@@ -169964,7 +170236,32 @@
    %a8_t262 = buffer.alloca<global> align(256) %a8_t262b : buffer
    kernel.launch @v8_gdp_norm(%a8_t256, %a8_t252, %w60, %a8_t262) : (buffer, buffer, view<3072xi8>, buffer)
    kernel.launch @v8_q4_linear_3072x1536(%a8_t262, %w61, %a8_t13) : (buffer, view<2654208xi8>, buffer)
@@ -558,7 +583,7 @@ diff --git a/program/llm.loom b/program/llm.loom
    %a8_t276b = index.constant 131072 : offset
    %a8_t276 = buffer.alloca<global> align(256) %a8_t276b : buffer
    %a8_t280b = index.constant 8192 : offset
-@@ -170738,6 +171010,7 @@
+@@ -170738,6 +171035,7 @@
    kernel.launch @v8_gdp_norm(%a8_t1312, %a8_t1308, %w314, %a8_t1318) : (buffer, buffer, view<3072xi8>, buffer)
    kernel.launch @v8_q4_linear_3072x1536(%a8_t1318, %w315, %a8_t13) : (buffer, view<2654208xi8>, buffer)
    kernel.launch @v8_res_dual(%a8_t3, %a8_t13, %w316, %w317, %w318, %w319, %a8_t9, %a8_t5) : (buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer)
@@ -566,7 +591,7 @@ diff --git a/program/llm.loom b/program/llm.loom
    %a8_t1332b = index.constant 131072 : offset
    %a8_t1332 = buffer.alloca<global> align(256) %a8_t1332b : buffer
    %a8_t1336b = index.constant 8192 : offset
-@@ -171606,6 +171879,7 @@
+@@ -171606,6 +171904,7 @@
    kernel.launch @v8_gdp_norm(%a8_t2508, %a8_t2504, %w602, %a8_t2514) : (buffer, buffer, view<3072xi8>, buffer)
    kernel.launch @v8_q4_linear_3072x1536(%a8_t2514, %w603, %a8_t13) : (buffer, view<2654208xi8>, buffer)
    kernel.launch @v8_res_dual(%a8_t3, %a8_t13, %w604, %w605, %w606, %w607, %a8_t9, %a8_t5) : (buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer)
@@ -574,7 +599,7 @@ diff --git a/program/llm.loom b/program/llm.loom
    %a8_t2528b = index.constant 131072 : offset
    %a8_t2528 = buffer.alloca<global> align(256) %a8_t2528b : buffer
    %a8_t2532b = index.constant 8192 : offset
-@@ -172474,6 +172748,7 @@
+@@ -172474,6 +172773,7 @@
    kernel.launch @v8_gdp_norm(%a8_t3704, %a8_t3700, %w890, %a8_t3710) : (buffer, buffer, view<3072xi8>, buffer)
    kernel.launch @v8_q4_linear_3072x1536(%a8_t3710, %w891, %a8_t13) : (buffer, view<2654208xi8>, buffer)
    kernel.launch @v8_res_dual(%a8_t3, %a8_t13, %w892, %w893, %w894, %w895, %a8_t9, %a8_t5) : (buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer)
@@ -582,7 +607,7 @@ diff --git a/program/llm.loom b/program/llm.loom
    %a8_t3724b = index.constant 131072 : offset
    %a8_t3724 = buffer.alloca<global> align(256) %a8_t3724b : buffer
    %a8_t3728b = index.constant 8192 : offset
-@@ -173124,6 +173399,13 @@
+@@ -173124,6 +173424,13 @@
    kernel.launch @v8_q4_linear_12288x3072_act(%a8_t9, %w1105, %a8_t4593) : (buffer, view<21233664xi8>, buffer)
    kernel.launch @v8_q4_linear_3072x12288_round(%a8_t4593, %w1106, %a8_t13) : (buffer, view<21233664xi8>, buffer)
    kernel.launch @v8_res_write(%a8_t3, %a8_t13, %w1107, %w1108, %w1109, %w1110, %a8_t9) : (buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer)
@@ -596,7 +621,7 @@ diff --git a/program/llm.loom b/program/llm.loom
    %a8_predh_b = index.constant 98304 : offset
    %a8_predh = buffer.alloca<global> align(256) %a8_predh_b : buffer
    kernel.launch @advance_gather_last_8(%metadata, %a8_t9, %a8_predh) : (buffer, buffer, buffer)
-@@ -173675,7 +173957,32 @@
+@@ -173675,7 +173982,32 @@
    %apf_pref_t262 = buffer.alloca<global> align(256) %apf_pref_t262b : buffer
    kernel.launch @batch_gdp_norm_pack(%apf_pref_t256, %apf_pref_t252, %w60, %apf_dense64_x, %apf_tmeta, %metadata) : (buffer, buffer, view<3072xi8>, buffer, buffer, buffer)
    kernel.launch @pp_linear_3072x1536_2048(%apf_dense64_x, %w61bf, %apf_pref_t13, %apf_tmeta) : (buffer, view<9437184xi8>, buffer, buffer)
@@ -629,7 +654,7 @@ diff --git a/program/llm.loom b/program/llm.loom
    %apf_pref_t276b = index.constant 33554432 : offset
    %apf_pref_t276 = buffer.alloca<global> align(256) %apf_pref_t276b : buffer
    %apf_slice462off = index.constant 0 : offset
-@@ -174778,6 +175085,7 @@
+@@ -174778,6 +175110,7 @@
    kernel.launch @batch_gdp_norm_pack(%apf_pref_t1312, %apf_pref_t1308, %w314, %apf_dense64_x, %apf_tmeta, %metadata) : (buffer, buffer, view<3072xi8>, buffer, buffer, buffer)
    kernel.launch @pp_linear_3072x1536_2048(%apf_dense64_x, %w315bf, %apf_pref_t13, %apf_tmeta) : (buffer, view<9437184xi8>, buffer, buffer)
    kernel.launch @pp_res_write_both(%apf_pref_t3, %apf_pref_t13, %w316, %w317, %w318, %w319, %apf_pref_t9, %apf_dense64_x, %apf_tmeta) : (buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer)
@@ -637,7 +662,7 @@ diff --git a/program/llm.loom b/program/llm.loom
    %apf_pref_t1332b = index.constant 33554432 : offset
    %apf_pref_t1332 = buffer.alloca<global> align(256) %apf_pref_t1332b : buffer
    %apf_slice1742off = index.constant 0 : offset
-@@ -176018,6 +176326,7 @@
+@@ -176018,6 +176351,7 @@
    kernel.launch @batch_gdp_norm_pack(%apf_pref_t2508, %apf_pref_t2504, %w602, %apf_dense64_x, %apf_tmeta, %metadata) : (buffer, buffer, view<3072xi8>, buffer, buffer, buffer)
    kernel.launch @pp_linear_3072x1536_2048(%apf_dense64_x, %w603bf, %apf_pref_t13, %apf_tmeta) : (buffer, view<9437184xi8>, buffer, buffer)
    kernel.launch @pp_res_write_both(%apf_pref_t3, %apf_pref_t13, %w604, %w605, %w606, %w607, %apf_pref_t9, %apf_dense64_x, %apf_tmeta) : (buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer)
@@ -645,7 +670,7 @@ diff --git a/program/llm.loom b/program/llm.loom
    %apf_pref_t2528b = index.constant 33554432 : offset
    %apf_pref_t2528 = buffer.alloca<global> align(256) %apf_pref_t2528b : buffer
    %apf_slice3166off = index.constant 0 : offset
-@@ -177258,6 +177567,7 @@
+@@ -177258,6 +177592,7 @@
    kernel.launch @batch_gdp_norm_pack(%apf_pref_t3704, %apf_pref_t3700, %w890, %apf_dense64_x, %apf_tmeta, %metadata) : (buffer, buffer, view<3072xi8>, buffer, buffer, buffer)
    kernel.launch @pp_linear_3072x1536_2048(%apf_dense64_x, %w891bf, %apf_pref_t13, %apf_tmeta) : (buffer, view<9437184xi8>, buffer, buffer)
    kernel.launch @pp_res_write_both(%apf_pref_t3, %apf_pref_t13, %w892, %w893, %w894, %w895, %apf_pref_t9, %apf_dense64_x, %apf_tmeta) : (buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer)
@@ -653,7 +678,7 @@ diff --git a/program/llm.loom b/program/llm.loom
    %apf_pref_t3724b = index.constant 33554432 : offset
    %apf_pref_t3724 = buffer.alloca<global> align(256) %apf_pref_t3724b : buffer
    %apf_slice4590off = index.constant 0 : offset
-@@ -178202,6 +178512,13 @@
+@@ -178202,6 +178537,13 @@
    kernel.launch @pp_nemo_write(%apf_pref_t3, %apf_pref_t13, %w1107, %w1108) : (buffer, buffer, view<6xi8>, view<6xi8>)
    kernel.launch @pp_nemo_read(%apf_pref_t3, %w1109, %apf_pref_t7) : (buffer, view<6xi8>, buffer)
    kernel.launch @pp_nemo_norm_3072(%apf_pref_t7, %w1110, %apf_pref_t9) : (buffer, view<6144xi8>, buffer)
@@ -667,7 +692,7 @@ diff --git a/program/llm.loom b/program/llm.loom
    %apf_predh_b = index.constant 196608 : offset
    %apf_predh = buffer.alloca<global> align(256) %apf_predh_b : buffer
    kernel.launch @advance_gather_last_4096(%metadata, %apf_pref_t9, %apf_predh) : (buffer, buffer, buffer)
-@@ -226886,7 +227203,19 @@
+@@ -226886,7 +227228,19 @@
 
  // === END WAVE 17B V32C KERNELS ===
 
@@ -687,7 +712,7 @@ diff --git a/program/llm.loom b/program/llm.loom
    %kv_pool = config.get @llm.pool : index
    kernel.launch @recurrent_fork(%metadata, %origins, %arena) : (buffer, buffer, buffer)
    %w0 = command.parameter %weights, "tok_embeddings.weight" : view<1610612736xi8>
-@@ -235108,7 +235437,15 @@
+@@ -235108,7 +235462,15 @@
    %v8_pairs = buffer.alloca<global> align(256) %v8_pairs_b : buffer
    %v8_plan_b = index.constant 3200 : offset
    %v8_plan = buffer.alloca<global> align(256) %v8_plan_b : buffer
@@ -703,7 +728,7 @@ diff --git a/program/llm.loom b/program/llm.loom
    %v8_t0b = index.constant 32 : offset
    %v8_t0 = buffer.alloca<global> align(256) %v8_t0b : buffer
    %v8_t3b = index.constant 294912 : offset
-@@ -235296,6 +235633,7 @@
+@@ -235296,6 +235658,7 @@
      kernel.launch @v8c_q4_linear_3072x1536(%v8_t262, %w61, %v8_pm, %v8_t13) : (buffer, view<2654208xi8>, buffer, buffer)
    }
    kernel.launch @v8c_res_dual_snap(%v8_t3, %v8_t13, %w62, %w63, %w64, %w65, %v8_t9, %w74, %w75, %v8_t11, %v8_pm) : (buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, view<6xi8>, view<6144xi8>, buffer, buffer)
@@ -711,7 +736,7 @@ diff --git a/program/llm.loom b/program/llm.loom
    %v8_t276b = index.constant 131072 : offset
    %v8_t276 = buffer.alloca<global> align(256) %v8_t276b : buffer
    %v8_t280b = index.constant 8192 : offset
-@@ -236148,6 +236486,7 @@
+@@ -236148,6 +236511,7 @@
      kernel.launch @v8c_q4_linear_3072x1536(%v8_t1318, %w315, %v8_pm, %v8_t13) : (buffer, view<2654208xi8>, buffer, buffer)
    }
    kernel.launch @v8c_res_dual_snap(%v8_t3, %v8_t13, %w316, %w317, %w318, %w319, %v8_t9, %w328, %w329, %v8_t11, %v8_pm) : (buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, view<6xi8>, view<6144xi8>, buffer, buffer)
@@ -719,7 +744,7 @@ diff --git a/program/llm.loom b/program/llm.loom
    %v8_t1332b = index.constant 131072 : offset
    %v8_t1332 = buffer.alloca<global> align(256) %v8_t1332b : buffer
    %v8_t1336b = index.constant 8192 : offset
-@@ -237106,6 +237445,7 @@
+@@ -237106,6 +237470,7 @@
      kernel.launch @v8c_q4_linear_3072x1536(%v8_t2514, %w603, %v8_pm, %v8_t13) : (buffer, view<2654208xi8>, buffer, buffer)
    }
    kernel.launch @v8c_res_dual_snap(%v8_t3, %v8_t13, %w604, %w605, %w606, %w607, %v8_t9, %w616, %w617, %v8_t11, %v8_pm) : (buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, view<6xi8>, view<6144xi8>, buffer, buffer)
@@ -727,7 +752,7 @@ diff --git a/program/llm.loom b/program/llm.loom
    %v8_t2528b = index.constant 131072 : offset
    %v8_t2528 = buffer.alloca<global> align(256) %v8_t2528b : buffer
    %v8_t2532b = index.constant 8192 : offset
-@@ -238064,6 +238404,7 @@
+@@ -238064,6 +238429,7 @@
      kernel.launch @v8c_q4_linear_3072x1536(%v8_t3710, %w891, %v8_pm, %v8_t13) : (buffer, view<2654208xi8>, buffer, buffer)
    }
    kernel.launch @v8c_res_dual_snap(%v8_t3, %v8_t13, %w892, %w893, %w894, %w895, %v8_t9, %w904, %w905, %v8_t11, %v8_pm) : (buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, view<6xi8>, view<6144xi8>, buffer, buffer)
@@ -735,7 +760,7 @@ diff --git a/program/llm.loom b/program/llm.loom
    %v8_t3724b = index.constant 131072 : offset
    %v8_t3724 = buffer.alloca<global> align(256) %v8_t3724b : buffer
    %v8_t3728b = index.constant 8192 : offset
-@@ -238802,6 +239143,7 @@
+@@ -238802,6 +239168,7 @@
    }
    kernel.launch @nemo_verify_rows_c8(%metadata, %v8_pm, %v8_rows_meta) : (buffer, buffer, buffer)
    kernel.launch @v8c_spec_export(%v8_t9, %v8_raw, %residual) : (buffer, buffer, buffer)
@@ -743,7 +768,7 @@ diff --git a/program/llm.loom b/program/llm.loom
    }
    %v8_part_b = index.constant 131072 : offset
    %v8_part = buffer.alloca<global> align(256) %v8_part_b : buffer
-@@ -238810,9 +239152,29 @@
+@@ -238810,9 +239177,29 @@
    kernel.launch @nemo_select[%v8_draws](%v8_draws, %v8_rows_meta, %v8_part, %v8_log, %v8_preds) : [index](index, buffer, buffer, buffer, buffer)
    kernel.launch @g_spec_accept_c8(%metadata, %v8_pm, %tokens, %v8_preds, %committed, %results) : (buffer, buffer, buffer, buffer, buffer, buffer)
    // [w7-dec-conc-commit]
@@ -773,7 +798,7 @@ diff --git a/program/llm.loom b/program/llm.loom
    }
        } else {
          %ver_is16 = index.cmp ule, %ver_ntok, %ver_c16 : index
-@@ -266329,7 +266691,7 @@
+@@ -266329,7 +266716,7 @@
 
  // === END WAVE 17B P16 KERNELS ===
 
@@ -782,7 +807,7 @@ diff --git a/program/llm.loom b/program/llm.loom
    %kv_pool = config.get @llm.pool : index
    %w0 = command.parameter %r0, "tok_embeddings.weight" : view<1610612736xi8>
    %w1111 = command.parameter %r1, "aq.q4.output.weight" : view<521162752xi8>
-@@ -266486,7 +266848,7 @@
+@@ -266486,7 +266873,7 @@
    %p1_s4 = index.constant 4 : index
    %p1_s5 = index.constant 5 : index
    // --- Step 0 (draft[0] -> cur + 1, dpos = L - 1, h_prev = carry_hidden) ---
@@ -791,7 +816,7 @@ diff --git a/program/llm.loom b/program/llm.loom
    kernel.launch @mtp_prep_1(%metadata, %p1_nm, %tokens, %w0, %carry, %p1_pos, %p1_row, %p1_d0, %p1_dh) : (buffer, buffer, buffer, view<1610612736xi8>, buffer, buffer, buffer, buffer, buffer)
    kernel.launch @mtp_norm2_concat_3072_1_g[%p1_row](%p1_d0, %mtp20, %p1_dh, %mtp21, %p1_d12, %p1_nm) : [buffer](buffer, view<6144xi8>, buffer, view<6144xi8>, buffer, buffer)
    kernel.launch @q4_linear_3072x6144_round_1_g[%p1_row](%p1_d12, %mtp18, %p1_d4, %p1_nm) : [buffer](buffer, view<10616832xi8>, buffer, buffer)
-@@ -267646,6 +268008,9 @@
+@@ -267646,6 +268033,9 @@
 
 
  command.def public @llm_seam() launch(%weights: buffer, %residual: buffer, %metadata: buffer, %origins: buffer, %arena: buffer, %tokens: buffer, %outputs: buffer) {
