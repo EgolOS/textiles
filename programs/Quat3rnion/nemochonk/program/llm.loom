@@ -25176,11 +25176,9 @@ kernel.def export("pp_linear_9216x3072_2048") @pp_linear_9216x3072_2048() {
     %x = buffer.view %input[%off] : buffer -> view<8x192x512x16xbf16>
     %w = buffer.view %weights[%off] : buffer -> view<576x192x16x16xbf16>
     %y = buffer.view %out[%off] : buffer -> view<4096x9216xf16>
-    %sm_bytes = index.constant 24576 : offset
+    %sm_bytes = index.constant 12288 : offset
     %sm = buffer.alloca<workgroup> align(16) %sm_bytes : buffer
-    %o12k = index.constant 12288 : offset
     %ldsA = buffer.view %sm[%off] : buffer -> view<2x128x24xbf16>
-    %ldsB = buffer.view %sm[%o12k] : buffer -> view<2x128x24xbf16>
     %tid = kernel.workitem.id<x> : index
     %wave = kernel.subgroup.id : index
     %lane = kernel.subgroup.lane.id : index
@@ -25203,29 +25201,35 @@ kernel.def export("pp_linear_9216x3072_2048") @pp_linear_9216x3072_2048() {
     %nb16 = index.div %nb, %c16 : index
     %t_blk = index.div %tid, %c16 : index
     %t_ln = index.rem %tid, %c16 : index
-    %w_blk = index.add %nb16, %t_blk : index
+    // Each wave reads four packed K16 weight fragments directly. Only A uses LDS.
+    %q4 = index.constant 4 : index
+    %offb = index.madd %wx, %q4, %nb16 : index
+    %it0 = index.constant 0 : index
+    %wi0 = index.add %offb, %it0 : index
+    %it1 = index.constant 1 : index
+    %wi1 = index.add %offb, %it1 : index
+    %it2 = index.constant 2 : index
+    %wi2 = index.add %offb, %it2 : index
+    %it3 = index.constant 3 : index
+    %wi3 = index.add %offb, %it3 : index
     %a_base = index.madd %wy, %c64, %lane16 : index
     %ar0 = index.add %a_base, %c0 : index
     %ar1 = index.add %a_base, %c16 : index
     %ar2 = index.add %a_base, %c32 : index
     %ar3 = index.add %a_base, %c48 : index
-    %b_base = index.madd %wx, %c64, %lane16 : index
-    %br0 = index.add %b_base, %c0 : index
-    %br1 = index.add %b_base, %c16 : index
-    %br2 = index.add %b_base, %c32 : index
-    %br3 = index.add %b_base, %c48 : index
     %zero = vector.splatf 0.0 : vector<8xf32>
     %init = vector.fragment<init> %zero shape [%c16, %c16] : vector<8xf32>
     %pa0 = vector.load %x[%slab, %c0, %x_row, 0] : view<8x192x512x16xbf16> -> vector<16xbf16>
-    %pb0 = vector.load %w[%w_blk, %c0, %t_ln, 0] : view<576x192x16x16xbf16> -> vector<16xbf16>
     vector.store %pa0, %ldsA[0, %tid, 0] : vector<16xbf16>, view<2x128x24xbf16>
-    vector.store %pb0, %ldsB[0, %tid, 0] : vector<16xbf16>, view<2x128x24xbf16>
     kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
     %kend_m2 = index.constant 190 : index
     %s00, %s01, %s02, %s03, %s10, %s11, %s12, %s13, %s20, %s21, %s22, %s23, %s30, %s31, %s32, %s33 = scf.for %kb = [%c0 to %kend_m2 step %c2](%a00 = %init : vector<8xf32>, %a01 = %init : vector<8xf32>, %a02 = %init : vector<8xf32>, %a03 = %init : vector<8xf32>, %a10 = %init : vector<8xf32>, %a11 = %init : vector<8xf32>, %a12 = %init : vector<8xf32>, %a13 = %init : vector<8xf32>, %a20 = %init : vector<8xf32>, %a21 = %init : vector<8xf32>, %a22 = %init : vector<8xf32>, %a23 = %init : vector<8xf32>, %a30 = %init : vector<8xf32>, %a31 = %init : vector<8xf32>, %a32 = %init : vector<8xf32>, %a33 = %init : vector<8xf32>) -> (vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>) {
       %k1 = index.add %kb, %c1 : index
       %na1 = vector.load %x[%slab, %k1, %x_row, 0] : view<8x192x512x16xbf16> -> vector<16xbf16>
-      %nb1 = vector.load %w[%w_blk, %k1, %t_ln, 0] : view<576x192x16x16xbf16> -> vector<16xbf16>
+      %lb0_0 = vector.load %w[%wi0, %kb, %lane16, 0] : view<576x192x16x16xbf16> -> vector<16xbf16>
+      %lb1_0 = vector.load %w[%wi1, %kb, %lane16, 0] : view<576x192x16x16xbf16> -> vector<16xbf16>
+      %lb2_0 = vector.load %w[%wi2, %kb, %lane16, 0] : view<576x192x16x16xbf16> -> vector<16xbf16>
+      %lb3_0 = vector.load %w[%wi3, %kb, %lane16, 0] : view<576x192x16x16xbf16> -> vector<16xbf16>
       %la0_0 = vector.load %ldsA[0, %ar0, 0] : view<2x128x24xbf16> -> vector<16xbf16>
       %fa0_0 = vector.fragment<lhs> %la0_0 shape [%c16, %c16] : vector<16xbf16>
       %la1_0 = vector.load %ldsA[0, %ar1, 0] : view<2x128x24xbf16> -> vector<16xbf16>
@@ -25234,13 +25238,9 @@ kernel.def export("pp_linear_9216x3072_2048") @pp_linear_9216x3072_2048() {
       %fa2_0 = vector.fragment<lhs> %la2_0 shape [%c16, %c16] : vector<16xbf16>
       %la3_0 = vector.load %ldsA[0, %ar3, 0] : view<2x128x24xbf16> -> vector<16xbf16>
       %fa3_0 = vector.fragment<lhs> %la3_0 shape [%c16, %c16] : vector<16xbf16>
-      %lb0_0 = vector.load %ldsB[0, %br0, 0] : view<2x128x24xbf16> -> vector<16xbf16>
       %fb0_0 = vector.fragment<rhs> %lb0_0 shape [%c16, %c16] : vector<16xbf16>
-      %lb1_0 = vector.load %ldsB[0, %br1, 0] : view<2x128x24xbf16> -> vector<16xbf16>
       %fb1_0 = vector.fragment<rhs> %lb1_0 shape [%c16, %c16] : vector<16xbf16>
-      %lb2_0 = vector.load %ldsB[0, %br2, 0] : view<2x128x24xbf16> -> vector<16xbf16>
       %fb2_0 = vector.fragment<rhs> %lb2_0 shape [%c16, %c16] : vector<16xbf16>
-      %lb3_0 = vector.load %ldsB[0, %br3, 0] : view<2x128x24xbf16> -> vector<16xbf16>
       %fb3_0 = vector.fragment<rhs> %lb3_0 shape [%c16, %c16] : vector<16xbf16>
       %m00_0 = vector.mma %fa0_0, %fb0_0, %a00 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
       %m01_0 = vector.mma %fa0_0, %fb1_0, %a01 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
@@ -25259,11 +25259,13 @@ kernel.def export("pp_linear_9216x3072_2048") @pp_linear_9216x3072_2048() {
       %m32_0 = vector.mma %fa3_0, %fb2_0, %a32 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
       %m33_0 = vector.mma %fa3_0, %fb3_0, %a33 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
       vector.store %na1, %ldsA[1, %tid, 0] : vector<16xbf16>, view<2x128x24xbf16>
-      vector.store %nb1, %ldsB[1, %tid, 0] : vector<16xbf16>, view<2x128x24xbf16>
       kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
       %k2 = index.add %kb, %c2 : index
       %na2 = vector.load %x[%slab, %k2, %x_row, 0] : view<8x192x512x16xbf16> -> vector<16xbf16>
-      %nb2 = vector.load %w[%w_blk, %k2, %t_ln, 0] : view<576x192x16x16xbf16> -> vector<16xbf16>
+      %lb0_1 = vector.load %w[%wi0, %k1, %lane16, 0] : view<576x192x16x16xbf16> -> vector<16xbf16>
+      %lb1_1 = vector.load %w[%wi1, %k1, %lane16, 0] : view<576x192x16x16xbf16> -> vector<16xbf16>
+      %lb2_1 = vector.load %w[%wi2, %k1, %lane16, 0] : view<576x192x16x16xbf16> -> vector<16xbf16>
+      %lb3_1 = vector.load %w[%wi3, %k1, %lane16, 0] : view<576x192x16x16xbf16> -> vector<16xbf16>
       %la0_1 = vector.load %ldsA[1, %ar0, 0] : view<2x128x24xbf16> -> vector<16xbf16>
       %fa0_1 = vector.fragment<lhs> %la0_1 shape [%c16, %c16] : vector<16xbf16>
       %la1_1 = vector.load %ldsA[1, %ar1, 0] : view<2x128x24xbf16> -> vector<16xbf16>
@@ -25272,13 +25274,9 @@ kernel.def export("pp_linear_9216x3072_2048") @pp_linear_9216x3072_2048() {
       %fa2_1 = vector.fragment<lhs> %la2_1 shape [%c16, %c16] : vector<16xbf16>
       %la3_1 = vector.load %ldsA[1, %ar3, 0] : view<2x128x24xbf16> -> vector<16xbf16>
       %fa3_1 = vector.fragment<lhs> %la3_1 shape [%c16, %c16] : vector<16xbf16>
-      %lb0_1 = vector.load %ldsB[1, %br0, 0] : view<2x128x24xbf16> -> vector<16xbf16>
       %fb0_1 = vector.fragment<rhs> %lb0_1 shape [%c16, %c16] : vector<16xbf16>
-      %lb1_1 = vector.load %ldsB[1, %br1, 0] : view<2x128x24xbf16> -> vector<16xbf16>
       %fb1_1 = vector.fragment<rhs> %lb1_1 shape [%c16, %c16] : vector<16xbf16>
-      %lb2_1 = vector.load %ldsB[1, %br2, 0] : view<2x128x24xbf16> -> vector<16xbf16>
       %fb2_1 = vector.fragment<rhs> %lb2_1 shape [%c16, %c16] : vector<16xbf16>
-      %lb3_1 = vector.load %ldsB[1, %br3, 0] : view<2x128x24xbf16> -> vector<16xbf16>
       %fb3_1 = vector.fragment<rhs> %lb3_1 shape [%c16, %c16] : vector<16xbf16>
       %m00_1 = vector.mma %fa0_1, %fb0_1, %m00_0 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
       %m01_1 = vector.mma %fa0_1, %fb1_1, %m01_0 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
@@ -25297,13 +25295,15 @@ kernel.def export("pp_linear_9216x3072_2048") @pp_linear_9216x3072_2048() {
       %m32_1 = vector.mma %fa3_1, %fb2_1, %m32_0 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
       %m33_1 = vector.mma %fa3_1, %fb3_1, %m33_0 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
       vector.store %na2, %ldsA[0, %tid, 0] : vector<16xbf16>, view<2x128x24xbf16>
-      vector.store %nb2, %ldsB[0, %tid, 0] : vector<16xbf16>, view<2x128x24xbf16>
       kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
       scf.yield %m00_1, %m01_1, %m02_1, %m03_1, %m10_1, %m11_1, %m12_1, %m13_1, %m20_1, %m21_1, %m22_1, %m23_1, %m30_1, %m31_1, %m32_1, %m33_1 : vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>
     }
     %klast = index.constant 191 : index
     %naL = vector.load %x[%slab, %klast, %x_row, 0] : view<8x192x512x16xbf16> -> vector<16xbf16>
-    %nbL = vector.load %w[%w_blk, %klast, %t_ln, 0] : view<576x192x16x16xbf16> -> vector<16xbf16>
+    %lb0_L0 = vector.load %w[%wi0, %kend_m2, %lane16, 0] : view<576x192x16x16xbf16> -> vector<16xbf16>
+    %lb1_L0 = vector.load %w[%wi1, %kend_m2, %lane16, 0] : view<576x192x16x16xbf16> -> vector<16xbf16>
+    %lb2_L0 = vector.load %w[%wi2, %kend_m2, %lane16, 0] : view<576x192x16x16xbf16> -> vector<16xbf16>
+    %lb3_L0 = vector.load %w[%wi3, %kend_m2, %lane16, 0] : view<576x192x16x16xbf16> -> vector<16xbf16>
     %la0_L0 = vector.load %ldsA[0, %ar0, 0] : view<2x128x24xbf16> -> vector<16xbf16>
     %fa0_L0 = vector.fragment<lhs> %la0_L0 shape [%c16, %c16] : vector<16xbf16>
     %la1_L0 = vector.load %ldsA[0, %ar1, 0] : view<2x128x24xbf16> -> vector<16xbf16>
@@ -25312,13 +25312,9 @@ kernel.def export("pp_linear_9216x3072_2048") @pp_linear_9216x3072_2048() {
     %fa2_L0 = vector.fragment<lhs> %la2_L0 shape [%c16, %c16] : vector<16xbf16>
     %la3_L0 = vector.load %ldsA[0, %ar3, 0] : view<2x128x24xbf16> -> vector<16xbf16>
     %fa3_L0 = vector.fragment<lhs> %la3_L0 shape [%c16, %c16] : vector<16xbf16>
-    %lb0_L0 = vector.load %ldsB[0, %br0, 0] : view<2x128x24xbf16> -> vector<16xbf16>
     %fb0_L0 = vector.fragment<rhs> %lb0_L0 shape [%c16, %c16] : vector<16xbf16>
-    %lb1_L0 = vector.load %ldsB[0, %br1, 0] : view<2x128x24xbf16> -> vector<16xbf16>
     %fb1_L0 = vector.fragment<rhs> %lb1_L0 shape [%c16, %c16] : vector<16xbf16>
-    %lb2_L0 = vector.load %ldsB[0, %br2, 0] : view<2x128x24xbf16> -> vector<16xbf16>
     %fb2_L0 = vector.fragment<rhs> %lb2_L0 shape [%c16, %c16] : vector<16xbf16>
-    %lb3_L0 = vector.load %ldsB[0, %br3, 0] : view<2x128x24xbf16> -> vector<16xbf16>
     %fb3_L0 = vector.fragment<rhs> %lb3_L0 shape [%c16, %c16] : vector<16xbf16>
     %m00_L0 = vector.mma %fa0_L0, %fb0_L0, %s00 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
     %m01_L0 = vector.mma %fa0_L0, %fb1_L0, %s01 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
@@ -25337,8 +25333,11 @@ kernel.def export("pp_linear_9216x3072_2048") @pp_linear_9216x3072_2048() {
     %m32_L0 = vector.mma %fa3_L0, %fb2_L0, %s32 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
     %m33_L0 = vector.mma %fa3_L0, %fb3_L0, %s33 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
     vector.store %naL, %ldsA[1, %tid, 0] : vector<16xbf16>, view<2x128x24xbf16>
-    vector.store %nbL, %ldsB[1, %tid, 0] : vector<16xbf16>, view<2x128x24xbf16>
     kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
+    %lb0_L1 = vector.load %w[%wi0, %klast, %lane16, 0] : view<576x192x16x16xbf16> -> vector<16xbf16>
+    %lb1_L1 = vector.load %w[%wi1, %klast, %lane16, 0] : view<576x192x16x16xbf16> -> vector<16xbf16>
+    %lb2_L1 = vector.load %w[%wi2, %klast, %lane16, 0] : view<576x192x16x16xbf16> -> vector<16xbf16>
+    %lb3_L1 = vector.load %w[%wi3, %klast, %lane16, 0] : view<576x192x16x16xbf16> -> vector<16xbf16>
     %la0_L1 = vector.load %ldsA[1, %ar0, 0] : view<2x128x24xbf16> -> vector<16xbf16>
     %fa0_L1 = vector.fragment<lhs> %la0_L1 shape [%c16, %c16] : vector<16xbf16>
     %la1_L1 = vector.load %ldsA[1, %ar1, 0] : view<2x128x24xbf16> -> vector<16xbf16>
@@ -25347,13 +25346,9 @@ kernel.def export("pp_linear_9216x3072_2048") @pp_linear_9216x3072_2048() {
     %fa2_L1 = vector.fragment<lhs> %la2_L1 shape [%c16, %c16] : vector<16xbf16>
     %la3_L1 = vector.load %ldsA[1, %ar3, 0] : view<2x128x24xbf16> -> vector<16xbf16>
     %fa3_L1 = vector.fragment<lhs> %la3_L1 shape [%c16, %c16] : vector<16xbf16>
-    %lb0_L1 = vector.load %ldsB[1, %br0, 0] : view<2x128x24xbf16> -> vector<16xbf16>
     %fb0_L1 = vector.fragment<rhs> %lb0_L1 shape [%c16, %c16] : vector<16xbf16>
-    %lb1_L1 = vector.load %ldsB[1, %br1, 0] : view<2x128x24xbf16> -> vector<16xbf16>
     %fb1_L1 = vector.fragment<rhs> %lb1_L1 shape [%c16, %c16] : vector<16xbf16>
-    %lb2_L1 = vector.load %ldsB[1, %br2, 0] : view<2x128x24xbf16> -> vector<16xbf16>
     %fb2_L1 = vector.fragment<rhs> %lb2_L1 shape [%c16, %c16] : vector<16xbf16>
-    %lb3_L1 = vector.load %ldsB[1, %br3, 0] : view<2x128x24xbf16> -> vector<16xbf16>
     %fb3_L1 = vector.fragment<rhs> %lb3_L1 shape [%c16, %c16] : vector<16xbf16>
     %m00_L1 = vector.mma %fa0_L1, %fb0_L1, %m00_L0 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
     %m01_L1 = vector.mma %fa0_L1, %fb1_L1, %m01_L0 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
