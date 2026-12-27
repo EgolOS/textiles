@@ -95,7 +95,10 @@ Tested with `halogen-flash-server 0.25.0` (Loom 0.3.0, `native` mode, model id
   assistant turn returns HTTP 400 `Tool message outside of assistant` like the
   template while a valid assistant `tool_calls` + `tool` chain still answers;
   and the Hermes text renderer skips tool entries with an empty member list
-  (non-object entries) instead of reading past an empty members buffer.
+  (non-object entries) instead of reading past an empty members buffer. A `tool` message after an
+  assistant message with plain content (no `tool_calls`) still returns HTTP
+  500 `JSON members require an object or array` (pre-existing engine
+  limitation; the template renders that history).
 - Other session limit: `HALOGEN_KV_SLOTS=2` starts cleanly (`rows 2, sessions 2`)
   and answers correctly ("What is 6 * 7?" → "The answer is 42."; a weather
   tool call and tool follow-up returned 200; a `tool` message outside an
