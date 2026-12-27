@@ -15,7 +15,9 @@ a 128 GB unified-memory Strix Halo machine or a GPU with at least 53 GiB free.
   `HALOGEN_KV_SLOTS` above 4; the kernels are built for at most 4 rows.
 - **Conversations at once and context for each:** 4 conversations at once
   (`rows: 4`, `max_sessions: 4`) and 8,192 tokens of context each. Requests past
-  the limit wait in the queue. The model was trained for up to 262,144 tokens,
+  the limit wait in the queue. The 12,288-position KV pool is shared by all
+  sessions and the prefix cache, so the four sessions cannot all hold full
+  8,192-token histories at once. The model was trained for up to 262,144 tokens,
   but a 262k KV pool on 70B would need about 80 GiB of extra memory, so this
   preset deliberately keeps 8,192.
 - **Tools, reasoning levels, images:** native Apertus tool calls
@@ -37,6 +39,11 @@ a 128 GB unified-memory Strix Halo machine or a GPU with at least 53 GiB free.
   `auto` (or omitted) and `none` work; `required` and named tool forcing are
   refused with 400 by the Loom engine. No reasoning levels (Deliberation is
   disabled), no images or audio (text-only checkpoint).
+- **Requests must set `max_tokens`:** `halogen-flash-server 0.25.0` defaults to
+  8,192 output tokens, which does not fit an 8,192-token context once the prompt
+  is counted (a 63-token prompt with `max_tokens: 8192` needs 8,254 stored
+  tokens and is rejected with HTTP 400). Send `max_tokens` (for example 4,096)
+  on every request, or start the server with `HALOGEN_MAX_TOKENS_DEFAULT=4096`.
 - **Sampling options applied:** temperature, top_p, top_k, seed, min_p,
   presence_penalty, frequency_penalty and repeat_penalty through the package's
   sampler options and halogen's sampler overlay.
@@ -51,8 +58,8 @@ EVO-X2 (Ryzen AI Max+ 395, 128 GB) at the default preset (rows 4, context
 8192): native cold start is ready in 2.7 s. Four concurrent greedy requests
 finished in 2.53 s wall time and eight concurrent requests in 5.24 s (two
 batches of four). A greedy 8,140-token prompt plus a 2-token reply took 44.94 s;
-a 102-token weather tool call capped at 160 tokens took 35.85 s, and its
-142-token follow-up took 9.17 s.
+a 102-token weather tool call took 27.01 s, and its 142-token follow-up took
+9.17 s.
 
 ## What was tested
 
@@ -104,6 +111,11 @@ Tested with `halogen-flash-server 0.25.0` (Loom 0.3.0, `native` mode, model id
 - Package preparation: `inspect_gguf.py` reports 804 tensors, 80 layers,
   H=8192, 64/8 heads, ffn 43008, vocab 131072, 80 xIELU values; tokenizer has
   131,072 tokens / 998 added control tokens.
+- Tokenizer note: the upstream `tokenizer.json` keeps its legacy normalizer;
+  nine active `Replace` rules rewrite literal spellings such as `<thought>` to
+  their control-token forms before tokenization, while the `<answer>`/`</answer>`
+  deletion rules never fire because those added tokens are `normalized: false`.
+  Prompts without those literals are unaffected.
 
 ## License and notices
 
