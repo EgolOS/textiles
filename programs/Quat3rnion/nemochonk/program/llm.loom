@@ -3125,6 +3125,7 @@ kernel.def export("pp_res_write_pack_only") @pp_res_write_pack_only() {
   kernel.return
 }
 
+// The next write can reconstruct this update from the unchanged input and gains.
 kernel.def export("pp_res_dual_pack") @pp_res_dual_pack() {
   %groups = index.constant 4096 : index
   %threads = index.constant 256 : index
@@ -3317,21 +3318,18 @@ kernel.def export("pp_res_dual_pack") @pp_res_dual_pack() {
     %sav0_0 = vector.mulf %old0_0, %vkeep0 : vector<4xf32>
     %add0_0 = vector.mulf %delta0, %vgain0 : vector<4xf32>
     %new0_0 = vector.addf %sav0_0, %add0_0 : vector<4xf32>
-    vector.store %new0_0, %h[%row, 0, %col0] : vector<4xf32>, view<4096x3x3072xf32>
     %pp0_0 = vector.mulf %old0_0, %vprev0 : vector<4xf32>
     %rp0_0 = vector.mulf %new0_0, %vr0 : vector<4xf32>
     %old0_1 = vector.load %h[%row, 1, %col0] : view<4096x3x3072xf32> -> vector<4xf32>
     %sav0_1 = vector.mulf %old0_1, %vkeep1 : vector<4xf32>
     %add0_1 = vector.mulf %delta0, %vgain1 : vector<4xf32>
     %new0_1 = vector.addf %sav0_1, %add0_1 : vector<4xf32>
-    vector.store %new0_1, %h[%row, 1, %col0] : vector<4xf32>, view<4096x3x3072xf32>
     %pp0_1 = vector.mulf %old0_1, %vprev1 : vector<4xf32>
     %rp0_1 = vector.mulf %new0_1, %vr1 : vector<4xf32>
     %old0_2 = vector.load %h[%row, 2, %col0] : view<4096x3x3072xf32> -> vector<4xf32>
     %sav0_2 = vector.mulf %old0_2, %vkeep2 : vector<4xf32>
     %add0_2 = vector.mulf %delta0, %vgain2 : vector<4xf32>
     %new0_2 = vector.addf %sav0_2, %add0_2 : vector<4xf32>
-    vector.store %new0_2, %h[%row, 2, %col0] : vector<4xf32>, view<4096x3x3072xf32>
     %pp0_2 = vector.mulf %old0_2, %vprev2 : vector<4xf32>
     %rp0_2 = vector.mulf %new0_2, %vr2 : vector<4xf32>
     %ppair0 = vector.addf %pp0_0, %pp0_1 : vector<4xf32>
@@ -3346,21 +3344,18 @@ kernel.def export("pp_res_dual_pack") @pp_res_dual_pack() {
     %sav1_0 = vector.mulf %old1_0, %vkeep0 : vector<4xf32>
     %add1_0 = vector.mulf %delta1, %vgain0 : vector<4xf32>
     %new1_0 = vector.addf %sav1_0, %add1_0 : vector<4xf32>
-    vector.store %new1_0, %h[%row, 0, %col1] : vector<4xf32>, view<4096x3x3072xf32>
     %pp1_0 = vector.mulf %old1_0, %vprev0 : vector<4xf32>
     %rp1_0 = vector.mulf %new1_0, %vr0 : vector<4xf32>
     %old1_1 = vector.load %h[%row, 1, %col1] : view<4096x3x3072xf32> -> vector<4xf32>
     %sav1_1 = vector.mulf %old1_1, %vkeep1 : vector<4xf32>
     %add1_1 = vector.mulf %delta1, %vgain1 : vector<4xf32>
     %new1_1 = vector.addf %sav1_1, %add1_1 : vector<4xf32>
-    vector.store %new1_1, %h[%row, 1, %col1] : vector<4xf32>, view<4096x3x3072xf32>
     %pp1_1 = vector.mulf %old1_1, %vprev1 : vector<4xf32>
     %rp1_1 = vector.mulf %new1_1, %vr1 : vector<4xf32>
     %old1_2 = vector.load %h[%row, 2, %col1] : view<4096x3x3072xf32> -> vector<4xf32>
     %sav1_2 = vector.mulf %old1_2, %vkeep2 : vector<4xf32>
     %add1_2 = vector.mulf %delta1, %vgain2 : vector<4xf32>
     %new1_2 = vector.addf %sav1_2, %add1_2 : vector<4xf32>
-    vector.store %new1_2, %h[%row, 2, %col1] : vector<4xf32>, view<4096x3x3072xf32>
     %pp1_2 = vector.mulf %old1_2, %vprev2 : vector<4xf32>
     %rp1_2 = vector.mulf %new1_2, %vr2 : vector<4xf32>
     %ppair1 = vector.addf %pp1_0, %pp1_1 : vector<4xf32>
@@ -3375,21 +3370,18 @@ kernel.def export("pp_res_dual_pack") @pp_res_dual_pack() {
     %sav2_0 = vector.mulf %old2_0, %vkeep0 : vector<4xf32>
     %add2_0 = vector.mulf %delta2, %vgain0 : vector<4xf32>
     %new2_0 = vector.addf %sav2_0, %add2_0 : vector<4xf32>
-    vector.store %new2_0, %h[%row, 0, %col2] : vector<4xf32>, view<4096x3x3072xf32>
     %pp2_0 = vector.mulf %old2_0, %vprev0 : vector<4xf32>
     %rp2_0 = vector.mulf %new2_0, %vr0 : vector<4xf32>
     %old2_1 = vector.load %h[%row, 1, %col2] : view<4096x3x3072xf32> -> vector<4xf32>
     %sav2_1 = vector.mulf %old2_1, %vkeep1 : vector<4xf32>
     %add2_1 = vector.mulf %delta2, %vgain1 : vector<4xf32>
     %new2_1 = vector.addf %sav2_1, %add2_1 : vector<4xf32>
-    vector.store %new2_1, %h[%row, 1, %col2] : vector<4xf32>, view<4096x3x3072xf32>
     %pp2_1 = vector.mulf %old2_1, %vprev1 : vector<4xf32>
     %rp2_1 = vector.mulf %new2_1, %vr1 : vector<4xf32>
     %old2_2 = vector.load %h[%row, 2, %col2] : view<4096x3x3072xf32> -> vector<4xf32>
     %sav2_2 = vector.mulf %old2_2, %vkeep2 : vector<4xf32>
     %add2_2 = vector.mulf %delta2, %vgain2 : vector<4xf32>
     %new2_2 = vector.addf %sav2_2, %add2_2 : vector<4xf32>
-    vector.store %new2_2, %h[%row, 2, %col2] : vector<4xf32>, view<4096x3x3072xf32>
     %pp2_2 = vector.mulf %old2_2, %vprev2 : vector<4xf32>
     %rp2_2 = vector.mulf %new2_2, %vr2 : vector<4xf32>
     %ppair2 = vector.addf %pp2_0, %pp2_1 : vector<4xf32>
@@ -5190,12 +5182,13 @@ kernel.def export("opt_pp_linear_3072x768_2048_bf16") @opt_pp_linear_3072x768_20
   kernel.return
 }
 
+// Recreate the first update in the original FP32 order, then commit both together.
 kernel.def export("opt_pp_res_write_add_pack_only_bf16") @opt_pp_res_write_add_pack_only_bf16() {
   %groups = index.constant 4096 : index
   %threads = index.constant 256 : index
   %c1 = index.constant 1 : index
   kernel.launch.config workgroups(%groups, %c1, %c1) workgroup_size(%threads, %c1, %c1) : index
-} launch(%buf_h: buffer, %buf_x: buffer, %buf_y: buffer, %buf_w: buffer, %buf_d: buffer, %buf_r: buffer, %buf_norm: buffer, %buf_pack: buffer, %buf_meta: buffer) {
+} launch(%buf_h: buffer, %buf_x: buffer, %buf_y: buffer, %buf_w: buffer, %buf_d: buffer, %buf_r: buffer, %buf_norm: buffer, %buf_pack: buffer, %buf_meta: buffer, %old_x: buffer, %old_w: buffer, %old_d: buffer) {
   %o = index.constant 0 : offset
   %row = kernel.workgroup.id<x> : index
   %tid = kernel.workitem.id<x> : index
@@ -5335,10 +5328,89 @@ kernel.def export("opt_pp_res_write_add_pack_only_bf16") @opt_pp_res_write_add_p
     %c4 = index.constant 4 : index
     %c256 = index.constant 256 : index
     %c512i = index.constant 512 : index
+    %res_x = buffer.view %old_x[%o] : buffer -> view<4096x3072xf32>
+    %res_w = buffer.view %old_w[%o] : buffer -> view<3xbf16>
+    %res_d = buffer.view %old_d[%o] : buffer -> view<3xbf16>
+  %res_w0b = view.load %res_w[0] : view<3xbf16> -> bf16
+  %res_w0v = scalar.extf %res_w0b : bf16 to f32
+  %res_w0abs = scalar.absf %res_w0v : f32
+  %res_w0neg = scalar.negf %res_w0abs : f32
+  %res_w0e = scalar.expf<afn> %res_w0neg : f32
+  %res_w0pos = scalar.cmpf oge, %res_w0v, %c0f : f32
+  %res_w0num = scf.select %res_w0pos, %c1f, %res_w0e : f32
+  %res_w0den = scalar.addf %c1f, %res_w0e : f32
+  %res_w0 = scalar.divf %res_w0num, %res_w0den : f32
+
+  %res_d0b = view.load %res_d[0] : view<3xbf16> -> bf16
+  %res_d0v = scalar.extf %res_d0b : bf16 to f32
+  %res_d0abs = scalar.absf %res_d0v : f32
+  %res_d0neg = scalar.negf %res_d0abs : f32
+  %res_d0e = scalar.expf<afn> %res_d0neg : f32
+  %res_d0pos = scalar.cmpf ole, %res_d0v, %c0f : f32
+  %res_d0num = scf.select %res_d0pos, %c1f, %res_d0e : f32
+  %res_d0den = scalar.addf %c1f, %res_d0e : f32
+  %res_d0 = scalar.divf %res_d0num, %res_d0den : f32
+
+    %res_loss0 = scalar.mulf %discount, %res_d0 : f32
+    %res_keep0 = scalar.subf %c1f, %res_loss0 : f32
+    %res_gain0 = scalar.mulf %c2f, %res_w0 : f32
+    %res_vkeep0 = vector.splat %res_keep0 : vector<4xf32>
+    %res_vgain0 = vector.splat %res_gain0 : vector<4xf32>
+  %res_w1b = view.load %res_w[1] : view<3xbf16> -> bf16
+  %res_w1v = scalar.extf %res_w1b : bf16 to f32
+  %res_w1abs = scalar.absf %res_w1v : f32
+  %res_w1neg = scalar.negf %res_w1abs : f32
+  %res_w1e = scalar.expf<afn> %res_w1neg : f32
+  %res_w1pos = scalar.cmpf oge, %res_w1v, %c0f : f32
+  %res_w1num = scf.select %res_w1pos, %c1f, %res_w1e : f32
+  %res_w1den = scalar.addf %c1f, %res_w1e : f32
+  %res_w1 = scalar.divf %res_w1num, %res_w1den : f32
+
+  %res_d1b = view.load %res_d[1] : view<3xbf16> -> bf16
+  %res_d1v = scalar.extf %res_d1b : bf16 to f32
+  %res_d1abs = scalar.absf %res_d1v : f32
+  %res_d1neg = scalar.negf %res_d1abs : f32
+  %res_d1e = scalar.expf<afn> %res_d1neg : f32
+  %res_d1pos = scalar.cmpf ole, %res_d1v, %c0f : f32
+  %res_d1num = scf.select %res_d1pos, %c1f, %res_d1e : f32
+  %res_d1den = scalar.addf %c1f, %res_d1e : f32
+  %res_d1 = scalar.divf %res_d1num, %res_d1den : f32
+
+    %res_loss1 = scalar.mulf %discount, %res_d1 : f32
+    %res_keep1 = scalar.subf %c1f, %res_loss1 : f32
+    %res_gain1 = scalar.mulf %c2f, %res_w1 : f32
+    %res_vkeep1 = vector.splat %res_keep1 : vector<4xf32>
+    %res_vgain1 = vector.splat %res_gain1 : vector<4xf32>
+  %res_w2b = view.load %res_w[2] : view<3xbf16> -> bf16
+  %res_w2v = scalar.extf %res_w2b : bf16 to f32
+  %res_w2abs = scalar.absf %res_w2v : f32
+  %res_w2neg = scalar.negf %res_w2abs : f32
+  %res_w2e = scalar.expf<afn> %res_w2neg : f32
+  %res_w2pos = scalar.cmpf oge, %res_w2v, %c0f : f32
+  %res_w2num = scf.select %res_w2pos, %c1f, %res_w2e : f32
+  %res_w2den = scalar.addf %c1f, %res_w2e : f32
+  %res_w2 = scalar.divf %res_w2num, %res_w2den : f32
+
+  %res_d2b = view.load %res_d[2] : view<3xbf16> -> bf16
+  %res_d2v = scalar.extf %res_d2b : bf16 to f32
+  %res_d2abs = scalar.absf %res_d2v : f32
+  %res_d2neg = scalar.negf %res_d2abs : f32
+  %res_d2e = scalar.expf<afn> %res_d2neg : f32
+  %res_d2pos = scalar.cmpf ole, %res_d2v, %c0f : f32
+  %res_d2num = scf.select %res_d2pos, %c1f, %res_d2e : f32
+  %res_d2den = scalar.addf %c1f, %res_d2e : f32
+  %res_d2 = scalar.divf %res_d2num, %res_d2den : f32
+
+    %res_loss2 = scalar.mulf %discount, %res_d2 : f32
+    %res_keep2 = scalar.subf %c1f, %res_loss2 : f32
+    %res_gain2 = scalar.mulf %c2f, %res_w2 : f32
+    %res_vkeep2 = vector.splat %res_keep2 : vector<4xf32>
+    %res_vgain2 = vector.splat %res_gain2 : vector<4xf32>
     %vidx0 = index.assume %tid [range(%tid, 0, 255)] : index
     %vidx1 = index.add %vidx0, %c256 : index
     %vidx2 = index.add %vidx0, %c512i : index
     %col0 = index.mul %vidx0, %c4 : index
+    %res_delta0 = vector.load %res_x[%row, %col0] : view<4096x3072xf32> -> vector<4xf32>
     %xab0 = vector.load %x[%row, %col0] : view<4096x3072xbf16> -> vector<4xbf16>
     %ybb0 = vector.load %y[%row, %col0] : view<4096x3072xbf16> -> vector<4xbf16>
     %xaf0 = vector.extf %xab0 : vector<4xbf16> to vector<4xf32>
@@ -5346,19 +5418,28 @@ kernel.def export("opt_pp_res_write_add_pack_only_bf16") @opt_pp_res_write_add_p
     %xys0 = vector.addf %xaf0, %ybf0 : vector<4xf32>
     %xysb0 = vector.fptrunc %xys0 : vector<4xf32> to vector<4xbf16>
     %delta0 = vector.extf %xysb0 : vector<4xbf16> to vector<4xf32>
-    %old0_0 = vector.load %h[%row, 0, %col0] : view<4096x3x3072xf32> -> vector<4xf32>
+    %res_old0_0 = vector.load %h[%row, 0, %col0] : view<4096x3x3072xf32> -> vector<4xf32>
+    %res_sav0_0 = vector.mulf %res_old0_0, %res_vkeep0 : vector<4xf32>
+    %res_add0_0 = vector.mulf %res_delta0, %res_vgain0 : vector<4xf32>
+    %old0_0 = vector.addf %res_sav0_0, %res_add0_0 : vector<4xf32>
     %sav0_0 = vector.mulf %old0_0, %vkeep0 : vector<4xf32>
     %add0_0 = vector.mulf %delta0, %vgain0 : vector<4xf32>
     %new0_0 = vector.addf %sav0_0, %add0_0 : vector<4xf32>
     vector.store %new0_0, %h[%row, 0, %col0] : vector<4xf32>, view<4096x3x3072xf32>
     %rp0_0 = vector.mulf %new0_0, %vr0 : vector<4xf32>
-    %old0_1 = vector.load %h[%row, 1, %col0] : view<4096x3x3072xf32> -> vector<4xf32>
+    %res_old0_1 = vector.load %h[%row, 1, %col0] : view<4096x3x3072xf32> -> vector<4xf32>
+    %res_sav0_1 = vector.mulf %res_old0_1, %res_vkeep1 : vector<4xf32>
+    %res_add0_1 = vector.mulf %res_delta0, %res_vgain1 : vector<4xf32>
+    %old0_1 = vector.addf %res_sav0_1, %res_add0_1 : vector<4xf32>
     %sav0_1 = vector.mulf %old0_1, %vkeep1 : vector<4xf32>
     %add0_1 = vector.mulf %delta0, %vgain1 : vector<4xf32>
     %new0_1 = vector.addf %sav0_1, %add0_1 : vector<4xf32>
     vector.store %new0_1, %h[%row, 1, %col0] : vector<4xf32>, view<4096x3x3072xf32>
     %rp0_1 = vector.mulf %new0_1, %vr1 : vector<4xf32>
-    %old0_2 = vector.load %h[%row, 2, %col0] : view<4096x3x3072xf32> -> vector<4xf32>
+    %res_old0_2 = vector.load %h[%row, 2, %col0] : view<4096x3x3072xf32> -> vector<4xf32>
+    %res_sav0_2 = vector.mulf %res_old0_2, %res_vkeep2 : vector<4xf32>
+    %res_add0_2 = vector.mulf %res_delta0, %res_vgain2 : vector<4xf32>
+    %old0_2 = vector.addf %res_sav0_2, %res_add0_2 : vector<4xf32>
     %sav0_2 = vector.mulf %old0_2, %vkeep2 : vector<4xf32>
     %add0_2 = vector.mulf %delta0, %vgain2 : vector<4xf32>
     %new0_2 = vector.addf %sav0_2, %add0_2 : vector<4xf32>
@@ -5368,6 +5449,7 @@ kernel.def export("opt_pp_res_write_add_pack_only_bf16") @opt_pp_res_write_add_p
     %rval0 = vector.addf %rpair0, %rp0_2 : vector<4xf32>
     %rsq0 = vector.mulf %rval0, %rval0 : vector<4xf32>
     %col1 = index.mul %vidx1, %c4 : index
+    %res_delta1 = vector.load %res_x[%row, %col1] : view<4096x3072xf32> -> vector<4xf32>
     %xab1 = vector.load %x[%row, %col1] : view<4096x3072xbf16> -> vector<4xbf16>
     %ybb1 = vector.load %y[%row, %col1] : view<4096x3072xbf16> -> vector<4xbf16>
     %xaf1 = vector.extf %xab1 : vector<4xbf16> to vector<4xf32>
@@ -5375,19 +5457,28 @@ kernel.def export("opt_pp_res_write_add_pack_only_bf16") @opt_pp_res_write_add_p
     %xys1 = vector.addf %xaf1, %ybf1 : vector<4xf32>
     %xysb1 = vector.fptrunc %xys1 : vector<4xf32> to vector<4xbf16>
     %delta1 = vector.extf %xysb1 : vector<4xbf16> to vector<4xf32>
-    %old1_0 = vector.load %h[%row, 0, %col1] : view<4096x3x3072xf32> -> vector<4xf32>
+    %res_old1_0 = vector.load %h[%row, 0, %col1] : view<4096x3x3072xf32> -> vector<4xf32>
+    %res_sav1_0 = vector.mulf %res_old1_0, %res_vkeep0 : vector<4xf32>
+    %res_add1_0 = vector.mulf %res_delta1, %res_vgain0 : vector<4xf32>
+    %old1_0 = vector.addf %res_sav1_0, %res_add1_0 : vector<4xf32>
     %sav1_0 = vector.mulf %old1_0, %vkeep0 : vector<4xf32>
     %add1_0 = vector.mulf %delta1, %vgain0 : vector<4xf32>
     %new1_0 = vector.addf %sav1_0, %add1_0 : vector<4xf32>
     vector.store %new1_0, %h[%row, 0, %col1] : vector<4xf32>, view<4096x3x3072xf32>
     %rp1_0 = vector.mulf %new1_0, %vr0 : vector<4xf32>
-    %old1_1 = vector.load %h[%row, 1, %col1] : view<4096x3x3072xf32> -> vector<4xf32>
+    %res_old1_1 = vector.load %h[%row, 1, %col1] : view<4096x3x3072xf32> -> vector<4xf32>
+    %res_sav1_1 = vector.mulf %res_old1_1, %res_vkeep1 : vector<4xf32>
+    %res_add1_1 = vector.mulf %res_delta1, %res_vgain1 : vector<4xf32>
+    %old1_1 = vector.addf %res_sav1_1, %res_add1_1 : vector<4xf32>
     %sav1_1 = vector.mulf %old1_1, %vkeep1 : vector<4xf32>
     %add1_1 = vector.mulf %delta1, %vgain1 : vector<4xf32>
     %new1_1 = vector.addf %sav1_1, %add1_1 : vector<4xf32>
     vector.store %new1_1, %h[%row, 1, %col1] : vector<4xf32>, view<4096x3x3072xf32>
     %rp1_1 = vector.mulf %new1_1, %vr1 : vector<4xf32>
-    %old1_2 = vector.load %h[%row, 2, %col1] : view<4096x3x3072xf32> -> vector<4xf32>
+    %res_old1_2 = vector.load %h[%row, 2, %col1] : view<4096x3x3072xf32> -> vector<4xf32>
+    %res_sav1_2 = vector.mulf %res_old1_2, %res_vkeep2 : vector<4xf32>
+    %res_add1_2 = vector.mulf %res_delta1, %res_vgain2 : vector<4xf32>
+    %old1_2 = vector.addf %res_sav1_2, %res_add1_2 : vector<4xf32>
     %sav1_2 = vector.mulf %old1_2, %vkeep2 : vector<4xf32>
     %add1_2 = vector.mulf %delta1, %vgain2 : vector<4xf32>
     %new1_2 = vector.addf %sav1_2, %add1_2 : vector<4xf32>
@@ -5397,6 +5488,7 @@ kernel.def export("opt_pp_res_write_add_pack_only_bf16") @opt_pp_res_write_add_p
     %rval1 = vector.addf %rpair1, %rp1_2 : vector<4xf32>
     %rsq1 = vector.mulf %rval1, %rval1 : vector<4xf32>
     %col2 = index.mul %vidx2, %c4 : index
+    %res_delta2 = vector.load %res_x[%row, %col2] : view<4096x3072xf32> -> vector<4xf32>
     %xab2 = vector.load %x[%row, %col2] : view<4096x3072xbf16> -> vector<4xbf16>
     %ybb2 = vector.load %y[%row, %col2] : view<4096x3072xbf16> -> vector<4xbf16>
     %xaf2 = vector.extf %xab2 : vector<4xbf16> to vector<4xf32>
@@ -5404,19 +5496,28 @@ kernel.def export("opt_pp_res_write_add_pack_only_bf16") @opt_pp_res_write_add_p
     %xys2 = vector.addf %xaf2, %ybf2 : vector<4xf32>
     %xysb2 = vector.fptrunc %xys2 : vector<4xf32> to vector<4xbf16>
     %delta2 = vector.extf %xysb2 : vector<4xbf16> to vector<4xf32>
-    %old2_0 = vector.load %h[%row, 0, %col2] : view<4096x3x3072xf32> -> vector<4xf32>
+    %res_old2_0 = vector.load %h[%row, 0, %col2] : view<4096x3x3072xf32> -> vector<4xf32>
+    %res_sav2_0 = vector.mulf %res_old2_0, %res_vkeep0 : vector<4xf32>
+    %res_add2_0 = vector.mulf %res_delta2, %res_vgain0 : vector<4xf32>
+    %old2_0 = vector.addf %res_sav2_0, %res_add2_0 : vector<4xf32>
     %sav2_0 = vector.mulf %old2_0, %vkeep0 : vector<4xf32>
     %add2_0 = vector.mulf %delta2, %vgain0 : vector<4xf32>
     %new2_0 = vector.addf %sav2_0, %add2_0 : vector<4xf32>
     vector.store %new2_0, %h[%row, 0, %col2] : vector<4xf32>, view<4096x3x3072xf32>
     %rp2_0 = vector.mulf %new2_0, %vr0 : vector<4xf32>
-    %old2_1 = vector.load %h[%row, 1, %col2] : view<4096x3x3072xf32> -> vector<4xf32>
+    %res_old2_1 = vector.load %h[%row, 1, %col2] : view<4096x3x3072xf32> -> vector<4xf32>
+    %res_sav2_1 = vector.mulf %res_old2_1, %res_vkeep1 : vector<4xf32>
+    %res_add2_1 = vector.mulf %res_delta2, %res_vgain1 : vector<4xf32>
+    %old2_1 = vector.addf %res_sav2_1, %res_add2_1 : vector<4xf32>
     %sav2_1 = vector.mulf %old2_1, %vkeep1 : vector<4xf32>
     %add2_1 = vector.mulf %delta2, %vgain1 : vector<4xf32>
     %new2_1 = vector.addf %sav2_1, %add2_1 : vector<4xf32>
     vector.store %new2_1, %h[%row, 1, %col2] : vector<4xf32>, view<4096x3x3072xf32>
     %rp2_1 = vector.mulf %new2_1, %vr1 : vector<4xf32>
-    %old2_2 = vector.load %h[%row, 2, %col2] : view<4096x3x3072xf32> -> vector<4xf32>
+    %res_old2_2 = vector.load %h[%row, 2, %col2] : view<4096x3x3072xf32> -> vector<4xf32>
+    %res_sav2_2 = vector.mulf %res_old2_2, %res_vkeep2 : vector<4xf32>
+    %res_add2_2 = vector.mulf %res_delta2, %res_vgain2 : vector<4xf32>
+    %old2_2 = vector.addf %res_sav2_2, %res_add2_2 : vector<4xf32>
     %sav2_2 = vector.mulf %old2_2, %vkeep2 : vector<4xf32>
     %add2_2 = vector.mulf %delta2, %vgain2 : vector<4xf32>
     %new2_2 = vector.addf %sav2_2, %add2_2 : vector<4xf32>
@@ -174266,7 +174367,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%apf_pref_t370, %w86bf, %apf_pref_t365, %apf_tmeta) : (buffer, view<4718592xi8>, buffer, buffer)
     }
   }
-  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%apf_pref_t3, %apf_pref_t321, %apf_pref_t365, %w87, %w88, %w89, %w90, %apf_dense64_x, %apf_tmeta) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer)
+  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%apf_pref_t3, %apf_pref_t321, %apf_pref_t365, %w87, %w88, %w89, %w90, %apf_dense64_x, %apf_tmeta, %apf_pref_t13, %w70, %w71) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer, view<6xi8>, view<6xi8>)
   %apf_pref_t384b = index.constant 50331648 : offset
   %apf_pref_t384 = buffer.alloca<global> align(256) %apf_pref_t384b : buffer
   %apf_pref_t388b = index.constant 50331648 : offset
@@ -174404,7 +174505,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%apf_pref_t510, %w120bf, %apf_pref_t505, %apf_tmeta) : (buffer, view<4718592xi8>, buffer, buffer)
     }
   }
-  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%apf_pref_t3, %apf_pref_t461, %apf_pref_t505, %w121, %w122, %w123, %w124, %apf_dense64_x, %apf_tmeta) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer)
+  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%apf_pref_t3, %apf_pref_t461, %apf_pref_t505, %w121, %w122, %w123, %w124, %apf_dense64_x, %apf_tmeta, %apf_pref_t13, %w104, %w105) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer, view<6xi8>, view<6xi8>)
   %apf_pref_t524b = index.constant 50331648 : offset
   %apf_pref_t524 = buffer.alloca<global> align(256) %apf_pref_t524b : buffer
   %apf_pref_t528b = index.constant 50331648 : offset
@@ -174542,7 +174643,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%apf_pref_t650, %w154bf, %apf_pref_t645, %apf_tmeta) : (buffer, view<4718592xi8>, buffer, buffer)
     }
   }
-  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%apf_pref_t3, %apf_pref_t601, %apf_pref_t645, %w155, %w156, %w157, %w158, %apf_dense64_x, %apf_tmeta) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer)
+  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%apf_pref_t3, %apf_pref_t601, %apf_pref_t645, %w155, %w156, %w157, %w158, %apf_dense64_x, %apf_tmeta, %apf_pref_t13, %w138, %w139) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer, view<6xi8>, view<6xi8>)
   %apf_pref_t664b = index.constant 50331648 : offset
   %apf_pref_t664 = buffer.alloca<global> align(256) %apf_pref_t664b : buffer
   %apf_pref_t668b = index.constant 50331648 : offset
@@ -174748,7 +174849,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%apf_pref_t828, %w196bf, %apf_pref_t823, %apf_tmeta) : (buffer, view<4718592xi8>, buffer, buffer)
     }
   }
-  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%apf_pref_t3, %apf_pref_t779, %apf_pref_t823, %w197, %w198, %w199, %w200, %apf_dense64_x, %apf_tmeta) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer)
+  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%apf_pref_t3, %apf_pref_t779, %apf_pref_t823, %w197, %w198, %w199, %w200, %apf_dense64_x, %apf_tmeta, %apf_pref_t13, %w180, %w181) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer, view<6xi8>, view<6xi8>)
   %apf_pref_t842b = index.constant 50331648 : offset
   %apf_pref_t842 = buffer.alloca<global> align(256) %apf_pref_t842b : buffer
   %apf_pref_t846b = index.constant 50331648 : offset
@@ -174886,7 +174987,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%apf_pref_t968, %w230bf, %apf_pref_t963, %apf_tmeta) : (buffer, view<4718592xi8>, buffer, buffer)
     }
   }
-  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%apf_pref_t3, %apf_pref_t919, %apf_pref_t963, %w231, %w232, %w233, %w234, %apf_dense64_x, %apf_tmeta) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer)
+  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%apf_pref_t3, %apf_pref_t919, %apf_pref_t963, %w231, %w232, %w233, %w234, %apf_dense64_x, %apf_tmeta, %apf_pref_t13, %w214, %w215) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer, view<6xi8>, view<6xi8>)
   %apf_pref_t982b = index.constant 50331648 : offset
   %apf_pref_t982 = buffer.alloca<global> align(256) %apf_pref_t982b : buffer
   %apf_pref_t986b = index.constant 50331648 : offset
@@ -175024,7 +175125,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%apf_pref_t1108, %w264bf, %apf_pref_t1103, %apf_tmeta) : (buffer, view<4718592xi8>, buffer, buffer)
     }
   }
-  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%apf_pref_t3, %apf_pref_t1059, %apf_pref_t1103, %w265, %w266, %w267, %w268, %apf_dense64_x, %apf_tmeta) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer)
+  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%apf_pref_t3, %apf_pref_t1059, %apf_pref_t1103, %w265, %w266, %w267, %w268, %apf_dense64_x, %apf_tmeta, %apf_pref_t13, %w248, %w249) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer, view<6xi8>, view<6xi8>)
   %apf_pref_t1122b = index.constant 50331648 : offset
   %apf_pref_t1122 = buffer.alloca<global> align(256) %apf_pref_t1122b : buffer
   %apf_pref_t1126b = index.constant 50331648 : offset
@@ -175162,7 +175263,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%apf_pref_t1248, %w298bf, %apf_pref_t1243, %apf_tmeta) : (buffer, view<4718592xi8>, buffer, buffer)
     }
   }
-  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%apf_pref_t3, %apf_pref_t1199, %apf_pref_t1243, %w299, %w300, %w301, %w302, %apf_dense64_x, %apf_tmeta) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer)
+  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%apf_pref_t3, %apf_pref_t1199, %apf_pref_t1243, %w299, %w300, %w301, %w302, %apf_dense64_x, %apf_tmeta, %apf_pref_t13, %w282, %w283) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer, view<6xi8>, view<6xi8>)
   %apf_pref_t1262b = index.constant 50331648 : offset
   %apf_pref_t1262 = buffer.alloca<global> align(256) %apf_pref_t1262b : buffer
   %apf_pref_t1266b = index.constant 50331648 : offset
@@ -175368,7 +175469,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%apf_pref_t1426, %w340bf, %apf_pref_t1421, %apf_tmeta) : (buffer, view<4718592xi8>, buffer, buffer)
     }
   }
-  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%apf_pref_t3, %apf_pref_t1377, %apf_pref_t1421, %w341, %w342, %w343, %w344, %apf_dense64_x, %apf_tmeta) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer)
+  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%apf_pref_t3, %apf_pref_t1377, %apf_pref_t1421, %w341, %w342, %w343, %w344, %apf_dense64_x, %apf_tmeta, %apf_pref_t13, %w324, %w325) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer, view<6xi8>, view<6xi8>)
   %apf_pref_t1440b = index.constant 50331648 : offset
   %apf_pref_t1440 = buffer.alloca<global> align(256) %apf_pref_t1440b : buffer
   %apf_pref_t1444b = index.constant 50331648 : offset
@@ -175506,7 +175607,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%apf_pref_t1566, %w374bf, %apf_pref_t1561, %apf_tmeta) : (buffer, view<4718592xi8>, buffer, buffer)
     }
   }
-  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%apf_pref_t3, %apf_pref_t1517, %apf_pref_t1561, %w375, %w376, %w377, %w378, %apf_dense64_x, %apf_tmeta) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer)
+  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%apf_pref_t3, %apf_pref_t1517, %apf_pref_t1561, %w375, %w376, %w377, %w378, %apf_dense64_x, %apf_tmeta, %apf_pref_t13, %w358, %w359) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer, view<6xi8>, view<6xi8>)
   %apf_pref_t1580b = index.constant 50331648 : offset
   %apf_pref_t1580 = buffer.alloca<global> align(256) %apf_pref_t1580b : buffer
   %apf_pref_t1584b = index.constant 50331648 : offset
@@ -175644,7 +175745,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%apf_pref_t1706, %w408bf, %apf_pref_t1701, %apf_tmeta) : (buffer, view<4718592xi8>, buffer, buffer)
     }
   }
-  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%apf_pref_t3, %apf_pref_t1657, %apf_pref_t1701, %w409, %w410, %w411, %w412, %apf_dense64_x, %apf_tmeta) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer)
+  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%apf_pref_t3, %apf_pref_t1657, %apf_pref_t1701, %w409, %w410, %w411, %w412, %apf_dense64_x, %apf_tmeta, %apf_pref_t13, %w392, %w393) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer, view<6xi8>, view<6xi8>)
   %apf_pref_t1720b = index.constant 50331648 : offset
   %apf_pref_t1720 = buffer.alloca<global> align(256) %apf_pref_t1720b : buffer
   %apf_pref_t1724b = index.constant 50331648 : offset
@@ -175782,7 +175883,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%apf_pref_t1846, %w442bf, %apf_pref_t1841, %apf_tmeta) : (buffer, view<4718592xi8>, buffer, buffer)
     }
   }
-  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%apf_pref_t3, %apf_pref_t1797, %apf_pref_t1841, %w443, %w444, %w445, %w446, %apf_dense64_x, %apf_tmeta) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer)
+  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%apf_pref_t3, %apf_pref_t1797, %apf_pref_t1841, %w443, %w444, %w445, %w446, %apf_dense64_x, %apf_tmeta, %apf_pref_t13, %w426, %w427) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer, view<6xi8>, view<6xi8>)
   %apf_pref_t1860b = index.constant 50331648 : offset
   %apf_pref_t1860 = buffer.alloca<global> align(256) %apf_pref_t1860b : buffer
   %apf_pref_t1864b = index.constant 50331648 : offset
@@ -175988,7 +176089,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%apf_pref_t2024, %w484bf, %apf_pref_t2019, %apf_tmeta) : (buffer, view<4718592xi8>, buffer, buffer)
     }
   }
-  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%apf_pref_t3, %apf_pref_t1975, %apf_pref_t2019, %w485, %w486, %w487, %w488, %apf_dense64_x, %apf_tmeta) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer)
+  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%apf_pref_t3, %apf_pref_t1975, %apf_pref_t2019, %w485, %w486, %w487, %w488, %apf_dense64_x, %apf_tmeta, %apf_pref_t13, %w468, %w469) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer, view<6xi8>, view<6xi8>)
   %apf_pref_t2038b = index.constant 50331648 : offset
   %apf_pref_t2038 = buffer.alloca<global> align(256) %apf_pref_t2038b : buffer
   %apf_pref_t2042b = index.constant 50331648 : offset
@@ -176126,7 +176227,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%apf_pref_t2164, %w518bf, %apf_pref_t2159, %apf_tmeta) : (buffer, view<4718592xi8>, buffer, buffer)
     }
   }
-  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%apf_pref_t3, %apf_pref_t2115, %apf_pref_t2159, %w519, %w520, %w521, %w522, %apf_dense64_x, %apf_tmeta) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer)
+  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%apf_pref_t3, %apf_pref_t2115, %apf_pref_t2159, %w519, %w520, %w521, %w522, %apf_dense64_x, %apf_tmeta, %apf_pref_t13, %w502, %w503) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer, view<6xi8>, view<6xi8>)
   %apf_pref_t2178b = index.constant 50331648 : offset
   %apf_pref_t2178 = buffer.alloca<global> align(256) %apf_pref_t2178b : buffer
   %apf_pref_t2182b = index.constant 50331648 : offset
@@ -176264,7 +176365,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%apf_pref_t2304, %w552bf, %apf_pref_t2299, %apf_tmeta) : (buffer, view<4718592xi8>, buffer, buffer)
     }
   }
-  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%apf_pref_t3, %apf_pref_t2255, %apf_pref_t2299, %w553, %w554, %w555, %w556, %apf_dense64_x, %apf_tmeta) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer)
+  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%apf_pref_t3, %apf_pref_t2255, %apf_pref_t2299, %w553, %w554, %w555, %w556, %apf_dense64_x, %apf_tmeta, %apf_pref_t13, %w536, %w537) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer, view<6xi8>, view<6xi8>)
   %apf_pref_t2318b = index.constant 50331648 : offset
   %apf_pref_t2318 = buffer.alloca<global> align(256) %apf_pref_t2318b : buffer
   %apf_pref_t2322b = index.constant 50331648 : offset
@@ -176402,7 +176503,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%apf_pref_t2444, %w586bf, %apf_pref_t2439, %apf_tmeta) : (buffer, view<4718592xi8>, buffer, buffer)
     }
   }
-  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%apf_pref_t3, %apf_pref_t2395, %apf_pref_t2439, %w587, %w588, %w589, %w590, %apf_dense64_x, %apf_tmeta) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer)
+  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%apf_pref_t3, %apf_pref_t2395, %apf_pref_t2439, %w587, %w588, %w589, %w590, %apf_dense64_x, %apf_tmeta, %apf_pref_t13, %w570, %w571) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer, view<6xi8>, view<6xi8>)
   %apf_pref_t2458b = index.constant 50331648 : offset
   %apf_pref_t2458 = buffer.alloca<global> align(256) %apf_pref_t2458b : buffer
   %apf_pref_t2462b = index.constant 50331648 : offset
@@ -176608,7 +176709,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%apf_pref_t2622, %w628bf, %apf_pref_t2617, %apf_tmeta) : (buffer, view<4718592xi8>, buffer, buffer)
     }
   }
-  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%apf_pref_t3, %apf_pref_t2573, %apf_pref_t2617, %w629, %w630, %w631, %w632, %apf_dense64_x, %apf_tmeta) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer)
+  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%apf_pref_t3, %apf_pref_t2573, %apf_pref_t2617, %w629, %w630, %w631, %w632, %apf_dense64_x, %apf_tmeta, %apf_pref_t13, %w612, %w613) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer, view<6xi8>, view<6xi8>)
   %apf_pref_t2636b = index.constant 50331648 : offset
   %apf_pref_t2636 = buffer.alloca<global> align(256) %apf_pref_t2636b : buffer
   %apf_pref_t2640b = index.constant 50331648 : offset
@@ -176746,7 +176847,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%apf_pref_t2762, %w662bf, %apf_pref_t2757, %apf_tmeta) : (buffer, view<4718592xi8>, buffer, buffer)
     }
   }
-  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%apf_pref_t3, %apf_pref_t2713, %apf_pref_t2757, %w663, %w664, %w665, %w666, %apf_dense64_x, %apf_tmeta) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer)
+  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%apf_pref_t3, %apf_pref_t2713, %apf_pref_t2757, %w663, %w664, %w665, %w666, %apf_dense64_x, %apf_tmeta, %apf_pref_t13, %w646, %w647) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer, view<6xi8>, view<6xi8>)
   %apf_pref_t2776b = index.constant 50331648 : offset
   %apf_pref_t2776 = buffer.alloca<global> align(256) %apf_pref_t2776b : buffer
   %apf_pref_t2780b = index.constant 50331648 : offset
@@ -176884,7 +176985,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%apf_pref_t2902, %w696bf, %apf_pref_t2897, %apf_tmeta) : (buffer, view<4718592xi8>, buffer, buffer)
     }
   }
-  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%apf_pref_t3, %apf_pref_t2853, %apf_pref_t2897, %w697, %w698, %w699, %w700, %apf_dense64_x, %apf_tmeta) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer)
+  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%apf_pref_t3, %apf_pref_t2853, %apf_pref_t2897, %w697, %w698, %w699, %w700, %apf_dense64_x, %apf_tmeta, %apf_pref_t13, %w680, %w681) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer, view<6xi8>, view<6xi8>)
   %apf_pref_t2916b = index.constant 50331648 : offset
   %apf_pref_t2916 = buffer.alloca<global> align(256) %apf_pref_t2916b : buffer
   %apf_pref_t2920b = index.constant 50331648 : offset
@@ -177022,7 +177123,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%apf_pref_t3042, %w730bf, %apf_pref_t3037, %apf_tmeta) : (buffer, view<4718592xi8>, buffer, buffer)
     }
   }
-  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%apf_pref_t3, %apf_pref_t2993, %apf_pref_t3037, %w731, %w732, %w733, %w734, %apf_dense64_x, %apf_tmeta) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer)
+  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%apf_pref_t3, %apf_pref_t2993, %apf_pref_t3037, %w731, %w732, %w733, %w734, %apf_dense64_x, %apf_tmeta, %apf_pref_t13, %w714, %w715) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer, view<6xi8>, view<6xi8>)
   %apf_pref_t3056b = index.constant 50331648 : offset
   %apf_pref_t3056 = buffer.alloca<global> align(256) %apf_pref_t3056b : buffer
   %apf_pref_t3060b = index.constant 50331648 : offset
@@ -177228,7 +177329,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%apf_pref_t3220, %w772bf, %apf_pref_t3215, %apf_tmeta) : (buffer, view<4718592xi8>, buffer, buffer)
     }
   }
-  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%apf_pref_t3, %apf_pref_t3171, %apf_pref_t3215, %w773, %w774, %w775, %w776, %apf_dense64_x, %apf_tmeta) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer)
+  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%apf_pref_t3, %apf_pref_t3171, %apf_pref_t3215, %w773, %w774, %w775, %w776, %apf_dense64_x, %apf_tmeta, %apf_pref_t13, %w756, %w757) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer, view<6xi8>, view<6xi8>)
   %apf_pref_t3234b = index.constant 50331648 : offset
   %apf_pref_t3234 = buffer.alloca<global> align(256) %apf_pref_t3234b : buffer
   %apf_pref_t3238b = index.constant 50331648 : offset
@@ -177366,7 +177467,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%apf_pref_t3360, %w806bf, %apf_pref_t3355, %apf_tmeta) : (buffer, view<4718592xi8>, buffer, buffer)
     }
   }
-  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%apf_pref_t3, %apf_pref_t3311, %apf_pref_t3355, %w807, %w808, %w809, %w810, %apf_dense64_x, %apf_tmeta) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer)
+  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%apf_pref_t3, %apf_pref_t3311, %apf_pref_t3355, %w807, %w808, %w809, %w810, %apf_dense64_x, %apf_tmeta, %apf_pref_t13, %w790, %w791) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer, view<6xi8>, view<6xi8>)
   %apf_pref_t3374b = index.constant 50331648 : offset
   %apf_pref_t3374 = buffer.alloca<global> align(256) %apf_pref_t3374b : buffer
   %apf_pref_t3378b = index.constant 50331648 : offset
@@ -177504,7 +177605,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%apf_pref_t3500, %w840bf, %apf_pref_t3495, %apf_tmeta) : (buffer, view<4718592xi8>, buffer, buffer)
     }
   }
-  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%apf_pref_t3, %apf_pref_t3451, %apf_pref_t3495, %w841, %w842, %w843, %w844, %apf_dense64_x, %apf_tmeta) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer)
+  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%apf_pref_t3, %apf_pref_t3451, %apf_pref_t3495, %w841, %w842, %w843, %w844, %apf_dense64_x, %apf_tmeta, %apf_pref_t13, %w824, %w825) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer, view<6xi8>, view<6xi8>)
   %apf_pref_t3514b = index.constant 50331648 : offset
   %apf_pref_t3514 = buffer.alloca<global> align(256) %apf_pref_t3514b : buffer
   %apf_pref_t3518b = index.constant 50331648 : offset
@@ -177642,7 +177743,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%apf_pref_t3640, %w874bf, %apf_pref_t3635, %apf_tmeta) : (buffer, view<4718592xi8>, buffer, buffer)
     }
   }
-  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%apf_pref_t3, %apf_pref_t3591, %apf_pref_t3635, %w875, %w876, %w877, %w878, %apf_dense64_x, %apf_tmeta) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer)
+  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%apf_pref_t3, %apf_pref_t3591, %apf_pref_t3635, %w875, %w876, %w877, %w878, %apf_dense64_x, %apf_tmeta, %apf_pref_t13, %w858, %w859) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer, view<6xi8>, view<6xi8>)
   %apf_pref_t3654b = index.constant 50331648 : offset
   %apf_pref_t3654 = buffer.alloca<global> align(256) %apf_pref_t3654b : buffer
   %apf_pref_t3658b = index.constant 50331648 : offset
@@ -177848,7 +177949,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%apf_pref_t3818, %w916bf, %apf_pref_t3813, %apf_tmeta) : (buffer, view<4718592xi8>, buffer, buffer)
     }
   }
-  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%apf_pref_t3, %apf_pref_t3769, %apf_pref_t3813, %w917, %w918, %w919, %w920, %apf_dense64_x, %apf_tmeta) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer)
+  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%apf_pref_t3, %apf_pref_t3769, %apf_pref_t3813, %w917, %w918, %w919, %w920, %apf_dense64_x, %apf_tmeta, %apf_pref_t13, %w900, %w901) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer, view<6xi8>, view<6xi8>)
   %apf_pref_t3832b = index.constant 50331648 : offset
   %apf_pref_t3832 = buffer.alloca<global> align(256) %apf_pref_t3832b : buffer
   %apf_pref_t3836b = index.constant 50331648 : offset
@@ -177986,7 +178087,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%apf_pref_t3958, %w950bf, %apf_pref_t3953, %apf_tmeta) : (buffer, view<4718592xi8>, buffer, buffer)
     }
   }
-  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%apf_pref_t3, %apf_pref_t3909, %apf_pref_t3953, %w951, %w952, %w953, %w954, %apf_dense64_x, %apf_tmeta) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer)
+  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%apf_pref_t3, %apf_pref_t3909, %apf_pref_t3953, %w951, %w952, %w953, %w954, %apf_dense64_x, %apf_tmeta, %apf_pref_t13, %w934, %w935) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer, view<6xi8>, view<6xi8>)
   %apf_pref_t3972b = index.constant 50331648 : offset
   %apf_pref_t3972 = buffer.alloca<global> align(256) %apf_pref_t3972b : buffer
   %apf_pref_t3976b = index.constant 50331648 : offset
@@ -178124,7 +178225,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%apf_pref_t4098, %w984bf, %apf_pref_t4093, %apf_tmeta) : (buffer, view<4718592xi8>, buffer, buffer)
     }
   }
-  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%apf_pref_t3, %apf_pref_t4049, %apf_pref_t4093, %w985, %w986, %w987, %w988, %apf_dense64_x, %apf_tmeta) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer)
+  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%apf_pref_t3, %apf_pref_t4049, %apf_pref_t4093, %w985, %w986, %w987, %w988, %apf_dense64_x, %apf_tmeta, %apf_pref_t13, %w968, %w969) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer, view<6xi8>, view<6xi8>)
   %apf_pref_t4112b = index.constant 50331648 : offset
   %apf_pref_t4112 = buffer.alloca<global> align(256) %apf_pref_t4112b : buffer
   %apf_pref_t4116b = index.constant 50331648 : offset
@@ -178330,7 +178431,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%apf_pref_t4276, %w1026bf, %apf_pref_t4271, %apf_tmeta) : (buffer, view<4718592xi8>, buffer, buffer)
     }
   }
-  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%apf_pref_t3, %apf_pref_t4227, %apf_pref_t4271, %w1027, %w1028, %w1029, %w1030, %apf_dense64_x, %apf_tmeta) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer)
+  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%apf_pref_t3, %apf_pref_t4227, %apf_pref_t4271, %w1027, %w1028, %w1029, %w1030, %apf_dense64_x, %apf_tmeta, %apf_pref_t13, %w1010, %w1011) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer, view<6xi8>, view<6xi8>)
   %apf_pref_t4290b = index.constant 50331648 : offset
   %apf_pref_t4290 = buffer.alloca<global> align(256) %apf_pref_t4290b : buffer
   %apf_pref_t4294b = index.constant 50331648 : offset
@@ -178468,7 +178569,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%apf_pref_t4416, %w1060bf, %apf_pref_t4411, %apf_tmeta) : (buffer, view<4718592xi8>, buffer, buffer)
     }
   }
-  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%apf_pref_t3, %apf_pref_t4367, %apf_pref_t4411, %w1061, %w1062, %w1063, %w1064, %apf_dense64_x, %apf_tmeta) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer)
+  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%apf_pref_t3, %apf_pref_t4367, %apf_pref_t4411, %w1061, %w1062, %w1063, %w1064, %apf_dense64_x, %apf_tmeta, %apf_pref_t13, %w1044, %w1045) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer, view<6xi8>, view<6xi8>)
   %apf_pref_t4430b = index.constant 50331648 : offset
   %apf_pref_t4430 = buffer.alloca<global> align(256) %apf_pref_t4430b : buffer
   %apf_pref_t4434b = index.constant 50331648 : offset
@@ -246249,7 +246350,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%vpf_pref_t370, %w86bf, %vpf_pref_t365, %vpf_tmeta) : (buffer, view<4718592xi8>, buffer, buffer)
     }
   }
-  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%vpf_pref_t3, %vpf_pref_t321, %vpf_pref_t365, %w87, %w88, %w89, %w90, %vpf_dense64_x, %vpf_tmeta) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer)
+  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%vpf_pref_t3, %vpf_pref_t321, %vpf_pref_t365, %w87, %w88, %w89, %w90, %vpf_dense64_x, %vpf_tmeta, %vpf_pref_t13, %w70, %w71) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer, view<6xi8>, view<6xi8>)
   %vpf_pref_t384b = index.constant 50331648 : offset
   %vpf_pref_t384 = buffer.alloca<global> align(256) %vpf_pref_t384b : buffer
   %vpf_pref_t388b = index.constant 50331648 : offset
@@ -246387,7 +246488,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%vpf_pref_t510, %w120bf, %vpf_pref_t505, %vpf_tmeta) : (buffer, view<4718592xi8>, buffer, buffer)
     }
   }
-  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%vpf_pref_t3, %vpf_pref_t461, %vpf_pref_t505, %w121, %w122, %w123, %w124, %vpf_dense64_x, %vpf_tmeta) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer)
+  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%vpf_pref_t3, %vpf_pref_t461, %vpf_pref_t505, %w121, %w122, %w123, %w124, %vpf_dense64_x, %vpf_tmeta, %vpf_pref_t13, %w104, %w105) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer, view<6xi8>, view<6xi8>)
   %vpf_pref_t524b = index.constant 50331648 : offset
   %vpf_pref_t524 = buffer.alloca<global> align(256) %vpf_pref_t524b : buffer
   %vpf_pref_t528b = index.constant 50331648 : offset
@@ -246525,7 +246626,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%vpf_pref_t650, %w154bf, %vpf_pref_t645, %vpf_tmeta) : (buffer, view<4718592xi8>, buffer, buffer)
     }
   }
-  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%vpf_pref_t3, %vpf_pref_t601, %vpf_pref_t645, %w155, %w156, %w157, %w158, %vpf_dense64_x, %vpf_tmeta) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer)
+  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%vpf_pref_t3, %vpf_pref_t601, %vpf_pref_t645, %w155, %w156, %w157, %w158, %vpf_dense64_x, %vpf_tmeta, %vpf_pref_t13, %w138, %w139) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer, view<6xi8>, view<6xi8>)
   %vpf_pref_t664b = index.constant 50331648 : offset
   %vpf_pref_t664 = buffer.alloca<global> align(256) %vpf_pref_t664b : buffer
   %vpf_pref_t668b = index.constant 50331648 : offset
@@ -246731,7 +246832,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%vpf_pref_t828, %w196bf, %vpf_pref_t823, %vpf_tmeta) : (buffer, view<4718592xi8>, buffer, buffer)
     }
   }
-  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%vpf_pref_t3, %vpf_pref_t779, %vpf_pref_t823, %w197, %w198, %w199, %w200, %vpf_dense64_x, %vpf_tmeta) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer)
+  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%vpf_pref_t3, %vpf_pref_t779, %vpf_pref_t823, %w197, %w198, %w199, %w200, %vpf_dense64_x, %vpf_tmeta, %vpf_pref_t13, %w180, %w181) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer, view<6xi8>, view<6xi8>)
   %vpf_pref_t842b = index.constant 50331648 : offset
   %vpf_pref_t842 = buffer.alloca<global> align(256) %vpf_pref_t842b : buffer
   %vpf_pref_t846b = index.constant 50331648 : offset
@@ -246869,7 +246970,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%vpf_pref_t968, %w230bf, %vpf_pref_t963, %vpf_tmeta) : (buffer, view<4718592xi8>, buffer, buffer)
     }
   }
-  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%vpf_pref_t3, %vpf_pref_t919, %vpf_pref_t963, %w231, %w232, %w233, %w234, %vpf_dense64_x, %vpf_tmeta) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer)
+  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%vpf_pref_t3, %vpf_pref_t919, %vpf_pref_t963, %w231, %w232, %w233, %w234, %vpf_dense64_x, %vpf_tmeta, %vpf_pref_t13, %w214, %w215) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer, view<6xi8>, view<6xi8>)
   %vpf_pref_t982b = index.constant 50331648 : offset
   %vpf_pref_t982 = buffer.alloca<global> align(256) %vpf_pref_t982b : buffer
   %vpf_pref_t986b = index.constant 50331648 : offset
@@ -247007,7 +247108,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%vpf_pref_t1108, %w264bf, %vpf_pref_t1103, %vpf_tmeta) : (buffer, view<4718592xi8>, buffer, buffer)
     }
   }
-  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%vpf_pref_t3, %vpf_pref_t1059, %vpf_pref_t1103, %w265, %w266, %w267, %w268, %vpf_dense64_x, %vpf_tmeta) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer)
+  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%vpf_pref_t3, %vpf_pref_t1059, %vpf_pref_t1103, %w265, %w266, %w267, %w268, %vpf_dense64_x, %vpf_tmeta, %vpf_pref_t13, %w248, %w249) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer, view<6xi8>, view<6xi8>)
   %vpf_pref_t1122b = index.constant 50331648 : offset
   %vpf_pref_t1122 = buffer.alloca<global> align(256) %vpf_pref_t1122b : buffer
   %vpf_pref_t1126b = index.constant 50331648 : offset
@@ -247145,7 +247246,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%vpf_pref_t1248, %w298bf, %vpf_pref_t1243, %vpf_tmeta) : (buffer, view<4718592xi8>, buffer, buffer)
     }
   }
-  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%vpf_pref_t3, %vpf_pref_t1199, %vpf_pref_t1243, %w299, %w300, %w301, %w302, %vpf_dense64_x, %vpf_tmeta) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer)
+  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%vpf_pref_t3, %vpf_pref_t1199, %vpf_pref_t1243, %w299, %w300, %w301, %w302, %vpf_dense64_x, %vpf_tmeta, %vpf_pref_t13, %w282, %w283) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer, view<6xi8>, view<6xi8>)
   %vpf_pref_t1262b = index.constant 50331648 : offset
   %vpf_pref_t1262 = buffer.alloca<global> align(256) %vpf_pref_t1262b : buffer
   %vpf_pref_t1266b = index.constant 50331648 : offset
@@ -247351,7 +247452,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%vpf_pref_t1426, %w340bf, %vpf_pref_t1421, %vpf_tmeta) : (buffer, view<4718592xi8>, buffer, buffer)
     }
   }
-  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%vpf_pref_t3, %vpf_pref_t1377, %vpf_pref_t1421, %w341, %w342, %w343, %w344, %vpf_dense64_x, %vpf_tmeta) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer)
+  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%vpf_pref_t3, %vpf_pref_t1377, %vpf_pref_t1421, %w341, %w342, %w343, %w344, %vpf_dense64_x, %vpf_tmeta, %vpf_pref_t13, %w324, %w325) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer, view<6xi8>, view<6xi8>)
   %vpf_pref_t1440b = index.constant 50331648 : offset
   %vpf_pref_t1440 = buffer.alloca<global> align(256) %vpf_pref_t1440b : buffer
   %vpf_pref_t1444b = index.constant 50331648 : offset
@@ -247489,7 +247590,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%vpf_pref_t1566, %w374bf, %vpf_pref_t1561, %vpf_tmeta) : (buffer, view<4718592xi8>, buffer, buffer)
     }
   }
-  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%vpf_pref_t3, %vpf_pref_t1517, %vpf_pref_t1561, %w375, %w376, %w377, %w378, %vpf_dense64_x, %vpf_tmeta) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer)
+  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%vpf_pref_t3, %vpf_pref_t1517, %vpf_pref_t1561, %w375, %w376, %w377, %w378, %vpf_dense64_x, %vpf_tmeta, %vpf_pref_t13, %w358, %w359) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer, view<6xi8>, view<6xi8>)
   %vpf_pref_t1580b = index.constant 50331648 : offset
   %vpf_pref_t1580 = buffer.alloca<global> align(256) %vpf_pref_t1580b : buffer
   %vpf_pref_t1584b = index.constant 50331648 : offset
@@ -247627,7 +247728,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%vpf_pref_t1706, %w408bf, %vpf_pref_t1701, %vpf_tmeta) : (buffer, view<4718592xi8>, buffer, buffer)
     }
   }
-  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%vpf_pref_t3, %vpf_pref_t1657, %vpf_pref_t1701, %w409, %w410, %w411, %w412, %vpf_dense64_x, %vpf_tmeta) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer)
+  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%vpf_pref_t3, %vpf_pref_t1657, %vpf_pref_t1701, %w409, %w410, %w411, %w412, %vpf_dense64_x, %vpf_tmeta, %vpf_pref_t13, %w392, %w393) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer, view<6xi8>, view<6xi8>)
   %vpf_pref_t1720b = index.constant 50331648 : offset
   %vpf_pref_t1720 = buffer.alloca<global> align(256) %vpf_pref_t1720b : buffer
   %vpf_pref_t1724b = index.constant 50331648 : offset
@@ -247765,7 +247866,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%vpf_pref_t1846, %w442bf, %vpf_pref_t1841, %vpf_tmeta) : (buffer, view<4718592xi8>, buffer, buffer)
     }
   }
-  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%vpf_pref_t3, %vpf_pref_t1797, %vpf_pref_t1841, %w443, %w444, %w445, %w446, %vpf_dense64_x, %vpf_tmeta) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer)
+  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%vpf_pref_t3, %vpf_pref_t1797, %vpf_pref_t1841, %w443, %w444, %w445, %w446, %vpf_dense64_x, %vpf_tmeta, %vpf_pref_t13, %w426, %w427) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer, view<6xi8>, view<6xi8>)
   %vpf_pref_t1860b = index.constant 50331648 : offset
   %vpf_pref_t1860 = buffer.alloca<global> align(256) %vpf_pref_t1860b : buffer
   %vpf_pref_t1864b = index.constant 50331648 : offset
@@ -247971,7 +248072,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%vpf_pref_t2024, %w484bf, %vpf_pref_t2019, %vpf_tmeta) : (buffer, view<4718592xi8>, buffer, buffer)
     }
   }
-  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%vpf_pref_t3, %vpf_pref_t1975, %vpf_pref_t2019, %w485, %w486, %w487, %w488, %vpf_dense64_x, %vpf_tmeta) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer)
+  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%vpf_pref_t3, %vpf_pref_t1975, %vpf_pref_t2019, %w485, %w486, %w487, %w488, %vpf_dense64_x, %vpf_tmeta, %vpf_pref_t13, %w468, %w469) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer, view<6xi8>, view<6xi8>)
   %vpf_pref_t2038b = index.constant 50331648 : offset
   %vpf_pref_t2038 = buffer.alloca<global> align(256) %vpf_pref_t2038b : buffer
   %vpf_pref_t2042b = index.constant 50331648 : offset
@@ -248109,7 +248210,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%vpf_pref_t2164, %w518bf, %vpf_pref_t2159, %vpf_tmeta) : (buffer, view<4718592xi8>, buffer, buffer)
     }
   }
-  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%vpf_pref_t3, %vpf_pref_t2115, %vpf_pref_t2159, %w519, %w520, %w521, %w522, %vpf_dense64_x, %vpf_tmeta) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer)
+  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%vpf_pref_t3, %vpf_pref_t2115, %vpf_pref_t2159, %w519, %w520, %w521, %w522, %vpf_dense64_x, %vpf_tmeta, %vpf_pref_t13, %w502, %w503) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer, view<6xi8>, view<6xi8>)
   %vpf_pref_t2178b = index.constant 50331648 : offset
   %vpf_pref_t2178 = buffer.alloca<global> align(256) %vpf_pref_t2178b : buffer
   %vpf_pref_t2182b = index.constant 50331648 : offset
@@ -248247,7 +248348,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%vpf_pref_t2304, %w552bf, %vpf_pref_t2299, %vpf_tmeta) : (buffer, view<4718592xi8>, buffer, buffer)
     }
   }
-  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%vpf_pref_t3, %vpf_pref_t2255, %vpf_pref_t2299, %w553, %w554, %w555, %w556, %vpf_dense64_x, %vpf_tmeta) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer)
+  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%vpf_pref_t3, %vpf_pref_t2255, %vpf_pref_t2299, %w553, %w554, %w555, %w556, %vpf_dense64_x, %vpf_tmeta, %vpf_pref_t13, %w536, %w537) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer, view<6xi8>, view<6xi8>)
   %vpf_pref_t2318b = index.constant 50331648 : offset
   %vpf_pref_t2318 = buffer.alloca<global> align(256) %vpf_pref_t2318b : buffer
   %vpf_pref_t2322b = index.constant 50331648 : offset
@@ -248385,7 +248486,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%vpf_pref_t2444, %w586bf, %vpf_pref_t2439, %vpf_tmeta) : (buffer, view<4718592xi8>, buffer, buffer)
     }
   }
-  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%vpf_pref_t3, %vpf_pref_t2395, %vpf_pref_t2439, %w587, %w588, %w589, %w590, %vpf_dense64_x, %vpf_tmeta) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer)
+  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%vpf_pref_t3, %vpf_pref_t2395, %vpf_pref_t2439, %w587, %w588, %w589, %w590, %vpf_dense64_x, %vpf_tmeta, %vpf_pref_t13, %w570, %w571) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer, view<6xi8>, view<6xi8>)
   %vpf_pref_t2458b = index.constant 50331648 : offset
   %vpf_pref_t2458 = buffer.alloca<global> align(256) %vpf_pref_t2458b : buffer
   %vpf_pref_t2462b = index.constant 50331648 : offset
@@ -248591,7 +248692,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%vpf_pref_t2622, %w628bf, %vpf_pref_t2617, %vpf_tmeta) : (buffer, view<4718592xi8>, buffer, buffer)
     }
   }
-  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%vpf_pref_t3, %vpf_pref_t2573, %vpf_pref_t2617, %w629, %w630, %w631, %w632, %vpf_dense64_x, %vpf_tmeta) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer)
+  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%vpf_pref_t3, %vpf_pref_t2573, %vpf_pref_t2617, %w629, %w630, %w631, %w632, %vpf_dense64_x, %vpf_tmeta, %vpf_pref_t13, %w612, %w613) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer, view<6xi8>, view<6xi8>)
   %vpf_pref_t2636b = index.constant 50331648 : offset
   %vpf_pref_t2636 = buffer.alloca<global> align(256) %vpf_pref_t2636b : buffer
   %vpf_pref_t2640b = index.constant 50331648 : offset
@@ -248729,7 +248830,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%vpf_pref_t2762, %w662bf, %vpf_pref_t2757, %vpf_tmeta) : (buffer, view<4718592xi8>, buffer, buffer)
     }
   }
-  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%vpf_pref_t3, %vpf_pref_t2713, %vpf_pref_t2757, %w663, %w664, %w665, %w666, %vpf_dense64_x, %vpf_tmeta) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer)
+  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%vpf_pref_t3, %vpf_pref_t2713, %vpf_pref_t2757, %w663, %w664, %w665, %w666, %vpf_dense64_x, %vpf_tmeta, %vpf_pref_t13, %w646, %w647) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer, view<6xi8>, view<6xi8>)
   %vpf_pref_t2776b = index.constant 50331648 : offset
   %vpf_pref_t2776 = buffer.alloca<global> align(256) %vpf_pref_t2776b : buffer
   %vpf_pref_t2780b = index.constant 50331648 : offset
@@ -248867,7 +248968,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%vpf_pref_t2902, %w696bf, %vpf_pref_t2897, %vpf_tmeta) : (buffer, view<4718592xi8>, buffer, buffer)
     }
   }
-  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%vpf_pref_t3, %vpf_pref_t2853, %vpf_pref_t2897, %w697, %w698, %w699, %w700, %vpf_dense64_x, %vpf_tmeta) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer)
+  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%vpf_pref_t3, %vpf_pref_t2853, %vpf_pref_t2897, %w697, %w698, %w699, %w700, %vpf_dense64_x, %vpf_tmeta, %vpf_pref_t13, %w680, %w681) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer, view<6xi8>, view<6xi8>)
   %vpf_pref_t2916b = index.constant 50331648 : offset
   %vpf_pref_t2916 = buffer.alloca<global> align(256) %vpf_pref_t2916b : buffer
   %vpf_pref_t2920b = index.constant 50331648 : offset
@@ -249005,7 +249106,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%vpf_pref_t3042, %w730bf, %vpf_pref_t3037, %vpf_tmeta) : (buffer, view<4718592xi8>, buffer, buffer)
     }
   }
-  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%vpf_pref_t3, %vpf_pref_t2993, %vpf_pref_t3037, %w731, %w732, %w733, %w734, %vpf_dense64_x, %vpf_tmeta) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer)
+  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%vpf_pref_t3, %vpf_pref_t2993, %vpf_pref_t3037, %w731, %w732, %w733, %w734, %vpf_dense64_x, %vpf_tmeta, %vpf_pref_t13, %w714, %w715) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer, view<6xi8>, view<6xi8>)
   %vpf_pref_t3056b = index.constant 50331648 : offset
   %vpf_pref_t3056 = buffer.alloca<global> align(256) %vpf_pref_t3056b : buffer
   %vpf_pref_t3060b = index.constant 50331648 : offset
@@ -249211,7 +249312,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%vpf_pref_t3220, %w772bf, %vpf_pref_t3215, %vpf_tmeta) : (buffer, view<4718592xi8>, buffer, buffer)
     }
   }
-  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%vpf_pref_t3, %vpf_pref_t3171, %vpf_pref_t3215, %w773, %w774, %w775, %w776, %vpf_dense64_x, %vpf_tmeta) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer)
+  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%vpf_pref_t3, %vpf_pref_t3171, %vpf_pref_t3215, %w773, %w774, %w775, %w776, %vpf_dense64_x, %vpf_tmeta, %vpf_pref_t13, %w756, %w757) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer, view<6xi8>, view<6xi8>)
   %vpf_pref_t3234b = index.constant 50331648 : offset
   %vpf_pref_t3234 = buffer.alloca<global> align(256) %vpf_pref_t3234b : buffer
   %vpf_pref_t3238b = index.constant 50331648 : offset
@@ -249349,7 +249450,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%vpf_pref_t3360, %w806bf, %vpf_pref_t3355, %vpf_tmeta) : (buffer, view<4718592xi8>, buffer, buffer)
     }
   }
-  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%vpf_pref_t3, %vpf_pref_t3311, %vpf_pref_t3355, %w807, %w808, %w809, %w810, %vpf_dense64_x, %vpf_tmeta) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer)
+  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%vpf_pref_t3, %vpf_pref_t3311, %vpf_pref_t3355, %w807, %w808, %w809, %w810, %vpf_dense64_x, %vpf_tmeta, %vpf_pref_t13, %w790, %w791) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer, view<6xi8>, view<6xi8>)
   %vpf_pref_t3374b = index.constant 50331648 : offset
   %vpf_pref_t3374 = buffer.alloca<global> align(256) %vpf_pref_t3374b : buffer
   %vpf_pref_t3378b = index.constant 50331648 : offset
@@ -249487,7 +249588,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%vpf_pref_t3500, %w840bf, %vpf_pref_t3495, %vpf_tmeta) : (buffer, view<4718592xi8>, buffer, buffer)
     }
   }
-  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%vpf_pref_t3, %vpf_pref_t3451, %vpf_pref_t3495, %w841, %w842, %w843, %w844, %vpf_dense64_x, %vpf_tmeta) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer)
+  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%vpf_pref_t3, %vpf_pref_t3451, %vpf_pref_t3495, %w841, %w842, %w843, %w844, %vpf_dense64_x, %vpf_tmeta, %vpf_pref_t13, %w824, %w825) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer, view<6xi8>, view<6xi8>)
   %vpf_pref_t3514b = index.constant 50331648 : offset
   %vpf_pref_t3514 = buffer.alloca<global> align(256) %vpf_pref_t3514b : buffer
   %vpf_pref_t3518b = index.constant 50331648 : offset
@@ -249625,7 +249726,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%vpf_pref_t3640, %w874bf, %vpf_pref_t3635, %vpf_tmeta) : (buffer, view<4718592xi8>, buffer, buffer)
     }
   }
-  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%vpf_pref_t3, %vpf_pref_t3591, %vpf_pref_t3635, %w875, %w876, %w877, %w878, %vpf_dense64_x, %vpf_tmeta) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer)
+  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%vpf_pref_t3, %vpf_pref_t3591, %vpf_pref_t3635, %w875, %w876, %w877, %w878, %vpf_dense64_x, %vpf_tmeta, %vpf_pref_t13, %w858, %w859) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer, view<6xi8>, view<6xi8>)
   %vpf_pref_t3654b = index.constant 50331648 : offset
   %vpf_pref_t3654 = buffer.alloca<global> align(256) %vpf_pref_t3654b : buffer
   %vpf_pref_t3658b = index.constant 50331648 : offset
@@ -249831,7 +249932,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%vpf_pref_t3818, %w916bf, %vpf_pref_t3813, %vpf_tmeta) : (buffer, view<4718592xi8>, buffer, buffer)
     }
   }
-  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%vpf_pref_t3, %vpf_pref_t3769, %vpf_pref_t3813, %w917, %w918, %w919, %w920, %vpf_dense64_x, %vpf_tmeta) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer)
+  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%vpf_pref_t3, %vpf_pref_t3769, %vpf_pref_t3813, %w917, %w918, %w919, %w920, %vpf_dense64_x, %vpf_tmeta, %vpf_pref_t13, %w900, %w901) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer, view<6xi8>, view<6xi8>)
   %vpf_pref_t3832b = index.constant 50331648 : offset
   %vpf_pref_t3832 = buffer.alloca<global> align(256) %vpf_pref_t3832b : buffer
   %vpf_pref_t3836b = index.constant 50331648 : offset
@@ -249969,7 +250070,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%vpf_pref_t3958, %w950bf, %vpf_pref_t3953, %vpf_tmeta) : (buffer, view<4718592xi8>, buffer, buffer)
     }
   }
-  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%vpf_pref_t3, %vpf_pref_t3909, %vpf_pref_t3953, %w951, %w952, %w953, %w954, %vpf_dense64_x, %vpf_tmeta) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer)
+  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%vpf_pref_t3, %vpf_pref_t3909, %vpf_pref_t3953, %w951, %w952, %w953, %w954, %vpf_dense64_x, %vpf_tmeta, %vpf_pref_t13, %w934, %w935) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer, view<6xi8>, view<6xi8>)
   %vpf_pref_t3972b = index.constant 50331648 : offset
   %vpf_pref_t3972 = buffer.alloca<global> align(256) %vpf_pref_t3972b : buffer
   %vpf_pref_t3976b = index.constant 50331648 : offset
@@ -250107,7 +250208,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%vpf_pref_t4098, %w984bf, %vpf_pref_t4093, %vpf_tmeta) : (buffer, view<4718592xi8>, buffer, buffer)
     }
   }
-  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%vpf_pref_t3, %vpf_pref_t4049, %vpf_pref_t4093, %w985, %w986, %w987, %w988, %vpf_dense64_x, %vpf_tmeta) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer)
+  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%vpf_pref_t3, %vpf_pref_t4049, %vpf_pref_t4093, %w985, %w986, %w987, %w988, %vpf_dense64_x, %vpf_tmeta, %vpf_pref_t13, %w968, %w969) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer, view<6xi8>, view<6xi8>)
   %vpf_pref_t4112b = index.constant 50331648 : offset
   %vpf_pref_t4112 = buffer.alloca<global> align(256) %vpf_pref_t4112b : buffer
   %vpf_pref_t4116b = index.constant 50331648 : offset
@@ -250313,7 +250414,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%vpf_pref_t4276, %w1026bf, %vpf_pref_t4271, %vpf_tmeta) : (buffer, view<4718592xi8>, buffer, buffer)
     }
   }
-  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%vpf_pref_t3, %vpf_pref_t4227, %vpf_pref_t4271, %w1027, %w1028, %w1029, %w1030, %vpf_dense64_x, %vpf_tmeta) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer)
+  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%vpf_pref_t3, %vpf_pref_t4227, %vpf_pref_t4271, %w1027, %w1028, %w1029, %w1030, %vpf_dense64_x, %vpf_tmeta, %vpf_pref_t13, %w1010, %w1011) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer, view<6xi8>, view<6xi8>)
   %vpf_pref_t4290b = index.constant 50331648 : offset
   %vpf_pref_t4290 = buffer.alloca<global> align(256) %vpf_pref_t4290b : buffer
   %vpf_pref_t4294b = index.constant 50331648 : offset
@@ -250451,7 +250552,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%vpf_pref_t4416, %w1060bf, %vpf_pref_t4411, %vpf_tmeta) : (buffer, view<4718592xi8>, buffer, buffer)
     }
   }
-  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%vpf_pref_t3, %vpf_pref_t4367, %vpf_pref_t4411, %w1061, %w1062, %w1063, %w1064, %vpf_dense64_x, %vpf_tmeta) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer)
+  kernel.launch @opt_pp_res_write_add_pack_only_bf16(%vpf_pref_t3, %vpf_pref_t4367, %vpf_pref_t4411, %w1061, %w1062, %w1063, %w1064, %vpf_dense64_x, %vpf_tmeta, %vpf_pref_t13, %w1044, %w1045) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer, view<6xi8>, view<6xi8>)
   %vpf_pref_t4430b = index.constant 50331648 : offset
   %vpf_pref_t4430 = buffer.alloca<global> align(256) %vpf_pref_t4430b : buffer
   %vpf_pref_t4434b = index.constant 50331648 : offset
