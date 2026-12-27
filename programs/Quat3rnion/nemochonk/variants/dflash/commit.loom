@@ -39,7 +39,7 @@ kernel.def export("dflash_commit_map") @dflash_commit_map() {
   %freqs = index.constant 64 : index
   %one = index.constant 1 : index
   kernel.launch.config workgroups(%rows, %one, %one) workgroup_size(%freqs, %one, %one) : index
-} launch(%meta: buffer, %pack: buffer, %committed: buffer, %frequencies: buffer, %position: buffer, %angles: buffer, %active_out: buffer) {
+} launch(%meta: buffer, %pack: buffer, %committed: buffer, %frequencies: buffer, %position: buffer, %angles: buffer, %active_out: buffer, %predictions: buffer, %residual: buffer) {
   %z = index.constant 0 : offset
   %start_rec = index.constant 16 : offset
   %mh = buffer.view %meta[%z] : buffer -> view<4xi32>
@@ -83,6 +83,25 @@ kernel.def export("dflash_commit_map") @dflash_commit_map() {
       %has_work = scalar.andi %eligible, %any : i1
       %flag = scf.select %has_work, %one, %zero : i32
       view.store %flag, %act[0] : i32, view<1xi32>
+    }
+    // Row n-1 produced the corrected anchor. Predictions at n and later
+    // used a different prefix and can only suggest candidates to the draft.
+    %after = scalar.subi %offset, %n : i32
+    %limit = scalar.constant 2 : i32
+    %near = scalar.cmpi ult, %after, %limit : i32
+    %present = scalar.cmpi ult, %offset, %live : i32
+    %spare = scalar.andi %near, %present : i1
+    %solo = scalar.andi %eligible, %any : i1
+    %keep = scalar.andi %solo, %spare : i1
+    scf.if %keep {
+      %pred = buffer.view %predictions[%z] : buffer -> view<8xi32>
+      %start_votes = index.constant 219021328 : offset
+      %votes = buffer.view %residual[%start_votes] : buffer -> view<8xi32>
+      %safe_after = scalar.assume %after [range(%after, 0, 6)] : i32
+      %slot = index.cast %safe_after : i32 to index
+      %token = view.load %pred[%row] : view<8xi32> -> i32
+      %encoded = scalar.addi %token, %one : i32
+      view.store %encoded, %votes[%slot] : i32, view<8xi32>
     }
   }
   %float_pos = scalar.sitofp %pos : i32 to f32

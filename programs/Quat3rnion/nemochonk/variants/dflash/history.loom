@@ -34,15 +34,17 @@ kernel.def export("draft_reset_epoch") @draft_reset_epoch() {
 } launch(%residual: buffer, %prior: buffer) {
   %origin = index.constant 0 : offset
   %at = index.constant 219021312 : offset
-  %state = buffer.view %residual[%at] : buffer -> view<4xi32>
-  %saved = buffer.view %prior[%origin] : buffer -> view<4xi32>
+  %state = buffer.view %residual[%at] : buffer -> view<12xi32>
+  %saved = buffer.view %prior[%origin] : buffer -> view<12xi32>
   %zero = scalar.constant 0 : i32
   // A seam rewrites the final token without publishing draft K/V.
-  view.store %zero, %saved[0] : i32, view<4xi32>
-  view.store %zero, %saved[1] : i32, view<4xi32>
-  view.store %zero, %saved[2] : i32, view<4xi32>
-  view.store %zero, %saved[3] : i32, view<4xi32>
-  view.store %zero, %state[0] : i32, view<4xi32>
+  %lo = index.constant 0 : index
+  %hi = index.constant 12 : index
+  %step = index.constant 1 : index
+  scf.for %i = [%lo to %hi step %step] {
+    view.store %zero, %saved[%i] : i32, view<12xi32>
+    view.store %zero, %state[%i] : i32, view<12xi32>
+  }
   kernel.return
 }
 
@@ -52,18 +54,18 @@ kernel.def export("draft_begin_epoch") @draft_begin_epoch() {
 } launch(%residual: buffer, %prior: buffer) {
   %origin = index.constant 0 : offset
   %at = index.constant 219021312 : offset
-  %state = buffer.view %residual[%at] : buffer -> view<4xi32>
-  %saved = buffer.view %prior[%origin] : buffer -> view<4xi32>
+  %state = buffer.view %residual[%at] : buffer -> view<12xi32>
+  %saved = buffer.view %prior[%origin] : buffer -> view<12xi32>
   %zero = scalar.constant 0 : i32
   // A descriptor authorizes exactly the next epoch. Paths that skip scatter leave it empty.
   %lo = index.constant 0 : index
-  %hi = index.constant 4 : index
+  %hi = index.constant 12 : index
   %step = index.constant 1 : index
   scf.for %i = [%lo to %hi step %step] {
-    %v = view.load %state[%i] : view<4xi32> -> i32
-    view.store %v, %saved[%i] : i32, view<4xi32>
+    %v = view.load %state[%i] : view<12xi32> -> i32
+    view.store %v, %saved[%i] : i32, view<12xi32>
+    view.store %zero, %state[%i] : i32, view<12xi32>
   }
-  view.store %zero, %state[0] : i32, view<4xi32>
   kernel.return
 }
 

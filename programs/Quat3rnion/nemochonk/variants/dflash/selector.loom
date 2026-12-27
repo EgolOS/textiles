@@ -84,7 +84,7 @@ kernel.def export("graph_codebook_sample") @graph_codebook_sample(%active: buffe
   %route_safe = scalar.assume %route_n [range(%route_n, 0, 1)] : i32
   %route_x = index.cast %route_safe : i32 to index
   kernel.launch.config workgroups(%route_x, %n, %n) workgroup_size(%t, %n, %n) : index
-} launch(%shortlist: buffer, %unary: buffer, %features: buffer, %pred: buffer, %succ: buffer, %meta: buffer, %output: buffer, %confidence: buffer) {
+} launch(%shortlist: buffer, %unary: buffer, %features: buffer, %pred: buffer, %succ: buffer, %meta: buffer, %output: buffer, %confidence: buffer, %prior: buffer) {
   %o = index.constant 0 : offset
   %scratch_bytes = index.constant 1664 : offset
   %scratch = buffer.alloca<workgroup> align(16) %scratch_bytes : buffer
@@ -188,7 +188,15 @@ kernel.def export("graph_codebook_sample") @graph_codebook_sample(%active: buffe
       %edge = scalar.fptrunc %a4 : f32 to bf16
       %e = scalar.extf %edge : bf16 to f32
       %raw = view.load %u[%step, %pick] : view<7x32xf32> -> f32
-      %z = scalar.addf %raw, %e : f32
+      %plain = scalar.addf %raw, %e : f32
+      // Only a valid history can enable this dispatch. Zero denotes no hint.
+      %votes = buffer.view %prior[%o16] : buffer -> view<8xi32>
+      %vote = view.load %votes[%step] : view<8xi32> -> i32
+      %encoded = scalar.addi %chosen32, %one : i32
+      %match = scalar.cmpi eq, %vote, %encoded : i32
+      %bonus = scalar.constant 0.65 : f32
+      %lift = scalar.addf %plain, %bonus : f32
+      %z = scf.select %match, %lift, %plain : f32
       view.store %z, %logit[%pick] : f32, view<32xf32>
     }
     kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
