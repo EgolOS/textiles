@@ -227,6 +227,7 @@
       "programs": "source",
       "execution": {
         "rows": 8,
+        "checkpoint_capacity": 4,
         "max_sessions": 16,
         "context_capacity": 1048576,
         "prefill_capacity": 4096,
