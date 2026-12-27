@@ -11,7 +11,7 @@ from loom.model import ModelCard
 
 
 ROOT = Path(__file__).resolve().parents[1]
-MEASURED = "18e6a6fec20d5408b32bcdbc10f8acbb1d7a83b2b6fb7784ed6203a57d2a6306"
+MEASURED = "1291eb265dadbca308fc3c2ecc6c98432e3a201e57abfac0b10c1ddfa89a5726"
 
 
 class PackageTests(unittest.TestCase):
@@ -28,7 +28,7 @@ class PackageTests(unittest.TestCase):
             self.assertEqual(exec_cfg["rows"], 8)
             self.assertEqual(exec_cfg["max_sessions"], 16)
             self.assertEqual(exec_cfg["context_capacity"], 1048576)
-            self.assertEqual(exec_cfg["prefill_capacity"], 4096)
+            self.assertEqual(exec_cfg["prefill_capacity"], 8192)
             self.assertEqual(exec_cfg["draft_depth"], 7)
             self.assertEqual(exec_cfg["prefix_cache_capacity"], 2)
             self.assertEqual(exec_cfg["session_cache_capacity"], 0)

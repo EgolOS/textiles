@@ -27,7 +27,8 @@ def check_graph(src):
     sizes = dict(re.findall(r"(%\w+) = index.constant (\d+) : offset", src))
     calls = re.findall(r"kernel.launch @pp_res_dual_pack\(([^)]+)\)", src)
     stages = re.findall(r"kernel.launch @(" + "|".join((WY1, WY2, NORM)) + r")(?:\[%\w+\])?\(([^)]+)\)", src)
-    for path, meta in (("apf", "%metadata"), ("vpf", "%vpf_meta")):
+    for path, meta in (("apf", "%metadata"), ("vpf", "%vpf_meta"),
+                       ("left_apf", "%pp_left_meta"), ("right_apf", "%pp_right_meta")):
         packs = [call.split(", ")[9] for call in calls if f"%{path}_" in call]
         assert len(set(packs)) == len(packs) == 28
         for pack in packs:

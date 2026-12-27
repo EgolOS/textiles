@@ -55,7 +55,7 @@ def check_tiles(k, columns):
 
 def check_graph(src):
     for name, count in PROJECTIONS.items():
-        for path in ("apf", "vpf"):
+        for path in ("apf", "vpf", "left_apf", "right_apf"):
             assert src.count(f"kernel.launch @{name}(%{path}_") == count, name
         n = int(name.split("_")[2].split("x")[0])
         k = kernel(src, name)

@@ -20,7 +20,7 @@ def check_graph(src):
     views = {name: (base, sizes.get(off), int(size)) for name, base, off, size in
              re.findall(r"(%\w+) = buffer.view (%\w+)\[(%\w+)] : buffer -> view<(\d+)xi8>", src)}
     widths = set()
-    for path in ("apf", "vpf"):
+    for path in ("apf", "vpf", "left_apf", "right_apf"):
         prefix = "%" + path + "_"
         calls = re.findall(r"kernel.launch @dsa(\d+)_(score_m|select_k)\((?:%origins, )?("
                            + prefix + r"[^)]+)\)", src)

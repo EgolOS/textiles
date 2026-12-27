@@ -41,6 +41,27 @@ def check_graph(src):
             assert int(sizes[up[-1]+"b"]) == 40960*4096*2
             assert int(sizes[down[-1]+"b"]) == 40960*768*2
 
+    # Check that each pair of routes writes the exact halves consumed by the joint chain.
+    views = {name: (base, offset) for name, base, offset in re.findall(
+        r"(%\w+) = buffer.view (%joint_\w+)\[(%\w+)\]", src)}
+    routes = [chain(src, side + "_apf") for side in ("left", "right")]
+    assert all([op for op, _ in panel] == ["route"] * 28 for panel in routes)
+    paired = re.findall(r"kernel.launch @pp_moe8_(\w+)\(([^)]+)\)", src)
+    assert [op for op, _ in paired] == stages[1:] * 28
+    for i in range(0, len(paired), 6):
+        hist, sort, scatter, up, down, mix = [a.split(", ") for _, a in paired[i:i+6]]
+        for field, base in ((2, hist[0]), (3, mix[1])):
+            assert int(sizes[base+"_mid"]) == 4096*10*4
+            assert int(sizes[base+"_sz"]) == 8192*10*4
+            for panel, offset in zip(routes, ("%pp_zero", base+"_mid")):
+                assert views[panel[i // 6][1][field]] == (base, offset)
+        assert hist == scatter and hist[1:] == [up[3], "%pp_joint_meta"]
+        assert sort == [up[3]] and down[3] == up[3] and down[0] == up[-1]
+        assert mix[0] == down[-1] and mix[-1] == "%pp_joint_meta"
+        assert int(sizes[up[3]+"_sz"]) == (1152*4 + 81920 + 512 + 80*512)*4
+        assert int(sizes[up[-1]+"_sz"]) == 81920*4096*2
+        assert int(sizes[down[-1]+"_sz"]) == 81920*768*2
+
 
 def weights(directory, tmp):
     for path in sorted(directory.glob("layers_*.safetensors")):
@@ -116,7 +137,7 @@ def _pack_w1_scales(src, in_path, out_path, args, tmp):
     )
 
 
-def module(src, tag, tmp, benchmark, s1_name="s1"):
+def module(src, tag, tmp, benchmark, s1_name="s1", paired=False):
     calls = chain(src, "apf")
     steps = calls[1:next(i for i, (name, _) in enumerate(calls) if name == "mix_norm_pack")+1]
     perm = steps[0][1][1]
@@ -125,18 +146,25 @@ def module(src, tag, tmp, benchmark, s1_name="s1"):
     shapes = dict(ids=40960, perm=size, meta=6, x=4096*768//2, w1=805306368//4,
                   s1=s1_size, mid=335544320//4, w2=805306368//4, s2=50331648//4,
                   y=62914560//4, coeff=40960, norm=384, out=4096*768//2)
+    prefix = "pp_moe8_" if paired else "pp_moe_"
+    if paired:
+        shapes["perm"] = 1152*4 + 81920 + 512 + 80*512
+        for key in ("ids", "x", "mid", "y", "coeff", "out"):
+            shapes[key] *= 2
     names = {"hist": "ids perm meta", "sort": "perm" if len(steps)>4 else "ids perm meta",
              "scatter": "ids perm meta", "w1": "x w1 s1 perm mid",
              "w2": "mid w2 s2 perm y", "mix_norm_pack": "y coeff norm out meta"}
     lines = re.findall(r"^amdgpu\.target<[^>]+> @qt_km_pf_w32 \{[^\n]*\}", src, re.M)
-    lines += re.findall(r"^(?:low\.)?func\.def inline [^\n]*@(?:pp_moe_|qt_pf_).*?^}", src, re.M | re.S)
+    lines += re.findall(r"^(?:low\.)?func\.def inline [^\n]*@(?:pp_moe8?_|qt_pf_).*?^}", src, re.M | re.S)
     for op, _ in steps:
-        lines.append(_extract_kernel(src, "pp_moe_" + op))
+        lines.append(_extract_kernel(src, prefix + op))
     lines.append(f"check.case public @{tag}_case {{")
     for name, n in shapes.items():
         fname = s1_name if name == "s1" else name
         if name == "x" and "%x0_k0 = vector.slice %act_k0[0]" in _extract_kernel(src, "pp_moe_w1"):
             fname = "x_fragment"
+        if paired and name in ("ids", "x", "coeff", "meta"):
+            fname += "_pair"
         init = ("check.generate.fill value(-1)" if name in ("perm", "mid", "y", "out")
                 else f'check.file.read.npy path("{tmp / fname}.npy")')
         lines.append(f"  %{name} = {init} : tensor<{n}xi32>")
@@ -144,7 +172,7 @@ def module(src, tag, tmp, benchmark, s1_name="s1"):
         keys = names[op].split()
         values = ", ".join("%"+key for key in keys)
         types = ", ".join(f"tensor<{shapes[key]}xi32>" for key in keys)
-        lines.append(f"  kernel.launch @pp_moe_{op}({values}) : ({types})")
+        lines.append(f"  kernel.launch @{prefix}{op}({values}) : ({types})")
     if not benchmark:
         for key in ("perm", "y", "out"):
             lines.append(f'  check.file.write.npy value(%{key}) path("{tag}_{key}.npy") '
@@ -153,7 +181,7 @@ def module(src, tag, tmp, benchmark, s1_name="s1"):
     if benchmark:
         lines.append(f"check.benchmark<@{tag}_case> @{tag}_lat {{}}")
     text = "\n".join(lines) + "\n"
-    text = text.replace("pp_moe_", tag + "_pp_moe_")
+    text = re.sub(r"pp_moe8?_", lambda m: tag + "_" + m[0], text)
     text = text.replace("qt_km_pf_w32", tag + "_qt_km_pf_w32")
     text = text.replace("qt_pf_", tag + "_qt_pf_")
     return text
@@ -261,6 +289,13 @@ def run(args, tmp):
                         "--warmup-iterations=2", "--min-time-ms=70", "--input-ring-count=1",
                         "--output-format=jsonl"]
             ir = "".join(module(src, tag, tmp, bench, s1_name=s1_names[tag]) for tag, src in arms)
+            paired = not bench and n == 4096
+            if paired:
+                # Two known 4K inputs exercise all 81,920 routes, beyond a 16-bit offset.
+                for name in ("ids", "x_fragment", "coeff"):
+                    np.save(tmp / (name + "_pair"), np.tile(np.load(tmp / (name + ".npy")), 2))
+                np.save(tmp / "meta_pair", np.array([1, 0, 0, 0, 8192, 0], dtype="<i4"))
+                ir += module(cand_src, "pair", tmp, False, s1_names["b"], paired=True)
             result = subprocess.run(cmd, input=ir, text=True, stdout=subprocess.PIPE)
             if result.returncode:
                 raise RuntimeError(result.stdout[-1800:])
@@ -273,7 +308,7 @@ def run(args, tmp):
                 assert [len(v) for v in samples.values()] == [6, 5]
                 print("layer ms", samples)
                 continue
-            assert json.loads(result.stdout)["sample_count"] == 2
+            assert json.loads(result.stdout)["sample_count"] == 2 + paired
             p = np.load(tmp / "b_perm.npy")
             panels = p[:832*4].reshape(-1, 4)
             routes = p[832*4:832*4+10*n]
@@ -291,6 +326,13 @@ def run(args, tmp):
                 a, b = (np.load(tmp / f"{tag}_{key}.npy") for tag in "ab")
                 assert np.any(a != -1) and np.any(a != 0)
                 np.testing.assert_array_equal(a, b)
+                if paired:
+                    full = np.load(tmp / f"pair_{key}.npy")
+                    np.testing.assert_array_equal(full, np.tile(a, 2))
+            if paired:
+                routes = np.load(tmp / "pair_perm.npy")[1152*4:1152*4+81920]
+                np.testing.assert_array_equal(np.sort(routes), np.arange(81920))
+                print("8192 rows: both panels match the 4096-row baseline", flush=True)
             print(n, "rows: route, BF16 projection and packed output match", flush=True)
 
 

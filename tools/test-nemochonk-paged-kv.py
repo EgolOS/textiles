@@ -786,7 +786,8 @@ def geometry(folder):
     llm = (folder / "llm.loom").read_text()
     # Follow the pool multipliers through to each launch (including indented concurrent/serial blocks).
     offsets = {}
-    layers = launches = 0
+    layers = {"regular": 0, "left": 0, "right": 0}
+    launches = 0
     seen = {}
     for line in llm.splitlines():
         if line.startswith("command.def"):
@@ -804,8 +805,9 @@ def geometry(folder):
             if "_carry_" in name:
                 layer = 0
             elif "_proj_knorm" in name:
-                layer = layers % 8
-                layers += 1
+                panel = "left" if "%left_apf_" in args else "right" if "%right_apf_" in args else "regular"
+                layer = layers[panel] % 8
+                layers[panel] += 1
             planes = ("KV" if "_append" in name or "_wmma_pack" in name else
                       "V" if "_value" in name else "K" if "_scores" in name else "I")
             operands = zip(args.split(", "), types.split(", "), strict=True)
@@ -814,10 +816,12 @@ def geometry(folder):
             assert actual == expected, (name, layer, planes, actual, expected)
             launches += 1
             seen[name] = seen.get(name, 0) + 1
-    assert (layers, launches) == (11 * 8, 593), (layers, launches)
+    assert layers == {"regular": 11 * 8, "left": 8, "right": 8}, layers
+    assert launches == 773, launches
     # Explicitly verify launch coverage of the 8-slot (v16c/p8), 16-slot (v32c/p16), and 512-token prefill kernels.
     for req_k, req_n in (
-        ("dsa512_score_m", 128), ("dsa2048_append_m", 16), ("dsa2048_wmma_pack_m", 16),
+        ("dsa512_score_m", 256), ("dsa2048_append_m", 32), ("dsa2048_wmma_pack_m", 32),
+        ("dsa4096_carry_proj_knorm", 3), ("dsa4096_carry_append", 3),
         ("dsa16c_proj_knorm", 8), ("dsa16c_append", 8), ("dsa16c_score", 8),
         ("dsa16c_scores", 8), ("dsa16c_value", 8),
         ("dsa32c_proj_knorm", 8), ("dsa32c_append", 8), ("dsa32c_score", 8),
@@ -834,7 +838,7 @@ def geometry(folder):
 def records(context, pool, rows, pins, drafting, spans=8):
     """The geometry and allocations that storage.loom should return, after checking them as Loom does."""
     layer = 680 * pool
-    chunk = 4096
+    chunk = 8192
     slots = 2 * rows + pins if pins else rows
     tokens = -(-4 * chunk // 256) * 256
     state = 40042496
@@ -846,7 +850,8 @@ def records(context, pool, rows, pins, drafting, spans=8):
     carry = 332032 if drafting else 0
     geometry = [PAGE, maps, carry, 40 * spans if drafting else 4, private + 512 + tokens, slot, state, slots]
     regions = [(a, GAPS[k] * pool, n, layer, PAGE * WIDTHS[k]) for a, n in ((1, 8), (9, 1))[:1 + bool(drafting)] for k in WIDTHS]
-    sizes = {1: private + slots * slot, 3: table, 6: (rows + pins) * carry, 9: layer * bool(drafting), 10: table * bool(drafting)}
+    sizes = {0: 51249152 + 4096 * 3072 * 4, 1: private + slots * slot, 3: table,
+             6: (rows + pins) * carry, 9: layer * bool(drafting), 10: table * bool(drafting)}
     taken = {1: [(private, sizes[1])], 9: []}
     for allocation, origin, count, stride, page in regions:
         assert page * (pool // PAGE) <= stride and pool % PAGE == 0
@@ -887,7 +892,7 @@ def storage(folder):
         if drafting:
             want += [("draft", 5 * rows, 5 * r + 4, w) for r, w in enumerate(maps)]
         types = ", ".join(["i64"] * len(want))
-        values = (4096, spans, ctx, pool_sz, rows, pins, drafting)
+        values = (8192, spans, ctx, pool_sz, rows, pins, drafting)
         lines = [f"func.def public @run{n}() -> ({types}) {{", "  %o = index.constant 0 : offset"]
         lines += [f"  %a{i} = scalar.constant {v} : i64" for i, v in enumerate(values)]
         lines.append(f"  %allocations, %views, %origins, %draft, %geometry = func.call @llm_storage({', '.join(f'%a{i}' for i in range(7))}) : "

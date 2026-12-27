@@ -122,7 +122,11 @@ func.def public @llm_storage(%maximum: i64, %span_capacity: i64, %context: i64, 
   %ctx_one = scalar.constant 57344 : i64
   %ctx_bytes = scalar.muli %span_capacity, %ctx_one : i64
   %extended = scalar.addi %residual_bytes, %ctx_bytes : i64
-  %feedback_bytes = scalar.maxui %extended, %span_floor : i64
+  // The lower 4096 hidden rows precede 16 context slots at byte 50331648.
+  // The next 4096 rows start at 51249152 regardless of the session count.
+  %export_end = scalar.constant 101580800 : i64
+  %required = scalar.maxui %extended, %export_end : i64
+  %feedback_bytes = scalar.maxui %required, %span_floor : i64
   %header_bytes = scalar.constant 16 : i64
   // per span: the 36-byte plan record, a 4-byte table entry (M-RoPE offsets) and a 16-byte penalty record
   %record_bytes = scalar.constant 56 : i64
