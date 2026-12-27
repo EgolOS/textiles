@@ -175,7 +175,7 @@
     "halogen_version": "0.24.2",
     "machine": "ASUS ROG Flow Z13 GZ302EA, AMD Ryzen AI Max+ 395, Radeon 8060S, 128 GB",
     "power_limit_w": 70,
-    "method": "BetterBench 26.12.2.2, 20 measured requests and 3 warmups per category, seed 1085, temperature 0.7, low reasoning, 16 slots. Three cold 32K prompts. Matched baseline 0c9ff73 on ZFlow.",
+    "method": "BetterBench 26.12.2.2 on ZFlow against 0c9ff73, 16 slots, seed 1085, temperature 0.7, low reasoning. GPU fixed at 2400 MHz for weighted single-stream decode (20 runs after 3 warmups per category) and 16-stream aggregate throughput (median of 6 sampled batches, both run orders). Prefill is the earlier median of 3 cold 32K prompts with dynamic GPU clocks.",
     "weights": {
       "variant": "abliterated-dflash",
       "sources": [
@@ -194,7 +194,11 @@
       "tokens_per_s": 2197.64
     },
     "decode": {
-      "tokens_per_s": 114.18
+      "tokens_per_s": 115.27
+    },
+    "decode_many": {
+      "streams": 16,
+      "tokens_per_s": 235.06
     }
   }
 }
