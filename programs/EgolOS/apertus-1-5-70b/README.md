@@ -88,6 +88,10 @@ Tested with `halogen-flash-server 0.25.0` (Loom 0.3.0, `native` mode, model id
   after the last declaration (template token IDs for `;`, `;\n` and `;\n\n`
   are 1059, 1365 and 1640; rendered prompts equal the template string and
   therefore its token IDs).
+  The array-of-objects type-length rule also matches the template: a schema with
+  an optional string field named `一二三四五六七八九十` renders its inner type
+  (39 characters, 59 UTF-8 bytes, still below the 50-character limit) rather
+  than falling back to `any[]`.
 - Chat-render fixes (verified on the probe package against the official
   template): tool-schema string defaults escape exactly like the template's
   `|tojson` filter (quotes, backslashes, control characters, UTF-8 and astral
