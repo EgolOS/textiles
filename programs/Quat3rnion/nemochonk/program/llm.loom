@@ -107525,12 +107525,13 @@ kernel.def export("batch_gdp_conv_v_m") @batch_gdp_conv_v_m() {
   kernel.return
 }
 
-kernel.def export("wy_wmma_stage1_m") @wy_wmma_stage1_m() {
+kernel.def export("wy_wmma_stage1_m") @wy_wmma_stage1_m(%count: index) {
   %gx = index.constant 256 : index
   %gy = index.constant 24 : index
   %wg = index.constant 128 : index
   %c1 = index.constant 1 : index
-  %gz = index.constant 16 : index
+  %capacity = index.constant 16 : index
+  %gz = index.min %count, %capacity : index
   kernel.launch.config workgroups(%gx, %gy, %gz) workgroup_size(%wg, %c1, %c1) : index
 } launch(%bm: buffer, %bq: buffer, %bk: buffer, %bg: buffer, %bM: buffer, %bA: buffer, %bgt: buffer, %bge: buffer) {
   %off = index.constant 0 : offset
@@ -107539,7 +107540,8 @@ kernel.def export("wy_wmma_stage1_m") @wy_wmma_stage1_m() {
   %mrecs = buffer.view %bm[%o16] : buffer -> view<16x9xi32>
   %chunk = kernel.workgroup.id<x> : index
   %h = kernel.workgroup.id<y> : index
-  %sp = kernel.workgroup.id<z> : index
+  %sp_raw = kernel.workgroup.id<z> : index
+  %sp = index.assume %sp_raw [range(%sp_raw, 0, 15)] : index
   %tid = kernel.workitem.id<x> : index
   %wave = kernel.subgroup.id : index
   %lane = kernel.subgroup.lane.id : index
@@ -173594,6 +173596,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   kernel.launch @ctx_advance_4(%adv_log, %metadata, %residual) : (buffer, buffer, buffer)
   kernel.launch @v8_spec_export(%a8_t9, %residual) : (buffer, buffer)
       } else {
+  %apf_wy_spans = config.get @llm.spans : index
   %apf_row_b = index.constant 16384 : offset
   %apf_row = buffer.alloca<global> align(256) %apf_row_b : buffer
   %apf_span_b = index.constant 16384 : offset
@@ -173946,7 +173949,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %apf_gdpBase0_0 = index.constant 0 : index
   %apf_sso_0 = index.constant 202752 : offset
   command.concurrent {
-    kernel.launch @wy_wmma_stage1_m(%metadata, %apf_pref_t26, %apf_pref_t37, %apf_pref_t63, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+    kernel.launch @wy_wmma_stage1_m[%apf_wy_spans](%metadata, %apf_pref_t26, %apf_pref_t37, %apf_pref_t63, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge) : [index](buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
     kernel.launch @nemo_gdp_pf(%origins, %metadata, %apf_pref_t22, %apf_pref_t33, %apf_pref_t44, %apf_pref_t63, %apf_pref_t68, %w4, %w6, %w8, %w14, %arena, %apf_pref_s29o, %apf_pref_s40o, %apf_pref_s51o, %apf_pref_s74o, %apf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<24576xi8>, view<73728xi8>, view<36864xi8>, view<3072xi8>, buffer, offset, offset, offset, offset, buffer)
   }
   kernel.launch @wy_wmma_stage2_m(%origins, %metadata, %apf_pref_t26, %apf_pref_t37, %apf_pref_t48, %apf_pref_t63, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge, %arena, %apf_pref_s74o, %apf_pairs, %apf_sso_0, %apf_save_sn, %apf_pref_t72, %apf_gdpBase0_0) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, buffer, offset, index, buffer, index)
@@ -174042,7 +174045,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %apf_gdpBase1_0 = index.constant 0 : index
   %apf_sso_1 = index.constant 1191936 : offset
   command.concurrent {
-    kernel.launch @wy_wmma_stage1_m(%metadata, %apf_pref_t118, %apf_pref_t129, %apf_pref_t155, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+    kernel.launch @wy_wmma_stage1_m[%apf_wy_spans](%metadata, %apf_pref_t118, %apf_pref_t129, %apf_pref_t155, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge) : [index](buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
     kernel.launch @nemo_gdp_pf(%origins, %metadata, %apf_pref_t114, %apf_pref_t125, %apf_pref_t136, %apf_pref_t155, %apf_pref_t160, %w27, %w29, %w31, %w37, %arena, %apf_pref_s121o, %apf_pref_s132o, %apf_pref_s143o, %apf_pref_s166o, %apf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<24576xi8>, view<73728xi8>, view<36864xi8>, view<3072xi8>, buffer, offset, offset, offset, offset, buffer)
   }
   kernel.launch @wy_wmma_stage2_m(%origins, %metadata, %apf_pref_t118, %apf_pref_t129, %apf_pref_t140, %apf_pref_t155, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge, %arena, %apf_pref_s166o, %apf_pairs, %apf_sso_1, %apf_save_sn, %apf_pref_t164, %apf_gdpBase1_0) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, buffer, offset, index, buffer, index)
@@ -174130,7 +174133,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %apf_gdpBase2_0 = index.constant 0 : index
   %apf_sso_2 = index.constant 2181120 : offset
   command.concurrent {
-    kernel.launch @wy_wmma_stage1_m(%metadata, %apf_pref_t210, %apf_pref_t221, %apf_pref_t247, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+    kernel.launch @wy_wmma_stage1_m[%apf_wy_spans](%metadata, %apf_pref_t210, %apf_pref_t221, %apf_pref_t247, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge) : [index](buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
     kernel.launch @nemo_gdp_pf(%origins, %metadata, %apf_pref_t206, %apf_pref_t217, %apf_pref_t228, %apf_pref_t247, %apf_pref_t252, %w50, %w52, %w54, %w60, %arena, %apf_pref_s213o, %apf_pref_s224o, %apf_pref_s235o, %apf_pref_s258o, %apf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<24576xi8>, view<73728xi8>, view<36864xi8>, view<3072xi8>, buffer, offset, offset, offset, offset, buffer)
   }
   kernel.launch @wy_wmma_stage2_m(%origins, %metadata, %apf_pref_t210, %apf_pref_t221, %apf_pref_t232, %apf_pref_t247, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge, %arena, %apf_pref_s258o, %apf_pairs, %apf_sso_2, %apf_save_sn, %apf_pref_t256, %apf_gdpBase2_0) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, buffer, offset, index, buffer, index)
@@ -174336,7 +174339,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %apf_gdpBase3_0 = index.constant 0 : index
   %apf_sso_3 = index.constant 3170304 : offset
   command.concurrent {
-    kernel.launch @wy_wmma_stage1_m(%metadata, %apf_pref_t388, %apf_pref_t399, %apf_pref_t425, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+    kernel.launch @wy_wmma_stage1_m[%apf_wy_spans](%metadata, %apf_pref_t388, %apf_pref_t399, %apf_pref_t425, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge) : [index](buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
     kernel.launch @nemo_gdp_pf(%origins, %metadata, %apf_pref_t384, %apf_pref_t395, %apf_pref_t406, %apf_pref_t425, %apf_pref_t430, %w92, %w94, %w96, %w102, %arena, %apf_pref_s391o, %apf_pref_s402o, %apf_pref_s413o, %apf_pref_s436o, %apf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<24576xi8>, view<73728xi8>, view<36864xi8>, view<3072xi8>, buffer, offset, offset, offset, offset, buffer)
   }
   kernel.launch @wy_wmma_stage2_m(%origins, %metadata, %apf_pref_t388, %apf_pref_t399, %apf_pref_t410, %apf_pref_t425, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge, %arena, %apf_pref_s436o, %apf_pairs, %apf_sso_3, %apf_save_sn, %apf_pref_t434, %apf_gdpBase3_0) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, buffer, offset, index, buffer, index)
@@ -174474,7 +174477,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %apf_gdpBase4_0 = index.constant 0 : index
   %apf_sso_4 = index.constant 4159488 : offset
   command.concurrent {
-    kernel.launch @wy_wmma_stage1_m(%metadata, %apf_pref_t528, %apf_pref_t539, %apf_pref_t565, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+    kernel.launch @wy_wmma_stage1_m[%apf_wy_spans](%metadata, %apf_pref_t528, %apf_pref_t539, %apf_pref_t565, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge) : [index](buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
     kernel.launch @nemo_gdp_pf(%origins, %metadata, %apf_pref_t524, %apf_pref_t535, %apf_pref_t546, %apf_pref_t565, %apf_pref_t570, %w126, %w128, %w130, %w136, %arena, %apf_pref_s531o, %apf_pref_s542o, %apf_pref_s553o, %apf_pref_s576o, %apf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<24576xi8>, view<73728xi8>, view<36864xi8>, view<3072xi8>, buffer, offset, offset, offset, offset, buffer)
   }
   kernel.launch @wy_wmma_stage2_m(%origins, %metadata, %apf_pref_t528, %apf_pref_t539, %apf_pref_t550, %apf_pref_t565, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge, %arena, %apf_pref_s576o, %apf_pairs, %apf_sso_4, %apf_save_sn, %apf_pref_t574, %apf_gdpBase4_0) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, buffer, offset, index, buffer, index)
@@ -174612,7 +174615,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %apf_gdpBase5_0 = index.constant 0 : index
   %apf_sso_5 = index.constant 5148672 : offset
   command.concurrent {
-    kernel.launch @wy_wmma_stage1_m(%metadata, %apf_pref_t668, %apf_pref_t679, %apf_pref_t705, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+    kernel.launch @wy_wmma_stage1_m[%apf_wy_spans](%metadata, %apf_pref_t668, %apf_pref_t679, %apf_pref_t705, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge) : [index](buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
     kernel.launch @nemo_gdp_pf(%origins, %metadata, %apf_pref_t664, %apf_pref_t675, %apf_pref_t686, %apf_pref_t705, %apf_pref_t710, %w160, %w162, %w164, %w170, %arena, %apf_pref_s671o, %apf_pref_s682o, %apf_pref_s693o, %apf_pref_s716o, %apf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<24576xi8>, view<73728xi8>, view<36864xi8>, view<3072xi8>, buffer, offset, offset, offset, offset, buffer)
   }
   kernel.launch @wy_wmma_stage2_m(%origins, %metadata, %apf_pref_t668, %apf_pref_t679, %apf_pref_t690, %apf_pref_t705, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge, %arena, %apf_pref_s716o, %apf_pairs, %apf_sso_5, %apf_save_sn, %apf_pref_t714, %apf_gdpBase5_0) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, buffer, offset, index, buffer, index)
@@ -174818,7 +174821,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %apf_gdpBase6_0 = index.constant 0 : index
   %apf_sso_6 = index.constant 6137856 : offset
   command.concurrent {
-    kernel.launch @wy_wmma_stage1_m(%metadata, %apf_pref_t846, %apf_pref_t857, %apf_pref_t883, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+    kernel.launch @wy_wmma_stage1_m[%apf_wy_spans](%metadata, %apf_pref_t846, %apf_pref_t857, %apf_pref_t883, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge) : [index](buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
     kernel.launch @nemo_gdp_pf(%origins, %metadata, %apf_pref_t842, %apf_pref_t853, %apf_pref_t864, %apf_pref_t883, %apf_pref_t888, %w202, %w204, %w206, %w212, %arena, %apf_pref_s849o, %apf_pref_s860o, %apf_pref_s871o, %apf_pref_s894o, %apf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<24576xi8>, view<73728xi8>, view<36864xi8>, view<3072xi8>, buffer, offset, offset, offset, offset, buffer)
   }
   kernel.launch @wy_wmma_stage2_m(%origins, %metadata, %apf_pref_t846, %apf_pref_t857, %apf_pref_t868, %apf_pref_t883, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge, %arena, %apf_pref_s894o, %apf_pairs, %apf_sso_6, %apf_save_sn, %apf_pref_t892, %apf_gdpBase6_0) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, buffer, offset, index, buffer, index)
@@ -174956,7 +174959,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %apf_gdpBase7_0 = index.constant 0 : index
   %apf_sso_7 = index.constant 7127040 : offset
   command.concurrent {
-    kernel.launch @wy_wmma_stage1_m(%metadata, %apf_pref_t986, %apf_pref_t997, %apf_pref_t1023, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+    kernel.launch @wy_wmma_stage1_m[%apf_wy_spans](%metadata, %apf_pref_t986, %apf_pref_t997, %apf_pref_t1023, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge) : [index](buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
     kernel.launch @nemo_gdp_pf(%origins, %metadata, %apf_pref_t982, %apf_pref_t993, %apf_pref_t1004, %apf_pref_t1023, %apf_pref_t1028, %w236, %w238, %w240, %w246, %arena, %apf_pref_s989o, %apf_pref_s1000o, %apf_pref_s1011o, %apf_pref_s1034o, %apf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<24576xi8>, view<73728xi8>, view<36864xi8>, view<3072xi8>, buffer, offset, offset, offset, offset, buffer)
   }
   kernel.launch @wy_wmma_stage2_m(%origins, %metadata, %apf_pref_t986, %apf_pref_t997, %apf_pref_t1008, %apf_pref_t1023, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge, %arena, %apf_pref_s1034o, %apf_pairs, %apf_sso_7, %apf_save_sn, %apf_pref_t1032, %apf_gdpBase7_0) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, buffer, offset, index, buffer, index)
@@ -175094,7 +175097,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %apf_gdpBase8_0 = index.constant 0 : index
   %apf_sso_8 = index.constant 8116224 : offset
   command.concurrent {
-    kernel.launch @wy_wmma_stage1_m(%metadata, %apf_pref_t1126, %apf_pref_t1137, %apf_pref_t1163, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+    kernel.launch @wy_wmma_stage1_m[%apf_wy_spans](%metadata, %apf_pref_t1126, %apf_pref_t1137, %apf_pref_t1163, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge) : [index](buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
     kernel.launch @nemo_gdp_pf(%origins, %metadata, %apf_pref_t1122, %apf_pref_t1133, %apf_pref_t1144, %apf_pref_t1163, %apf_pref_t1168, %w270, %w272, %w274, %w280, %arena, %apf_pref_s1129o, %apf_pref_s1140o, %apf_pref_s1151o, %apf_pref_s1174o, %apf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<24576xi8>, view<73728xi8>, view<36864xi8>, view<3072xi8>, buffer, offset, offset, offset, offset, buffer)
   }
   kernel.launch @wy_wmma_stage2_m(%origins, %metadata, %apf_pref_t1126, %apf_pref_t1137, %apf_pref_t1148, %apf_pref_t1163, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge, %arena, %apf_pref_s1174o, %apf_pairs, %apf_sso_8, %apf_save_sn, %apf_pref_t1172, %apf_gdpBase8_0) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, buffer, offset, index, buffer, index)
@@ -175232,7 +175235,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %apf_gdpBase9_0 = index.constant 0 : index
   %apf_sso_9 = index.constant 9105408 : offset
   command.concurrent {
-    kernel.launch @wy_wmma_stage1_m(%metadata, %apf_pref_t1266, %apf_pref_t1277, %apf_pref_t1303, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+    kernel.launch @wy_wmma_stage1_m[%apf_wy_spans](%metadata, %apf_pref_t1266, %apf_pref_t1277, %apf_pref_t1303, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge) : [index](buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
     kernel.launch @nemo_gdp_pf(%origins, %metadata, %apf_pref_t1262, %apf_pref_t1273, %apf_pref_t1284, %apf_pref_t1303, %apf_pref_t1308, %w304, %w306, %w308, %w314, %arena, %apf_pref_s1269o, %apf_pref_s1280o, %apf_pref_s1291o, %apf_pref_s1314o, %apf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<24576xi8>, view<73728xi8>, view<36864xi8>, view<3072xi8>, buffer, offset, offset, offset, offset, buffer)
   }
   kernel.launch @wy_wmma_stage2_m(%origins, %metadata, %apf_pref_t1266, %apf_pref_t1277, %apf_pref_t1288, %apf_pref_t1303, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge, %arena, %apf_pref_s1314o, %apf_pairs, %apf_sso_9, %apf_save_sn, %apf_pref_t1312, %apf_gdpBase9_0) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, buffer, offset, index, buffer, index)
@@ -175438,7 +175441,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %apf_gdpBase10_0 = index.constant 0 : index
   %apf_sso_10 = index.constant 10094592 : offset
   command.concurrent {
-    kernel.launch @wy_wmma_stage1_m(%metadata, %apf_pref_t1444, %apf_pref_t1455, %apf_pref_t1481, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+    kernel.launch @wy_wmma_stage1_m[%apf_wy_spans](%metadata, %apf_pref_t1444, %apf_pref_t1455, %apf_pref_t1481, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge) : [index](buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
     kernel.launch @nemo_gdp_pf(%origins, %metadata, %apf_pref_t1440, %apf_pref_t1451, %apf_pref_t1462, %apf_pref_t1481, %apf_pref_t1486, %w346, %w348, %w350, %w356, %arena, %apf_pref_s1447o, %apf_pref_s1458o, %apf_pref_s1469o, %apf_pref_s1492o, %apf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<24576xi8>, view<73728xi8>, view<36864xi8>, view<3072xi8>, buffer, offset, offset, offset, offset, buffer)
   }
   kernel.launch @wy_wmma_stage2_m(%origins, %metadata, %apf_pref_t1444, %apf_pref_t1455, %apf_pref_t1466, %apf_pref_t1481, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge, %arena, %apf_pref_s1492o, %apf_pairs, %apf_sso_10, %apf_save_sn, %apf_pref_t1490, %apf_gdpBase10_0) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, buffer, offset, index, buffer, index)
@@ -175576,7 +175579,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %apf_gdpBase11_0 = index.constant 0 : index
   %apf_sso_11 = index.constant 11083776 : offset
   command.concurrent {
-    kernel.launch @wy_wmma_stage1_m(%metadata, %apf_pref_t1584, %apf_pref_t1595, %apf_pref_t1621, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+    kernel.launch @wy_wmma_stage1_m[%apf_wy_spans](%metadata, %apf_pref_t1584, %apf_pref_t1595, %apf_pref_t1621, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge) : [index](buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
     kernel.launch @nemo_gdp_pf(%origins, %metadata, %apf_pref_t1580, %apf_pref_t1591, %apf_pref_t1602, %apf_pref_t1621, %apf_pref_t1626, %w380, %w382, %w384, %w390, %arena, %apf_pref_s1587o, %apf_pref_s1598o, %apf_pref_s1609o, %apf_pref_s1632o, %apf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<24576xi8>, view<73728xi8>, view<36864xi8>, view<3072xi8>, buffer, offset, offset, offset, offset, buffer)
   }
   kernel.launch @wy_wmma_stage2_m(%origins, %metadata, %apf_pref_t1584, %apf_pref_t1595, %apf_pref_t1606, %apf_pref_t1621, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge, %arena, %apf_pref_s1632o, %apf_pairs, %apf_sso_11, %apf_save_sn, %apf_pref_t1630, %apf_gdpBase11_0) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, buffer, offset, index, buffer, index)
@@ -175714,7 +175717,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %apf_gdpBase12_0 = index.constant 0 : index
   %apf_sso_12 = index.constant 12072960 : offset
   command.concurrent {
-    kernel.launch @wy_wmma_stage1_m(%metadata, %apf_pref_t1724, %apf_pref_t1735, %apf_pref_t1761, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+    kernel.launch @wy_wmma_stage1_m[%apf_wy_spans](%metadata, %apf_pref_t1724, %apf_pref_t1735, %apf_pref_t1761, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge) : [index](buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
     kernel.launch @nemo_gdp_pf(%origins, %metadata, %apf_pref_t1720, %apf_pref_t1731, %apf_pref_t1742, %apf_pref_t1761, %apf_pref_t1766, %w414, %w416, %w418, %w424, %arena, %apf_pref_s1727o, %apf_pref_s1738o, %apf_pref_s1749o, %apf_pref_s1772o, %apf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<24576xi8>, view<73728xi8>, view<36864xi8>, view<3072xi8>, buffer, offset, offset, offset, offset, buffer)
   }
   kernel.launch @wy_wmma_stage2_m(%origins, %metadata, %apf_pref_t1724, %apf_pref_t1735, %apf_pref_t1746, %apf_pref_t1761, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge, %arena, %apf_pref_s1772o, %apf_pairs, %apf_sso_12, %apf_save_sn, %apf_pref_t1770, %apf_gdpBase12_0) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, buffer, offset, index, buffer, index)
@@ -175852,7 +175855,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %apf_gdpBase13_0 = index.constant 0 : index
   %apf_sso_13 = index.constant 13062144 : offset
   command.concurrent {
-    kernel.launch @wy_wmma_stage1_m(%metadata, %apf_pref_t1864, %apf_pref_t1875, %apf_pref_t1901, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+    kernel.launch @wy_wmma_stage1_m[%apf_wy_spans](%metadata, %apf_pref_t1864, %apf_pref_t1875, %apf_pref_t1901, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge) : [index](buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
     kernel.launch @nemo_gdp_pf(%origins, %metadata, %apf_pref_t1860, %apf_pref_t1871, %apf_pref_t1882, %apf_pref_t1901, %apf_pref_t1906, %w448, %w450, %w452, %w458, %arena, %apf_pref_s1867o, %apf_pref_s1878o, %apf_pref_s1889o, %apf_pref_s1912o, %apf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<24576xi8>, view<73728xi8>, view<36864xi8>, view<3072xi8>, buffer, offset, offset, offset, offset, buffer)
   }
   kernel.launch @wy_wmma_stage2_m(%origins, %metadata, %apf_pref_t1864, %apf_pref_t1875, %apf_pref_t1886, %apf_pref_t1901, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge, %arena, %apf_pref_s1912o, %apf_pairs, %apf_sso_13, %apf_save_sn, %apf_pref_t1910, %apf_gdpBase13_0) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, buffer, offset, index, buffer, index)
@@ -176058,7 +176061,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %apf_gdpBase14_0 = index.constant 0 : index
   %apf_sso_14 = index.constant 14051328 : offset
   command.concurrent {
-    kernel.launch @wy_wmma_stage1_m(%metadata, %apf_pref_t2042, %apf_pref_t2053, %apf_pref_t2079, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+    kernel.launch @wy_wmma_stage1_m[%apf_wy_spans](%metadata, %apf_pref_t2042, %apf_pref_t2053, %apf_pref_t2079, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge) : [index](buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
     kernel.launch @nemo_gdp_pf(%origins, %metadata, %apf_pref_t2038, %apf_pref_t2049, %apf_pref_t2060, %apf_pref_t2079, %apf_pref_t2084, %w490, %w492, %w494, %w500, %arena, %apf_pref_s2045o, %apf_pref_s2056o, %apf_pref_s2067o, %apf_pref_s2090o, %apf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<24576xi8>, view<73728xi8>, view<36864xi8>, view<3072xi8>, buffer, offset, offset, offset, offset, buffer)
   }
   kernel.launch @wy_wmma_stage2_m(%origins, %metadata, %apf_pref_t2042, %apf_pref_t2053, %apf_pref_t2064, %apf_pref_t2079, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge, %arena, %apf_pref_s2090o, %apf_pairs, %apf_sso_14, %apf_save_sn, %apf_pref_t2088, %apf_gdpBase14_0) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, buffer, offset, index, buffer, index)
@@ -176196,7 +176199,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %apf_gdpBase15_0 = index.constant 0 : index
   %apf_sso_15 = index.constant 15040512 : offset
   command.concurrent {
-    kernel.launch @wy_wmma_stage1_m(%metadata, %apf_pref_t2182, %apf_pref_t2193, %apf_pref_t2219, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+    kernel.launch @wy_wmma_stage1_m[%apf_wy_spans](%metadata, %apf_pref_t2182, %apf_pref_t2193, %apf_pref_t2219, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge) : [index](buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
     kernel.launch @nemo_gdp_pf(%origins, %metadata, %apf_pref_t2178, %apf_pref_t2189, %apf_pref_t2200, %apf_pref_t2219, %apf_pref_t2224, %w524, %w526, %w528, %w534, %arena, %apf_pref_s2185o, %apf_pref_s2196o, %apf_pref_s2207o, %apf_pref_s2230o, %apf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<24576xi8>, view<73728xi8>, view<36864xi8>, view<3072xi8>, buffer, offset, offset, offset, offset, buffer)
   }
   kernel.launch @wy_wmma_stage2_m(%origins, %metadata, %apf_pref_t2182, %apf_pref_t2193, %apf_pref_t2204, %apf_pref_t2219, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge, %arena, %apf_pref_s2230o, %apf_pairs, %apf_sso_15, %apf_save_sn, %apf_pref_t2228, %apf_gdpBase15_0) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, buffer, offset, index, buffer, index)
@@ -176334,7 +176337,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %apf_gdpBase16_0 = index.constant 0 : index
   %apf_sso_16 = index.constant 16029696 : offset
   command.concurrent {
-    kernel.launch @wy_wmma_stage1_m(%metadata, %apf_pref_t2322, %apf_pref_t2333, %apf_pref_t2359, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+    kernel.launch @wy_wmma_stage1_m[%apf_wy_spans](%metadata, %apf_pref_t2322, %apf_pref_t2333, %apf_pref_t2359, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge) : [index](buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
     kernel.launch @nemo_gdp_pf(%origins, %metadata, %apf_pref_t2318, %apf_pref_t2329, %apf_pref_t2340, %apf_pref_t2359, %apf_pref_t2364, %w558, %w560, %w562, %w568, %arena, %apf_pref_s2325o, %apf_pref_s2336o, %apf_pref_s2347o, %apf_pref_s2370o, %apf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<24576xi8>, view<73728xi8>, view<36864xi8>, view<3072xi8>, buffer, offset, offset, offset, offset, buffer)
   }
   kernel.launch @wy_wmma_stage2_m(%origins, %metadata, %apf_pref_t2322, %apf_pref_t2333, %apf_pref_t2344, %apf_pref_t2359, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge, %arena, %apf_pref_s2370o, %apf_pairs, %apf_sso_16, %apf_save_sn, %apf_pref_t2368, %apf_gdpBase16_0) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, buffer, offset, index, buffer, index)
@@ -176472,7 +176475,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %apf_gdpBase17_0 = index.constant 0 : index
   %apf_sso_17 = index.constant 17018880 : offset
   command.concurrent {
-    kernel.launch @wy_wmma_stage1_m(%metadata, %apf_pref_t2462, %apf_pref_t2473, %apf_pref_t2499, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+    kernel.launch @wy_wmma_stage1_m[%apf_wy_spans](%metadata, %apf_pref_t2462, %apf_pref_t2473, %apf_pref_t2499, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge) : [index](buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
     kernel.launch @nemo_gdp_pf(%origins, %metadata, %apf_pref_t2458, %apf_pref_t2469, %apf_pref_t2480, %apf_pref_t2499, %apf_pref_t2504, %w592, %w594, %w596, %w602, %arena, %apf_pref_s2465o, %apf_pref_s2476o, %apf_pref_s2487o, %apf_pref_s2510o, %apf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<24576xi8>, view<73728xi8>, view<36864xi8>, view<3072xi8>, buffer, offset, offset, offset, offset, buffer)
   }
   kernel.launch @wy_wmma_stage2_m(%origins, %metadata, %apf_pref_t2462, %apf_pref_t2473, %apf_pref_t2484, %apf_pref_t2499, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge, %arena, %apf_pref_s2510o, %apf_pairs, %apf_sso_17, %apf_save_sn, %apf_pref_t2508, %apf_gdpBase17_0) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, buffer, offset, index, buffer, index)
@@ -176678,7 +176681,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %apf_gdpBase18_0 = index.constant 0 : index
   %apf_sso_18 = index.constant 18008064 : offset
   command.concurrent {
-    kernel.launch @wy_wmma_stage1_m(%metadata, %apf_pref_t2640, %apf_pref_t2651, %apf_pref_t2677, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+    kernel.launch @wy_wmma_stage1_m[%apf_wy_spans](%metadata, %apf_pref_t2640, %apf_pref_t2651, %apf_pref_t2677, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge) : [index](buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
     kernel.launch @nemo_gdp_pf(%origins, %metadata, %apf_pref_t2636, %apf_pref_t2647, %apf_pref_t2658, %apf_pref_t2677, %apf_pref_t2682, %w634, %w636, %w638, %w644, %arena, %apf_pref_s2643o, %apf_pref_s2654o, %apf_pref_s2665o, %apf_pref_s2688o, %apf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<24576xi8>, view<73728xi8>, view<36864xi8>, view<3072xi8>, buffer, offset, offset, offset, offset, buffer)
   }
   kernel.launch @wy_wmma_stage2_m(%origins, %metadata, %apf_pref_t2640, %apf_pref_t2651, %apf_pref_t2662, %apf_pref_t2677, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge, %arena, %apf_pref_s2688o, %apf_pairs, %apf_sso_18, %apf_save_sn, %apf_pref_t2686, %apf_gdpBase18_0) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, buffer, offset, index, buffer, index)
@@ -176816,7 +176819,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %apf_gdpBase19_0 = index.constant 0 : index
   %apf_sso_19 = index.constant 18997248 : offset
   command.concurrent {
-    kernel.launch @wy_wmma_stage1_m(%metadata, %apf_pref_t2780, %apf_pref_t2791, %apf_pref_t2817, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+    kernel.launch @wy_wmma_stage1_m[%apf_wy_spans](%metadata, %apf_pref_t2780, %apf_pref_t2791, %apf_pref_t2817, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge) : [index](buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
     kernel.launch @nemo_gdp_pf(%origins, %metadata, %apf_pref_t2776, %apf_pref_t2787, %apf_pref_t2798, %apf_pref_t2817, %apf_pref_t2822, %w668, %w670, %w672, %w678, %arena, %apf_pref_s2783o, %apf_pref_s2794o, %apf_pref_s2805o, %apf_pref_s2828o, %apf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<24576xi8>, view<73728xi8>, view<36864xi8>, view<3072xi8>, buffer, offset, offset, offset, offset, buffer)
   }
   kernel.launch @wy_wmma_stage2_m(%origins, %metadata, %apf_pref_t2780, %apf_pref_t2791, %apf_pref_t2802, %apf_pref_t2817, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge, %arena, %apf_pref_s2828o, %apf_pairs, %apf_sso_19, %apf_save_sn, %apf_pref_t2826, %apf_gdpBase19_0) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, buffer, offset, index, buffer, index)
@@ -176954,7 +176957,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %apf_gdpBase20_0 = index.constant 0 : index
   %apf_sso_20 = index.constant 19986432 : offset
   command.concurrent {
-    kernel.launch @wy_wmma_stage1_m(%metadata, %apf_pref_t2920, %apf_pref_t2931, %apf_pref_t2957, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+    kernel.launch @wy_wmma_stage1_m[%apf_wy_spans](%metadata, %apf_pref_t2920, %apf_pref_t2931, %apf_pref_t2957, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge) : [index](buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
     kernel.launch @nemo_gdp_pf(%origins, %metadata, %apf_pref_t2916, %apf_pref_t2927, %apf_pref_t2938, %apf_pref_t2957, %apf_pref_t2962, %w702, %w704, %w706, %w712, %arena, %apf_pref_s2923o, %apf_pref_s2934o, %apf_pref_s2945o, %apf_pref_s2968o, %apf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<24576xi8>, view<73728xi8>, view<36864xi8>, view<3072xi8>, buffer, offset, offset, offset, offset, buffer)
   }
   kernel.launch @wy_wmma_stage2_m(%origins, %metadata, %apf_pref_t2920, %apf_pref_t2931, %apf_pref_t2942, %apf_pref_t2957, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge, %arena, %apf_pref_s2968o, %apf_pairs, %apf_sso_20, %apf_save_sn, %apf_pref_t2966, %apf_gdpBase20_0) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, buffer, offset, index, buffer, index)
@@ -177092,7 +177095,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %apf_gdpBase21_0 = index.constant 0 : index
   %apf_sso_21 = index.constant 20975616 : offset
   command.concurrent {
-    kernel.launch @wy_wmma_stage1_m(%metadata, %apf_pref_t3060, %apf_pref_t3071, %apf_pref_t3097, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+    kernel.launch @wy_wmma_stage1_m[%apf_wy_spans](%metadata, %apf_pref_t3060, %apf_pref_t3071, %apf_pref_t3097, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge) : [index](buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
     kernel.launch @nemo_gdp_pf(%origins, %metadata, %apf_pref_t3056, %apf_pref_t3067, %apf_pref_t3078, %apf_pref_t3097, %apf_pref_t3102, %w736, %w738, %w740, %w746, %arena, %apf_pref_s3063o, %apf_pref_s3074o, %apf_pref_s3085o, %apf_pref_s3108o, %apf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<24576xi8>, view<73728xi8>, view<36864xi8>, view<3072xi8>, buffer, offset, offset, offset, offset, buffer)
   }
   kernel.launch @wy_wmma_stage2_m(%origins, %metadata, %apf_pref_t3060, %apf_pref_t3071, %apf_pref_t3082, %apf_pref_t3097, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge, %arena, %apf_pref_s3108o, %apf_pairs, %apf_sso_21, %apf_save_sn, %apf_pref_t3106, %apf_gdpBase21_0) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, buffer, offset, index, buffer, index)
@@ -177298,7 +177301,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %apf_gdpBase22_0 = index.constant 0 : index
   %apf_sso_22 = index.constant 21964800 : offset
   command.concurrent {
-    kernel.launch @wy_wmma_stage1_m(%metadata, %apf_pref_t3238, %apf_pref_t3249, %apf_pref_t3275, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+    kernel.launch @wy_wmma_stage1_m[%apf_wy_spans](%metadata, %apf_pref_t3238, %apf_pref_t3249, %apf_pref_t3275, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge) : [index](buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
     kernel.launch @nemo_gdp_pf(%origins, %metadata, %apf_pref_t3234, %apf_pref_t3245, %apf_pref_t3256, %apf_pref_t3275, %apf_pref_t3280, %w778, %w780, %w782, %w788, %arena, %apf_pref_s3241o, %apf_pref_s3252o, %apf_pref_s3263o, %apf_pref_s3286o, %apf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<24576xi8>, view<73728xi8>, view<36864xi8>, view<3072xi8>, buffer, offset, offset, offset, offset, buffer)
   }
   kernel.launch @wy_wmma_stage2_m(%origins, %metadata, %apf_pref_t3238, %apf_pref_t3249, %apf_pref_t3260, %apf_pref_t3275, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge, %arena, %apf_pref_s3286o, %apf_pairs, %apf_sso_22, %apf_save_sn, %apf_pref_t3284, %apf_gdpBase22_0) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, buffer, offset, index, buffer, index)
@@ -177436,7 +177439,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %apf_gdpBase23_0 = index.constant 0 : index
   %apf_sso_23 = index.constant 22953984 : offset
   command.concurrent {
-    kernel.launch @wy_wmma_stage1_m(%metadata, %apf_pref_t3378, %apf_pref_t3389, %apf_pref_t3415, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+    kernel.launch @wy_wmma_stage1_m[%apf_wy_spans](%metadata, %apf_pref_t3378, %apf_pref_t3389, %apf_pref_t3415, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge) : [index](buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
     kernel.launch @nemo_gdp_pf(%origins, %metadata, %apf_pref_t3374, %apf_pref_t3385, %apf_pref_t3396, %apf_pref_t3415, %apf_pref_t3420, %w812, %w814, %w816, %w822, %arena, %apf_pref_s3381o, %apf_pref_s3392o, %apf_pref_s3403o, %apf_pref_s3426o, %apf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<24576xi8>, view<73728xi8>, view<36864xi8>, view<3072xi8>, buffer, offset, offset, offset, offset, buffer)
   }
   kernel.launch @wy_wmma_stage2_m(%origins, %metadata, %apf_pref_t3378, %apf_pref_t3389, %apf_pref_t3400, %apf_pref_t3415, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge, %arena, %apf_pref_s3426o, %apf_pairs, %apf_sso_23, %apf_save_sn, %apf_pref_t3424, %apf_gdpBase23_0) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, buffer, offset, index, buffer, index)
@@ -177574,7 +177577,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %apf_gdpBase24_0 = index.constant 0 : index
   %apf_sso_24 = index.constant 23943168 : offset
   command.concurrent {
-    kernel.launch @wy_wmma_stage1_m(%metadata, %apf_pref_t3518, %apf_pref_t3529, %apf_pref_t3555, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+    kernel.launch @wy_wmma_stage1_m[%apf_wy_spans](%metadata, %apf_pref_t3518, %apf_pref_t3529, %apf_pref_t3555, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge) : [index](buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
     kernel.launch @nemo_gdp_pf(%origins, %metadata, %apf_pref_t3514, %apf_pref_t3525, %apf_pref_t3536, %apf_pref_t3555, %apf_pref_t3560, %w846, %w848, %w850, %w856, %arena, %apf_pref_s3521o, %apf_pref_s3532o, %apf_pref_s3543o, %apf_pref_s3566o, %apf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<24576xi8>, view<73728xi8>, view<36864xi8>, view<3072xi8>, buffer, offset, offset, offset, offset, buffer)
   }
   kernel.launch @wy_wmma_stage2_m(%origins, %metadata, %apf_pref_t3518, %apf_pref_t3529, %apf_pref_t3540, %apf_pref_t3555, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge, %arena, %apf_pref_s3566o, %apf_pairs, %apf_sso_24, %apf_save_sn, %apf_pref_t3564, %apf_gdpBase24_0) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, buffer, offset, index, buffer, index)
@@ -177712,7 +177715,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %apf_gdpBase25_0 = index.constant 0 : index
   %apf_sso_25 = index.constant 24932352 : offset
   command.concurrent {
-    kernel.launch @wy_wmma_stage1_m(%metadata, %apf_pref_t3658, %apf_pref_t3669, %apf_pref_t3695, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+    kernel.launch @wy_wmma_stage1_m[%apf_wy_spans](%metadata, %apf_pref_t3658, %apf_pref_t3669, %apf_pref_t3695, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge) : [index](buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
     kernel.launch @nemo_gdp_pf(%origins, %metadata, %apf_pref_t3654, %apf_pref_t3665, %apf_pref_t3676, %apf_pref_t3695, %apf_pref_t3700, %w880, %w882, %w884, %w890, %arena, %apf_pref_s3661o, %apf_pref_s3672o, %apf_pref_s3683o, %apf_pref_s3706o, %apf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<24576xi8>, view<73728xi8>, view<36864xi8>, view<3072xi8>, buffer, offset, offset, offset, offset, buffer)
   }
   kernel.launch @wy_wmma_stage2_m(%origins, %metadata, %apf_pref_t3658, %apf_pref_t3669, %apf_pref_t3680, %apf_pref_t3695, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge, %arena, %apf_pref_s3706o, %apf_pairs, %apf_sso_25, %apf_save_sn, %apf_pref_t3704, %apf_gdpBase25_0) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, buffer, offset, index, buffer, index)
@@ -177918,7 +177921,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %apf_gdpBase26_0 = index.constant 0 : index
   %apf_sso_26 = index.constant 25921536 : offset
   command.concurrent {
-    kernel.launch @wy_wmma_stage1_m(%metadata, %apf_pref_t3836, %apf_pref_t3847, %apf_pref_t3873, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+    kernel.launch @wy_wmma_stage1_m[%apf_wy_spans](%metadata, %apf_pref_t3836, %apf_pref_t3847, %apf_pref_t3873, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge) : [index](buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
     kernel.launch @nemo_gdp_pf(%origins, %metadata, %apf_pref_t3832, %apf_pref_t3843, %apf_pref_t3854, %apf_pref_t3873, %apf_pref_t3878, %w922, %w924, %w926, %w932, %arena, %apf_pref_s3839o, %apf_pref_s3850o, %apf_pref_s3861o, %apf_pref_s3884o, %apf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<24576xi8>, view<73728xi8>, view<36864xi8>, view<3072xi8>, buffer, offset, offset, offset, offset, buffer)
   }
   kernel.launch @wy_wmma_stage2_m(%origins, %metadata, %apf_pref_t3836, %apf_pref_t3847, %apf_pref_t3858, %apf_pref_t3873, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge, %arena, %apf_pref_s3884o, %apf_pairs, %apf_sso_26, %apf_save_sn, %apf_pref_t3882, %apf_gdpBase26_0) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, buffer, offset, index, buffer, index)
@@ -178056,7 +178059,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %apf_gdpBase27_0 = index.constant 0 : index
   %apf_sso_27 = index.constant 26910720 : offset
   command.concurrent {
-    kernel.launch @wy_wmma_stage1_m(%metadata, %apf_pref_t3976, %apf_pref_t3987, %apf_pref_t4013, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+    kernel.launch @wy_wmma_stage1_m[%apf_wy_spans](%metadata, %apf_pref_t3976, %apf_pref_t3987, %apf_pref_t4013, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge) : [index](buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
     kernel.launch @nemo_gdp_pf(%origins, %metadata, %apf_pref_t3972, %apf_pref_t3983, %apf_pref_t3994, %apf_pref_t4013, %apf_pref_t4018, %w956, %w958, %w960, %w966, %arena, %apf_pref_s3979o, %apf_pref_s3990o, %apf_pref_s4001o, %apf_pref_s4024o, %apf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<24576xi8>, view<73728xi8>, view<36864xi8>, view<3072xi8>, buffer, offset, offset, offset, offset, buffer)
   }
   kernel.launch @wy_wmma_stage2_m(%origins, %metadata, %apf_pref_t3976, %apf_pref_t3987, %apf_pref_t3998, %apf_pref_t4013, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge, %arena, %apf_pref_s4024o, %apf_pairs, %apf_sso_27, %apf_save_sn, %apf_pref_t4022, %apf_gdpBase27_0) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, buffer, offset, index, buffer, index)
@@ -178194,7 +178197,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %apf_gdpBase28_0 = index.constant 0 : index
   %apf_sso_28 = index.constant 27899904 : offset
   command.concurrent {
-    kernel.launch @wy_wmma_stage1_m(%metadata, %apf_pref_t4116, %apf_pref_t4127, %apf_pref_t4153, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+    kernel.launch @wy_wmma_stage1_m[%apf_wy_spans](%metadata, %apf_pref_t4116, %apf_pref_t4127, %apf_pref_t4153, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge) : [index](buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
     kernel.launch @nemo_gdp_pf(%origins, %metadata, %apf_pref_t4112, %apf_pref_t4123, %apf_pref_t4134, %apf_pref_t4153, %apf_pref_t4158, %w990, %w992, %w994, %w1000, %arena, %apf_pref_s4119o, %apf_pref_s4130o, %apf_pref_s4141o, %apf_pref_s4164o, %apf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<24576xi8>, view<73728xi8>, view<36864xi8>, view<3072xi8>, buffer, offset, offset, offset, offset, buffer)
   }
   kernel.launch @wy_wmma_stage2_m(%origins, %metadata, %apf_pref_t4116, %apf_pref_t4127, %apf_pref_t4138, %apf_pref_t4153, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge, %arena, %apf_pref_s4164o, %apf_pairs, %apf_sso_28, %apf_save_sn, %apf_pref_t4162, %apf_gdpBase28_0) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, buffer, offset, index, buffer, index)
@@ -178400,7 +178403,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %apf_gdpBase29_0 = index.constant 0 : index
   %apf_sso_29 = index.constant 28889088 : offset
   command.concurrent {
-    kernel.launch @wy_wmma_stage1_m(%metadata, %apf_pref_t4294, %apf_pref_t4305, %apf_pref_t4331, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+    kernel.launch @wy_wmma_stage1_m[%apf_wy_spans](%metadata, %apf_pref_t4294, %apf_pref_t4305, %apf_pref_t4331, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge) : [index](buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
     kernel.launch @nemo_gdp_pf(%origins, %metadata, %apf_pref_t4290, %apf_pref_t4301, %apf_pref_t4312, %apf_pref_t4331, %apf_pref_t4336, %w1032, %w1034, %w1036, %w1042, %arena, %apf_pref_s4297o, %apf_pref_s4308o, %apf_pref_s4319o, %apf_pref_s4342o, %apf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<24576xi8>, view<73728xi8>, view<36864xi8>, view<3072xi8>, buffer, offset, offset, offset, offset, buffer)
   }
   kernel.launch @wy_wmma_stage2_m(%origins, %metadata, %apf_pref_t4294, %apf_pref_t4305, %apf_pref_t4316, %apf_pref_t4331, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge, %arena, %apf_pref_s4342o, %apf_pairs, %apf_sso_29, %apf_save_sn, %apf_pref_t4340, %apf_gdpBase29_0) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, buffer, offset, index, buffer, index)
@@ -178538,7 +178541,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %apf_gdpBase30_0 = index.constant 0 : index
   %apf_sso_30 = index.constant 29878272 : offset
   command.concurrent {
-    kernel.launch @wy_wmma_stage1_m(%metadata, %apf_pref_t4434, %apf_pref_t4445, %apf_pref_t4471, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+    kernel.launch @wy_wmma_stage1_m[%apf_wy_spans](%metadata, %apf_pref_t4434, %apf_pref_t4445, %apf_pref_t4471, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge) : [index](buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
     kernel.launch @nemo_gdp_pf(%origins, %metadata, %apf_pref_t4430, %apf_pref_t4441, %apf_pref_t4452, %apf_pref_t4471, %apf_pref_t4476, %w1066, %w1068, %w1070, %w1076, %arena, %apf_pref_s4437o, %apf_pref_s4448o, %apf_pref_s4459o, %apf_pref_s4482o, %apf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<24576xi8>, view<73728xi8>, view<36864xi8>, view<3072xi8>, buffer, offset, offset, offset, offset, buffer)
   }
   kernel.launch @wy_wmma_stage2_m(%origins, %metadata, %apf_pref_t4434, %apf_pref_t4445, %apf_pref_t4456, %apf_pref_t4471, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge, %arena, %apf_pref_s4482o, %apf_pairs, %apf_sso_30, %apf_save_sn, %apf_pref_t4480, %apf_gdpBase30_0) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, buffer, offset, index, buffer, index)
@@ -178626,7 +178629,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %apf_gdpBase31_0 = index.constant 0 : index
   %apf_sso_31 = index.constant 30867456 : offset
   command.concurrent {
-    kernel.launch @wy_wmma_stage1_m(%metadata, %apf_pref_t4526, %apf_pref_t4537, %apf_pref_t4563, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+    kernel.launch @wy_wmma_stage1_m[%apf_wy_spans](%metadata, %apf_pref_t4526, %apf_pref_t4537, %apf_pref_t4563, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge) : [index](buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
     kernel.launch @nemo_gdp_pf(%origins, %metadata, %apf_pref_t4522, %apf_pref_t4533, %apf_pref_t4544, %apf_pref_t4563, %apf_pref_t4568, %w1089, %w1091, %w1093, %w1099, %arena, %apf_pref_s4529o, %apf_pref_s4540o, %apf_pref_s4551o, %apf_pref_s4574o, %apf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<24576xi8>, view<73728xi8>, view<36864xi8>, view<3072xi8>, buffer, offset, offset, offset, offset, buffer)
   }
   kernel.launch @wy_wmma_stage2_m(%origins, %metadata, %apf_pref_t4526, %apf_pref_t4537, %apf_pref_t4548, %apf_pref_t4563, %apf_wy_M, %apf_wy_A, %apf_wy_gt, %apf_wy_ge, %arena, %apf_pref_s4574o, %apf_pairs, %apf_sso_31, %apf_save_sn, %apf_pref_t4572, %apf_gdpBase31_0) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, buffer, offset, index, buffer, index)
@@ -245578,6 +245581,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   %vpf_tokens = buffer.alloca<global> align(256) %vpf_tok_b : buffer
   kernel.launch @vpf_pack_meta(%metadata, %vpf_meta) : (buffer, buffer)
   kernel.launch @vpf_pack_tokens(%metadata, %vpf_meta, %tokens, %vpf_tokens) : (buffer, buffer, buffer, buffer)
+  %vpf_wy_spans = index.constant 16 : index
   %vpf_row_b = index.constant 16384 : offset
   %vpf_row = buffer.alloca<global> align(256) %vpf_row_b : buffer
   %vpf_span_b = index.constant 16384 : offset
@@ -245930,7 +245934,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   %vpf_gdpBase0_0 = index.constant 0 : index
   %vpf_sso_0 = index.constant 202752 : offset
   command.concurrent {
-    kernel.launch @wy_wmma_stage1_m(%vpf_meta, %vpf_pref_t26, %vpf_pref_t37, %vpf_pref_t63, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+    kernel.launch @wy_wmma_stage1_m[%vpf_wy_spans](%vpf_meta, %vpf_pref_t26, %vpf_pref_t37, %vpf_pref_t63, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge) : [index](buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
     kernel.launch @nemo_gdp_pf(%origins, %vpf_meta, %vpf_pref_t22, %vpf_pref_t33, %vpf_pref_t44, %vpf_pref_t63, %vpf_pref_t68, %w4, %w6, %w8, %w14, %arena, %vpf_pref_s29o, %vpf_pref_s40o, %vpf_pref_s51o, %vpf_pref_s74o, %vpf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<24576xi8>, view<73728xi8>, view<36864xi8>, view<3072xi8>, buffer, offset, offset, offset, offset, buffer)
   }
   kernel.launch @wy_wmma_stage2_m(%origins, %vpf_meta, %vpf_pref_t26, %vpf_pref_t37, %vpf_pref_t48, %vpf_pref_t63, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge, %arena, %vpf_pref_s74o, %vpf_pairs, %vpf_sso_0, %vpf_save_sn, %vpf_pref_t72, %vpf_gdpBase0_0) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, buffer, offset, index, buffer, index)
@@ -246026,7 +246030,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   %vpf_gdpBase1_0 = index.constant 0 : index
   %vpf_sso_1 = index.constant 1191936 : offset
   command.concurrent {
-    kernel.launch @wy_wmma_stage1_m(%vpf_meta, %vpf_pref_t118, %vpf_pref_t129, %vpf_pref_t155, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+    kernel.launch @wy_wmma_stage1_m[%vpf_wy_spans](%vpf_meta, %vpf_pref_t118, %vpf_pref_t129, %vpf_pref_t155, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge) : [index](buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
     kernel.launch @nemo_gdp_pf(%origins, %vpf_meta, %vpf_pref_t114, %vpf_pref_t125, %vpf_pref_t136, %vpf_pref_t155, %vpf_pref_t160, %w27, %w29, %w31, %w37, %arena, %vpf_pref_s121o, %vpf_pref_s132o, %vpf_pref_s143o, %vpf_pref_s166o, %vpf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<24576xi8>, view<73728xi8>, view<36864xi8>, view<3072xi8>, buffer, offset, offset, offset, offset, buffer)
   }
   kernel.launch @wy_wmma_stage2_m(%origins, %vpf_meta, %vpf_pref_t118, %vpf_pref_t129, %vpf_pref_t140, %vpf_pref_t155, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge, %arena, %vpf_pref_s166o, %vpf_pairs, %vpf_sso_1, %vpf_save_sn, %vpf_pref_t164, %vpf_gdpBase1_0) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, buffer, offset, index, buffer, index)
@@ -246114,7 +246118,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   %vpf_gdpBase2_0 = index.constant 0 : index
   %vpf_sso_2 = index.constant 2181120 : offset
   command.concurrent {
-    kernel.launch @wy_wmma_stage1_m(%vpf_meta, %vpf_pref_t210, %vpf_pref_t221, %vpf_pref_t247, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+    kernel.launch @wy_wmma_stage1_m[%vpf_wy_spans](%vpf_meta, %vpf_pref_t210, %vpf_pref_t221, %vpf_pref_t247, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge) : [index](buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
     kernel.launch @nemo_gdp_pf(%origins, %vpf_meta, %vpf_pref_t206, %vpf_pref_t217, %vpf_pref_t228, %vpf_pref_t247, %vpf_pref_t252, %w50, %w52, %w54, %w60, %arena, %vpf_pref_s213o, %vpf_pref_s224o, %vpf_pref_s235o, %vpf_pref_s258o, %vpf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<24576xi8>, view<73728xi8>, view<36864xi8>, view<3072xi8>, buffer, offset, offset, offset, offset, buffer)
   }
   kernel.launch @wy_wmma_stage2_m(%origins, %vpf_meta, %vpf_pref_t210, %vpf_pref_t221, %vpf_pref_t232, %vpf_pref_t247, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge, %arena, %vpf_pref_s258o, %vpf_pairs, %vpf_sso_2, %vpf_save_sn, %vpf_pref_t256, %vpf_gdpBase2_0) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, buffer, offset, index, buffer, index)
@@ -246320,7 +246324,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   %vpf_gdpBase3_0 = index.constant 0 : index
   %vpf_sso_3 = index.constant 3170304 : offset
   command.concurrent {
-    kernel.launch @wy_wmma_stage1_m(%vpf_meta, %vpf_pref_t388, %vpf_pref_t399, %vpf_pref_t425, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+    kernel.launch @wy_wmma_stage1_m[%vpf_wy_spans](%vpf_meta, %vpf_pref_t388, %vpf_pref_t399, %vpf_pref_t425, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge) : [index](buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
     kernel.launch @nemo_gdp_pf(%origins, %vpf_meta, %vpf_pref_t384, %vpf_pref_t395, %vpf_pref_t406, %vpf_pref_t425, %vpf_pref_t430, %w92, %w94, %w96, %w102, %arena, %vpf_pref_s391o, %vpf_pref_s402o, %vpf_pref_s413o, %vpf_pref_s436o, %vpf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<24576xi8>, view<73728xi8>, view<36864xi8>, view<3072xi8>, buffer, offset, offset, offset, offset, buffer)
   }
   kernel.launch @wy_wmma_stage2_m(%origins, %vpf_meta, %vpf_pref_t388, %vpf_pref_t399, %vpf_pref_t410, %vpf_pref_t425, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge, %arena, %vpf_pref_s436o, %vpf_pairs, %vpf_sso_3, %vpf_save_sn, %vpf_pref_t434, %vpf_gdpBase3_0) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, buffer, offset, index, buffer, index)
@@ -246458,7 +246462,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   %vpf_gdpBase4_0 = index.constant 0 : index
   %vpf_sso_4 = index.constant 4159488 : offset
   command.concurrent {
-    kernel.launch @wy_wmma_stage1_m(%vpf_meta, %vpf_pref_t528, %vpf_pref_t539, %vpf_pref_t565, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+    kernel.launch @wy_wmma_stage1_m[%vpf_wy_spans](%vpf_meta, %vpf_pref_t528, %vpf_pref_t539, %vpf_pref_t565, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge) : [index](buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
     kernel.launch @nemo_gdp_pf(%origins, %vpf_meta, %vpf_pref_t524, %vpf_pref_t535, %vpf_pref_t546, %vpf_pref_t565, %vpf_pref_t570, %w126, %w128, %w130, %w136, %arena, %vpf_pref_s531o, %vpf_pref_s542o, %vpf_pref_s553o, %vpf_pref_s576o, %vpf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<24576xi8>, view<73728xi8>, view<36864xi8>, view<3072xi8>, buffer, offset, offset, offset, offset, buffer)
   }
   kernel.launch @wy_wmma_stage2_m(%origins, %vpf_meta, %vpf_pref_t528, %vpf_pref_t539, %vpf_pref_t550, %vpf_pref_t565, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge, %arena, %vpf_pref_s576o, %vpf_pairs, %vpf_sso_4, %vpf_save_sn, %vpf_pref_t574, %vpf_gdpBase4_0) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, buffer, offset, index, buffer, index)
@@ -246596,7 +246600,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   %vpf_gdpBase5_0 = index.constant 0 : index
   %vpf_sso_5 = index.constant 5148672 : offset
   command.concurrent {
-    kernel.launch @wy_wmma_stage1_m(%vpf_meta, %vpf_pref_t668, %vpf_pref_t679, %vpf_pref_t705, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+    kernel.launch @wy_wmma_stage1_m[%vpf_wy_spans](%vpf_meta, %vpf_pref_t668, %vpf_pref_t679, %vpf_pref_t705, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge) : [index](buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
     kernel.launch @nemo_gdp_pf(%origins, %vpf_meta, %vpf_pref_t664, %vpf_pref_t675, %vpf_pref_t686, %vpf_pref_t705, %vpf_pref_t710, %w160, %w162, %w164, %w170, %arena, %vpf_pref_s671o, %vpf_pref_s682o, %vpf_pref_s693o, %vpf_pref_s716o, %vpf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<24576xi8>, view<73728xi8>, view<36864xi8>, view<3072xi8>, buffer, offset, offset, offset, offset, buffer)
   }
   kernel.launch @wy_wmma_stage2_m(%origins, %vpf_meta, %vpf_pref_t668, %vpf_pref_t679, %vpf_pref_t690, %vpf_pref_t705, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge, %arena, %vpf_pref_s716o, %vpf_pairs, %vpf_sso_5, %vpf_save_sn, %vpf_pref_t714, %vpf_gdpBase5_0) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, buffer, offset, index, buffer, index)
@@ -246802,7 +246806,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   %vpf_gdpBase6_0 = index.constant 0 : index
   %vpf_sso_6 = index.constant 6137856 : offset
   command.concurrent {
-    kernel.launch @wy_wmma_stage1_m(%vpf_meta, %vpf_pref_t846, %vpf_pref_t857, %vpf_pref_t883, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+    kernel.launch @wy_wmma_stage1_m[%vpf_wy_spans](%vpf_meta, %vpf_pref_t846, %vpf_pref_t857, %vpf_pref_t883, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge) : [index](buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
     kernel.launch @nemo_gdp_pf(%origins, %vpf_meta, %vpf_pref_t842, %vpf_pref_t853, %vpf_pref_t864, %vpf_pref_t883, %vpf_pref_t888, %w202, %w204, %w206, %w212, %arena, %vpf_pref_s849o, %vpf_pref_s860o, %vpf_pref_s871o, %vpf_pref_s894o, %vpf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<24576xi8>, view<73728xi8>, view<36864xi8>, view<3072xi8>, buffer, offset, offset, offset, offset, buffer)
   }
   kernel.launch @wy_wmma_stage2_m(%origins, %vpf_meta, %vpf_pref_t846, %vpf_pref_t857, %vpf_pref_t868, %vpf_pref_t883, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge, %arena, %vpf_pref_s894o, %vpf_pairs, %vpf_sso_6, %vpf_save_sn, %vpf_pref_t892, %vpf_gdpBase6_0) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, buffer, offset, index, buffer, index)
@@ -246940,7 +246944,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   %vpf_gdpBase7_0 = index.constant 0 : index
   %vpf_sso_7 = index.constant 7127040 : offset
   command.concurrent {
-    kernel.launch @wy_wmma_stage1_m(%vpf_meta, %vpf_pref_t986, %vpf_pref_t997, %vpf_pref_t1023, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+    kernel.launch @wy_wmma_stage1_m[%vpf_wy_spans](%vpf_meta, %vpf_pref_t986, %vpf_pref_t997, %vpf_pref_t1023, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge) : [index](buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
     kernel.launch @nemo_gdp_pf(%origins, %vpf_meta, %vpf_pref_t982, %vpf_pref_t993, %vpf_pref_t1004, %vpf_pref_t1023, %vpf_pref_t1028, %w236, %w238, %w240, %w246, %arena, %vpf_pref_s989o, %vpf_pref_s1000o, %vpf_pref_s1011o, %vpf_pref_s1034o, %vpf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<24576xi8>, view<73728xi8>, view<36864xi8>, view<3072xi8>, buffer, offset, offset, offset, offset, buffer)
   }
   kernel.launch @wy_wmma_stage2_m(%origins, %vpf_meta, %vpf_pref_t986, %vpf_pref_t997, %vpf_pref_t1008, %vpf_pref_t1023, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge, %arena, %vpf_pref_s1034o, %vpf_pairs, %vpf_sso_7, %vpf_save_sn, %vpf_pref_t1032, %vpf_gdpBase7_0) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, buffer, offset, index, buffer, index)
@@ -247078,7 +247082,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   %vpf_gdpBase8_0 = index.constant 0 : index
   %vpf_sso_8 = index.constant 8116224 : offset
   command.concurrent {
-    kernel.launch @wy_wmma_stage1_m(%vpf_meta, %vpf_pref_t1126, %vpf_pref_t1137, %vpf_pref_t1163, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+    kernel.launch @wy_wmma_stage1_m[%vpf_wy_spans](%vpf_meta, %vpf_pref_t1126, %vpf_pref_t1137, %vpf_pref_t1163, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge) : [index](buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
     kernel.launch @nemo_gdp_pf(%origins, %vpf_meta, %vpf_pref_t1122, %vpf_pref_t1133, %vpf_pref_t1144, %vpf_pref_t1163, %vpf_pref_t1168, %w270, %w272, %w274, %w280, %arena, %vpf_pref_s1129o, %vpf_pref_s1140o, %vpf_pref_s1151o, %vpf_pref_s1174o, %vpf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<24576xi8>, view<73728xi8>, view<36864xi8>, view<3072xi8>, buffer, offset, offset, offset, offset, buffer)
   }
   kernel.launch @wy_wmma_stage2_m(%origins, %vpf_meta, %vpf_pref_t1126, %vpf_pref_t1137, %vpf_pref_t1148, %vpf_pref_t1163, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge, %arena, %vpf_pref_s1174o, %vpf_pairs, %vpf_sso_8, %vpf_save_sn, %vpf_pref_t1172, %vpf_gdpBase8_0) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, buffer, offset, index, buffer, index)
@@ -247216,7 +247220,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   %vpf_gdpBase9_0 = index.constant 0 : index
   %vpf_sso_9 = index.constant 9105408 : offset
   command.concurrent {
-    kernel.launch @wy_wmma_stage1_m(%vpf_meta, %vpf_pref_t1266, %vpf_pref_t1277, %vpf_pref_t1303, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+    kernel.launch @wy_wmma_stage1_m[%vpf_wy_spans](%vpf_meta, %vpf_pref_t1266, %vpf_pref_t1277, %vpf_pref_t1303, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge) : [index](buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
     kernel.launch @nemo_gdp_pf(%origins, %vpf_meta, %vpf_pref_t1262, %vpf_pref_t1273, %vpf_pref_t1284, %vpf_pref_t1303, %vpf_pref_t1308, %w304, %w306, %w308, %w314, %arena, %vpf_pref_s1269o, %vpf_pref_s1280o, %vpf_pref_s1291o, %vpf_pref_s1314o, %vpf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<24576xi8>, view<73728xi8>, view<36864xi8>, view<3072xi8>, buffer, offset, offset, offset, offset, buffer)
   }
   kernel.launch @wy_wmma_stage2_m(%origins, %vpf_meta, %vpf_pref_t1266, %vpf_pref_t1277, %vpf_pref_t1288, %vpf_pref_t1303, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge, %arena, %vpf_pref_s1314o, %vpf_pairs, %vpf_sso_9, %vpf_save_sn, %vpf_pref_t1312, %vpf_gdpBase9_0) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, buffer, offset, index, buffer, index)
@@ -247422,7 +247426,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   %vpf_gdpBase10_0 = index.constant 0 : index
   %vpf_sso_10 = index.constant 10094592 : offset
   command.concurrent {
-    kernel.launch @wy_wmma_stage1_m(%vpf_meta, %vpf_pref_t1444, %vpf_pref_t1455, %vpf_pref_t1481, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+    kernel.launch @wy_wmma_stage1_m[%vpf_wy_spans](%vpf_meta, %vpf_pref_t1444, %vpf_pref_t1455, %vpf_pref_t1481, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge) : [index](buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
     kernel.launch @nemo_gdp_pf(%origins, %vpf_meta, %vpf_pref_t1440, %vpf_pref_t1451, %vpf_pref_t1462, %vpf_pref_t1481, %vpf_pref_t1486, %w346, %w348, %w350, %w356, %arena, %vpf_pref_s1447o, %vpf_pref_s1458o, %vpf_pref_s1469o, %vpf_pref_s1492o, %vpf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<24576xi8>, view<73728xi8>, view<36864xi8>, view<3072xi8>, buffer, offset, offset, offset, offset, buffer)
   }
   kernel.launch @wy_wmma_stage2_m(%origins, %vpf_meta, %vpf_pref_t1444, %vpf_pref_t1455, %vpf_pref_t1466, %vpf_pref_t1481, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge, %arena, %vpf_pref_s1492o, %vpf_pairs, %vpf_sso_10, %vpf_save_sn, %vpf_pref_t1490, %vpf_gdpBase10_0) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, buffer, offset, index, buffer, index)
@@ -247560,7 +247564,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   %vpf_gdpBase11_0 = index.constant 0 : index
   %vpf_sso_11 = index.constant 11083776 : offset
   command.concurrent {
-    kernel.launch @wy_wmma_stage1_m(%vpf_meta, %vpf_pref_t1584, %vpf_pref_t1595, %vpf_pref_t1621, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+    kernel.launch @wy_wmma_stage1_m[%vpf_wy_spans](%vpf_meta, %vpf_pref_t1584, %vpf_pref_t1595, %vpf_pref_t1621, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge) : [index](buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
     kernel.launch @nemo_gdp_pf(%origins, %vpf_meta, %vpf_pref_t1580, %vpf_pref_t1591, %vpf_pref_t1602, %vpf_pref_t1621, %vpf_pref_t1626, %w380, %w382, %w384, %w390, %arena, %vpf_pref_s1587o, %vpf_pref_s1598o, %vpf_pref_s1609o, %vpf_pref_s1632o, %vpf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<24576xi8>, view<73728xi8>, view<36864xi8>, view<3072xi8>, buffer, offset, offset, offset, offset, buffer)
   }
   kernel.launch @wy_wmma_stage2_m(%origins, %vpf_meta, %vpf_pref_t1584, %vpf_pref_t1595, %vpf_pref_t1606, %vpf_pref_t1621, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge, %arena, %vpf_pref_s1632o, %vpf_pairs, %vpf_sso_11, %vpf_save_sn, %vpf_pref_t1630, %vpf_gdpBase11_0) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, buffer, offset, index, buffer, index)
@@ -247698,7 +247702,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   %vpf_gdpBase12_0 = index.constant 0 : index
   %vpf_sso_12 = index.constant 12072960 : offset
   command.concurrent {
-    kernel.launch @wy_wmma_stage1_m(%vpf_meta, %vpf_pref_t1724, %vpf_pref_t1735, %vpf_pref_t1761, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+    kernel.launch @wy_wmma_stage1_m[%vpf_wy_spans](%vpf_meta, %vpf_pref_t1724, %vpf_pref_t1735, %vpf_pref_t1761, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge) : [index](buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
     kernel.launch @nemo_gdp_pf(%origins, %vpf_meta, %vpf_pref_t1720, %vpf_pref_t1731, %vpf_pref_t1742, %vpf_pref_t1761, %vpf_pref_t1766, %w414, %w416, %w418, %w424, %arena, %vpf_pref_s1727o, %vpf_pref_s1738o, %vpf_pref_s1749o, %vpf_pref_s1772o, %vpf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<24576xi8>, view<73728xi8>, view<36864xi8>, view<3072xi8>, buffer, offset, offset, offset, offset, buffer)
   }
   kernel.launch @wy_wmma_stage2_m(%origins, %vpf_meta, %vpf_pref_t1724, %vpf_pref_t1735, %vpf_pref_t1746, %vpf_pref_t1761, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge, %arena, %vpf_pref_s1772o, %vpf_pairs, %vpf_sso_12, %vpf_save_sn, %vpf_pref_t1770, %vpf_gdpBase12_0) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, buffer, offset, index, buffer, index)
@@ -247836,7 +247840,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   %vpf_gdpBase13_0 = index.constant 0 : index
   %vpf_sso_13 = index.constant 13062144 : offset
   command.concurrent {
-    kernel.launch @wy_wmma_stage1_m(%vpf_meta, %vpf_pref_t1864, %vpf_pref_t1875, %vpf_pref_t1901, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+    kernel.launch @wy_wmma_stage1_m[%vpf_wy_spans](%vpf_meta, %vpf_pref_t1864, %vpf_pref_t1875, %vpf_pref_t1901, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge) : [index](buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
     kernel.launch @nemo_gdp_pf(%origins, %vpf_meta, %vpf_pref_t1860, %vpf_pref_t1871, %vpf_pref_t1882, %vpf_pref_t1901, %vpf_pref_t1906, %w448, %w450, %w452, %w458, %arena, %vpf_pref_s1867o, %vpf_pref_s1878o, %vpf_pref_s1889o, %vpf_pref_s1912o, %vpf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<24576xi8>, view<73728xi8>, view<36864xi8>, view<3072xi8>, buffer, offset, offset, offset, offset, buffer)
   }
   kernel.launch @wy_wmma_stage2_m(%origins, %vpf_meta, %vpf_pref_t1864, %vpf_pref_t1875, %vpf_pref_t1886, %vpf_pref_t1901, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge, %arena, %vpf_pref_s1912o, %vpf_pairs, %vpf_sso_13, %vpf_save_sn, %vpf_pref_t1910, %vpf_gdpBase13_0) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, buffer, offset, index, buffer, index)
@@ -248042,7 +248046,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   %vpf_gdpBase14_0 = index.constant 0 : index
   %vpf_sso_14 = index.constant 14051328 : offset
   command.concurrent {
-    kernel.launch @wy_wmma_stage1_m(%vpf_meta, %vpf_pref_t2042, %vpf_pref_t2053, %vpf_pref_t2079, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+    kernel.launch @wy_wmma_stage1_m[%vpf_wy_spans](%vpf_meta, %vpf_pref_t2042, %vpf_pref_t2053, %vpf_pref_t2079, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge) : [index](buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
     kernel.launch @nemo_gdp_pf(%origins, %vpf_meta, %vpf_pref_t2038, %vpf_pref_t2049, %vpf_pref_t2060, %vpf_pref_t2079, %vpf_pref_t2084, %w490, %w492, %w494, %w500, %arena, %vpf_pref_s2045o, %vpf_pref_s2056o, %vpf_pref_s2067o, %vpf_pref_s2090o, %vpf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<24576xi8>, view<73728xi8>, view<36864xi8>, view<3072xi8>, buffer, offset, offset, offset, offset, buffer)
   }
   kernel.launch @wy_wmma_stage2_m(%origins, %vpf_meta, %vpf_pref_t2042, %vpf_pref_t2053, %vpf_pref_t2064, %vpf_pref_t2079, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge, %arena, %vpf_pref_s2090o, %vpf_pairs, %vpf_sso_14, %vpf_save_sn, %vpf_pref_t2088, %vpf_gdpBase14_0) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, buffer, offset, index, buffer, index)
@@ -248180,7 +248184,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   %vpf_gdpBase15_0 = index.constant 0 : index
   %vpf_sso_15 = index.constant 15040512 : offset
   command.concurrent {
-    kernel.launch @wy_wmma_stage1_m(%vpf_meta, %vpf_pref_t2182, %vpf_pref_t2193, %vpf_pref_t2219, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+    kernel.launch @wy_wmma_stage1_m[%vpf_wy_spans](%vpf_meta, %vpf_pref_t2182, %vpf_pref_t2193, %vpf_pref_t2219, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge) : [index](buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
     kernel.launch @nemo_gdp_pf(%origins, %vpf_meta, %vpf_pref_t2178, %vpf_pref_t2189, %vpf_pref_t2200, %vpf_pref_t2219, %vpf_pref_t2224, %w524, %w526, %w528, %w534, %arena, %vpf_pref_s2185o, %vpf_pref_s2196o, %vpf_pref_s2207o, %vpf_pref_s2230o, %vpf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<24576xi8>, view<73728xi8>, view<36864xi8>, view<3072xi8>, buffer, offset, offset, offset, offset, buffer)
   }
   kernel.launch @wy_wmma_stage2_m(%origins, %vpf_meta, %vpf_pref_t2182, %vpf_pref_t2193, %vpf_pref_t2204, %vpf_pref_t2219, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge, %arena, %vpf_pref_s2230o, %vpf_pairs, %vpf_sso_15, %vpf_save_sn, %vpf_pref_t2228, %vpf_gdpBase15_0) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, buffer, offset, index, buffer, index)
@@ -248318,7 +248322,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   %vpf_gdpBase16_0 = index.constant 0 : index
   %vpf_sso_16 = index.constant 16029696 : offset
   command.concurrent {
-    kernel.launch @wy_wmma_stage1_m(%vpf_meta, %vpf_pref_t2322, %vpf_pref_t2333, %vpf_pref_t2359, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+    kernel.launch @wy_wmma_stage1_m[%vpf_wy_spans](%vpf_meta, %vpf_pref_t2322, %vpf_pref_t2333, %vpf_pref_t2359, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge) : [index](buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
     kernel.launch @nemo_gdp_pf(%origins, %vpf_meta, %vpf_pref_t2318, %vpf_pref_t2329, %vpf_pref_t2340, %vpf_pref_t2359, %vpf_pref_t2364, %w558, %w560, %w562, %w568, %arena, %vpf_pref_s2325o, %vpf_pref_s2336o, %vpf_pref_s2347o, %vpf_pref_s2370o, %vpf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<24576xi8>, view<73728xi8>, view<36864xi8>, view<3072xi8>, buffer, offset, offset, offset, offset, buffer)
   }
   kernel.launch @wy_wmma_stage2_m(%origins, %vpf_meta, %vpf_pref_t2322, %vpf_pref_t2333, %vpf_pref_t2344, %vpf_pref_t2359, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge, %arena, %vpf_pref_s2370o, %vpf_pairs, %vpf_sso_16, %vpf_save_sn, %vpf_pref_t2368, %vpf_gdpBase16_0) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, buffer, offset, index, buffer, index)
@@ -248456,7 +248460,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   %vpf_gdpBase17_0 = index.constant 0 : index
   %vpf_sso_17 = index.constant 17018880 : offset
   command.concurrent {
-    kernel.launch @wy_wmma_stage1_m(%vpf_meta, %vpf_pref_t2462, %vpf_pref_t2473, %vpf_pref_t2499, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+    kernel.launch @wy_wmma_stage1_m[%vpf_wy_spans](%vpf_meta, %vpf_pref_t2462, %vpf_pref_t2473, %vpf_pref_t2499, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge) : [index](buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
     kernel.launch @nemo_gdp_pf(%origins, %vpf_meta, %vpf_pref_t2458, %vpf_pref_t2469, %vpf_pref_t2480, %vpf_pref_t2499, %vpf_pref_t2504, %w592, %w594, %w596, %w602, %arena, %vpf_pref_s2465o, %vpf_pref_s2476o, %vpf_pref_s2487o, %vpf_pref_s2510o, %vpf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<24576xi8>, view<73728xi8>, view<36864xi8>, view<3072xi8>, buffer, offset, offset, offset, offset, buffer)
   }
   kernel.launch @wy_wmma_stage2_m(%origins, %vpf_meta, %vpf_pref_t2462, %vpf_pref_t2473, %vpf_pref_t2484, %vpf_pref_t2499, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge, %arena, %vpf_pref_s2510o, %vpf_pairs, %vpf_sso_17, %vpf_save_sn, %vpf_pref_t2508, %vpf_gdpBase17_0) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, buffer, offset, index, buffer, index)
@@ -248662,7 +248666,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   %vpf_gdpBase18_0 = index.constant 0 : index
   %vpf_sso_18 = index.constant 18008064 : offset
   command.concurrent {
-    kernel.launch @wy_wmma_stage1_m(%vpf_meta, %vpf_pref_t2640, %vpf_pref_t2651, %vpf_pref_t2677, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+    kernel.launch @wy_wmma_stage1_m[%vpf_wy_spans](%vpf_meta, %vpf_pref_t2640, %vpf_pref_t2651, %vpf_pref_t2677, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge) : [index](buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
     kernel.launch @nemo_gdp_pf(%origins, %vpf_meta, %vpf_pref_t2636, %vpf_pref_t2647, %vpf_pref_t2658, %vpf_pref_t2677, %vpf_pref_t2682, %w634, %w636, %w638, %w644, %arena, %vpf_pref_s2643o, %vpf_pref_s2654o, %vpf_pref_s2665o, %vpf_pref_s2688o, %vpf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<24576xi8>, view<73728xi8>, view<36864xi8>, view<3072xi8>, buffer, offset, offset, offset, offset, buffer)
   }
   kernel.launch @wy_wmma_stage2_m(%origins, %vpf_meta, %vpf_pref_t2640, %vpf_pref_t2651, %vpf_pref_t2662, %vpf_pref_t2677, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge, %arena, %vpf_pref_s2688o, %vpf_pairs, %vpf_sso_18, %vpf_save_sn, %vpf_pref_t2686, %vpf_gdpBase18_0) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, buffer, offset, index, buffer, index)
@@ -248800,7 +248804,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   %vpf_gdpBase19_0 = index.constant 0 : index
   %vpf_sso_19 = index.constant 18997248 : offset
   command.concurrent {
-    kernel.launch @wy_wmma_stage1_m(%vpf_meta, %vpf_pref_t2780, %vpf_pref_t2791, %vpf_pref_t2817, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+    kernel.launch @wy_wmma_stage1_m[%vpf_wy_spans](%vpf_meta, %vpf_pref_t2780, %vpf_pref_t2791, %vpf_pref_t2817, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge) : [index](buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
     kernel.launch @nemo_gdp_pf(%origins, %vpf_meta, %vpf_pref_t2776, %vpf_pref_t2787, %vpf_pref_t2798, %vpf_pref_t2817, %vpf_pref_t2822, %w668, %w670, %w672, %w678, %arena, %vpf_pref_s2783o, %vpf_pref_s2794o, %vpf_pref_s2805o, %vpf_pref_s2828o, %vpf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<24576xi8>, view<73728xi8>, view<36864xi8>, view<3072xi8>, buffer, offset, offset, offset, offset, buffer)
   }
   kernel.launch @wy_wmma_stage2_m(%origins, %vpf_meta, %vpf_pref_t2780, %vpf_pref_t2791, %vpf_pref_t2802, %vpf_pref_t2817, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge, %arena, %vpf_pref_s2828o, %vpf_pairs, %vpf_sso_19, %vpf_save_sn, %vpf_pref_t2826, %vpf_gdpBase19_0) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, buffer, offset, index, buffer, index)
@@ -248938,7 +248942,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   %vpf_gdpBase20_0 = index.constant 0 : index
   %vpf_sso_20 = index.constant 19986432 : offset
   command.concurrent {
-    kernel.launch @wy_wmma_stage1_m(%vpf_meta, %vpf_pref_t2920, %vpf_pref_t2931, %vpf_pref_t2957, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+    kernel.launch @wy_wmma_stage1_m[%vpf_wy_spans](%vpf_meta, %vpf_pref_t2920, %vpf_pref_t2931, %vpf_pref_t2957, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge) : [index](buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
     kernel.launch @nemo_gdp_pf(%origins, %vpf_meta, %vpf_pref_t2916, %vpf_pref_t2927, %vpf_pref_t2938, %vpf_pref_t2957, %vpf_pref_t2962, %w702, %w704, %w706, %w712, %arena, %vpf_pref_s2923o, %vpf_pref_s2934o, %vpf_pref_s2945o, %vpf_pref_s2968o, %vpf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<24576xi8>, view<73728xi8>, view<36864xi8>, view<3072xi8>, buffer, offset, offset, offset, offset, buffer)
   }
   kernel.launch @wy_wmma_stage2_m(%origins, %vpf_meta, %vpf_pref_t2920, %vpf_pref_t2931, %vpf_pref_t2942, %vpf_pref_t2957, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge, %arena, %vpf_pref_s2968o, %vpf_pairs, %vpf_sso_20, %vpf_save_sn, %vpf_pref_t2966, %vpf_gdpBase20_0) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, buffer, offset, index, buffer, index)
@@ -249076,7 +249080,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   %vpf_gdpBase21_0 = index.constant 0 : index
   %vpf_sso_21 = index.constant 20975616 : offset
   command.concurrent {
-    kernel.launch @wy_wmma_stage1_m(%vpf_meta, %vpf_pref_t3060, %vpf_pref_t3071, %vpf_pref_t3097, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+    kernel.launch @wy_wmma_stage1_m[%vpf_wy_spans](%vpf_meta, %vpf_pref_t3060, %vpf_pref_t3071, %vpf_pref_t3097, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge) : [index](buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
     kernel.launch @nemo_gdp_pf(%origins, %vpf_meta, %vpf_pref_t3056, %vpf_pref_t3067, %vpf_pref_t3078, %vpf_pref_t3097, %vpf_pref_t3102, %w736, %w738, %w740, %w746, %arena, %vpf_pref_s3063o, %vpf_pref_s3074o, %vpf_pref_s3085o, %vpf_pref_s3108o, %vpf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<24576xi8>, view<73728xi8>, view<36864xi8>, view<3072xi8>, buffer, offset, offset, offset, offset, buffer)
   }
   kernel.launch @wy_wmma_stage2_m(%origins, %vpf_meta, %vpf_pref_t3060, %vpf_pref_t3071, %vpf_pref_t3082, %vpf_pref_t3097, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge, %arena, %vpf_pref_s3108o, %vpf_pairs, %vpf_sso_21, %vpf_save_sn, %vpf_pref_t3106, %vpf_gdpBase21_0) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, buffer, offset, index, buffer, index)
@@ -249282,7 +249286,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   %vpf_gdpBase22_0 = index.constant 0 : index
   %vpf_sso_22 = index.constant 21964800 : offset
   command.concurrent {
-    kernel.launch @wy_wmma_stage1_m(%vpf_meta, %vpf_pref_t3238, %vpf_pref_t3249, %vpf_pref_t3275, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+    kernel.launch @wy_wmma_stage1_m[%vpf_wy_spans](%vpf_meta, %vpf_pref_t3238, %vpf_pref_t3249, %vpf_pref_t3275, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge) : [index](buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
     kernel.launch @nemo_gdp_pf(%origins, %vpf_meta, %vpf_pref_t3234, %vpf_pref_t3245, %vpf_pref_t3256, %vpf_pref_t3275, %vpf_pref_t3280, %w778, %w780, %w782, %w788, %arena, %vpf_pref_s3241o, %vpf_pref_s3252o, %vpf_pref_s3263o, %vpf_pref_s3286o, %vpf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<24576xi8>, view<73728xi8>, view<36864xi8>, view<3072xi8>, buffer, offset, offset, offset, offset, buffer)
   }
   kernel.launch @wy_wmma_stage2_m(%origins, %vpf_meta, %vpf_pref_t3238, %vpf_pref_t3249, %vpf_pref_t3260, %vpf_pref_t3275, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge, %arena, %vpf_pref_s3286o, %vpf_pairs, %vpf_sso_22, %vpf_save_sn, %vpf_pref_t3284, %vpf_gdpBase22_0) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, buffer, offset, index, buffer, index)
@@ -249420,7 +249424,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   %vpf_gdpBase23_0 = index.constant 0 : index
   %vpf_sso_23 = index.constant 22953984 : offset
   command.concurrent {
-    kernel.launch @wy_wmma_stage1_m(%vpf_meta, %vpf_pref_t3378, %vpf_pref_t3389, %vpf_pref_t3415, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+    kernel.launch @wy_wmma_stage1_m[%vpf_wy_spans](%vpf_meta, %vpf_pref_t3378, %vpf_pref_t3389, %vpf_pref_t3415, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge) : [index](buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
     kernel.launch @nemo_gdp_pf(%origins, %vpf_meta, %vpf_pref_t3374, %vpf_pref_t3385, %vpf_pref_t3396, %vpf_pref_t3415, %vpf_pref_t3420, %w812, %w814, %w816, %w822, %arena, %vpf_pref_s3381o, %vpf_pref_s3392o, %vpf_pref_s3403o, %vpf_pref_s3426o, %vpf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<24576xi8>, view<73728xi8>, view<36864xi8>, view<3072xi8>, buffer, offset, offset, offset, offset, buffer)
   }
   kernel.launch @wy_wmma_stage2_m(%origins, %vpf_meta, %vpf_pref_t3378, %vpf_pref_t3389, %vpf_pref_t3400, %vpf_pref_t3415, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge, %arena, %vpf_pref_s3426o, %vpf_pairs, %vpf_sso_23, %vpf_save_sn, %vpf_pref_t3424, %vpf_gdpBase23_0) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, buffer, offset, index, buffer, index)
@@ -249558,7 +249562,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   %vpf_gdpBase24_0 = index.constant 0 : index
   %vpf_sso_24 = index.constant 23943168 : offset
   command.concurrent {
-    kernel.launch @wy_wmma_stage1_m(%vpf_meta, %vpf_pref_t3518, %vpf_pref_t3529, %vpf_pref_t3555, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+    kernel.launch @wy_wmma_stage1_m[%vpf_wy_spans](%vpf_meta, %vpf_pref_t3518, %vpf_pref_t3529, %vpf_pref_t3555, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge) : [index](buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
     kernel.launch @nemo_gdp_pf(%origins, %vpf_meta, %vpf_pref_t3514, %vpf_pref_t3525, %vpf_pref_t3536, %vpf_pref_t3555, %vpf_pref_t3560, %w846, %w848, %w850, %w856, %arena, %vpf_pref_s3521o, %vpf_pref_s3532o, %vpf_pref_s3543o, %vpf_pref_s3566o, %vpf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<24576xi8>, view<73728xi8>, view<36864xi8>, view<3072xi8>, buffer, offset, offset, offset, offset, buffer)
   }
   kernel.launch @wy_wmma_stage2_m(%origins, %vpf_meta, %vpf_pref_t3518, %vpf_pref_t3529, %vpf_pref_t3540, %vpf_pref_t3555, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge, %arena, %vpf_pref_s3566o, %vpf_pairs, %vpf_sso_24, %vpf_save_sn, %vpf_pref_t3564, %vpf_gdpBase24_0) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, buffer, offset, index, buffer, index)
@@ -249696,7 +249700,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   %vpf_gdpBase25_0 = index.constant 0 : index
   %vpf_sso_25 = index.constant 24932352 : offset
   command.concurrent {
-    kernel.launch @wy_wmma_stage1_m(%vpf_meta, %vpf_pref_t3658, %vpf_pref_t3669, %vpf_pref_t3695, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+    kernel.launch @wy_wmma_stage1_m[%vpf_wy_spans](%vpf_meta, %vpf_pref_t3658, %vpf_pref_t3669, %vpf_pref_t3695, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge) : [index](buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
     kernel.launch @nemo_gdp_pf(%origins, %vpf_meta, %vpf_pref_t3654, %vpf_pref_t3665, %vpf_pref_t3676, %vpf_pref_t3695, %vpf_pref_t3700, %w880, %w882, %w884, %w890, %arena, %vpf_pref_s3661o, %vpf_pref_s3672o, %vpf_pref_s3683o, %vpf_pref_s3706o, %vpf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<24576xi8>, view<73728xi8>, view<36864xi8>, view<3072xi8>, buffer, offset, offset, offset, offset, buffer)
   }
   kernel.launch @wy_wmma_stage2_m(%origins, %vpf_meta, %vpf_pref_t3658, %vpf_pref_t3669, %vpf_pref_t3680, %vpf_pref_t3695, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge, %arena, %vpf_pref_s3706o, %vpf_pairs, %vpf_sso_25, %vpf_save_sn, %vpf_pref_t3704, %vpf_gdpBase25_0) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, buffer, offset, index, buffer, index)
@@ -249902,7 +249906,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   %vpf_gdpBase26_0 = index.constant 0 : index
   %vpf_sso_26 = index.constant 25921536 : offset
   command.concurrent {
-    kernel.launch @wy_wmma_stage1_m(%vpf_meta, %vpf_pref_t3836, %vpf_pref_t3847, %vpf_pref_t3873, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+    kernel.launch @wy_wmma_stage1_m[%vpf_wy_spans](%vpf_meta, %vpf_pref_t3836, %vpf_pref_t3847, %vpf_pref_t3873, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge) : [index](buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
     kernel.launch @nemo_gdp_pf(%origins, %vpf_meta, %vpf_pref_t3832, %vpf_pref_t3843, %vpf_pref_t3854, %vpf_pref_t3873, %vpf_pref_t3878, %w922, %w924, %w926, %w932, %arena, %vpf_pref_s3839o, %vpf_pref_s3850o, %vpf_pref_s3861o, %vpf_pref_s3884o, %vpf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<24576xi8>, view<73728xi8>, view<36864xi8>, view<3072xi8>, buffer, offset, offset, offset, offset, buffer)
   }
   kernel.launch @wy_wmma_stage2_m(%origins, %vpf_meta, %vpf_pref_t3836, %vpf_pref_t3847, %vpf_pref_t3858, %vpf_pref_t3873, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge, %arena, %vpf_pref_s3884o, %vpf_pairs, %vpf_sso_26, %vpf_save_sn, %vpf_pref_t3882, %vpf_gdpBase26_0) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, buffer, offset, index, buffer, index)
@@ -250040,7 +250044,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   %vpf_gdpBase27_0 = index.constant 0 : index
   %vpf_sso_27 = index.constant 26910720 : offset
   command.concurrent {
-    kernel.launch @wy_wmma_stage1_m(%vpf_meta, %vpf_pref_t3976, %vpf_pref_t3987, %vpf_pref_t4013, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+    kernel.launch @wy_wmma_stage1_m[%vpf_wy_spans](%vpf_meta, %vpf_pref_t3976, %vpf_pref_t3987, %vpf_pref_t4013, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge) : [index](buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
     kernel.launch @nemo_gdp_pf(%origins, %vpf_meta, %vpf_pref_t3972, %vpf_pref_t3983, %vpf_pref_t3994, %vpf_pref_t4013, %vpf_pref_t4018, %w956, %w958, %w960, %w966, %arena, %vpf_pref_s3979o, %vpf_pref_s3990o, %vpf_pref_s4001o, %vpf_pref_s4024o, %vpf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<24576xi8>, view<73728xi8>, view<36864xi8>, view<3072xi8>, buffer, offset, offset, offset, offset, buffer)
   }
   kernel.launch @wy_wmma_stage2_m(%origins, %vpf_meta, %vpf_pref_t3976, %vpf_pref_t3987, %vpf_pref_t3998, %vpf_pref_t4013, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge, %arena, %vpf_pref_s4024o, %vpf_pairs, %vpf_sso_27, %vpf_save_sn, %vpf_pref_t4022, %vpf_gdpBase27_0) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, buffer, offset, index, buffer, index)
@@ -250178,7 +250182,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   %vpf_gdpBase28_0 = index.constant 0 : index
   %vpf_sso_28 = index.constant 27899904 : offset
   command.concurrent {
-    kernel.launch @wy_wmma_stage1_m(%vpf_meta, %vpf_pref_t4116, %vpf_pref_t4127, %vpf_pref_t4153, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+    kernel.launch @wy_wmma_stage1_m[%vpf_wy_spans](%vpf_meta, %vpf_pref_t4116, %vpf_pref_t4127, %vpf_pref_t4153, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge) : [index](buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
     kernel.launch @nemo_gdp_pf(%origins, %vpf_meta, %vpf_pref_t4112, %vpf_pref_t4123, %vpf_pref_t4134, %vpf_pref_t4153, %vpf_pref_t4158, %w990, %w992, %w994, %w1000, %arena, %vpf_pref_s4119o, %vpf_pref_s4130o, %vpf_pref_s4141o, %vpf_pref_s4164o, %vpf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<24576xi8>, view<73728xi8>, view<36864xi8>, view<3072xi8>, buffer, offset, offset, offset, offset, buffer)
   }
   kernel.launch @wy_wmma_stage2_m(%origins, %vpf_meta, %vpf_pref_t4116, %vpf_pref_t4127, %vpf_pref_t4138, %vpf_pref_t4153, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge, %arena, %vpf_pref_s4164o, %vpf_pairs, %vpf_sso_28, %vpf_save_sn, %vpf_pref_t4162, %vpf_gdpBase28_0) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, buffer, offset, index, buffer, index)
@@ -250384,7 +250388,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   %vpf_gdpBase29_0 = index.constant 0 : index
   %vpf_sso_29 = index.constant 28889088 : offset
   command.concurrent {
-    kernel.launch @wy_wmma_stage1_m(%vpf_meta, %vpf_pref_t4294, %vpf_pref_t4305, %vpf_pref_t4331, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+    kernel.launch @wy_wmma_stage1_m[%vpf_wy_spans](%vpf_meta, %vpf_pref_t4294, %vpf_pref_t4305, %vpf_pref_t4331, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge) : [index](buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
     kernel.launch @nemo_gdp_pf(%origins, %vpf_meta, %vpf_pref_t4290, %vpf_pref_t4301, %vpf_pref_t4312, %vpf_pref_t4331, %vpf_pref_t4336, %w1032, %w1034, %w1036, %w1042, %arena, %vpf_pref_s4297o, %vpf_pref_s4308o, %vpf_pref_s4319o, %vpf_pref_s4342o, %vpf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<24576xi8>, view<73728xi8>, view<36864xi8>, view<3072xi8>, buffer, offset, offset, offset, offset, buffer)
   }
   kernel.launch @wy_wmma_stage2_m(%origins, %vpf_meta, %vpf_pref_t4294, %vpf_pref_t4305, %vpf_pref_t4316, %vpf_pref_t4331, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge, %arena, %vpf_pref_s4342o, %vpf_pairs, %vpf_sso_29, %vpf_save_sn, %vpf_pref_t4340, %vpf_gdpBase29_0) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, buffer, offset, index, buffer, index)
@@ -250522,7 +250526,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   %vpf_gdpBase30_0 = index.constant 0 : index
   %vpf_sso_30 = index.constant 29878272 : offset
   command.concurrent {
-    kernel.launch @wy_wmma_stage1_m(%vpf_meta, %vpf_pref_t4434, %vpf_pref_t4445, %vpf_pref_t4471, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+    kernel.launch @wy_wmma_stage1_m[%vpf_wy_spans](%vpf_meta, %vpf_pref_t4434, %vpf_pref_t4445, %vpf_pref_t4471, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge) : [index](buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
     kernel.launch @nemo_gdp_pf(%origins, %vpf_meta, %vpf_pref_t4430, %vpf_pref_t4441, %vpf_pref_t4452, %vpf_pref_t4471, %vpf_pref_t4476, %w1066, %w1068, %w1070, %w1076, %arena, %vpf_pref_s4437o, %vpf_pref_s4448o, %vpf_pref_s4459o, %vpf_pref_s4482o, %vpf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<24576xi8>, view<73728xi8>, view<36864xi8>, view<3072xi8>, buffer, offset, offset, offset, offset, buffer)
   }
   kernel.launch @wy_wmma_stage2_m(%origins, %vpf_meta, %vpf_pref_t4434, %vpf_pref_t4445, %vpf_pref_t4456, %vpf_pref_t4471, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge, %arena, %vpf_pref_s4482o, %vpf_pairs, %vpf_sso_30, %vpf_save_sn, %vpf_pref_t4480, %vpf_gdpBase30_0) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, buffer, offset, index, buffer, index)
@@ -250610,7 +250614,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   %vpf_gdpBase31_0 = index.constant 0 : index
   %vpf_sso_31 = index.constant 30867456 : offset
   command.concurrent {
-    kernel.launch @wy_wmma_stage1_m(%vpf_meta, %vpf_pref_t4526, %vpf_pref_t4537, %vpf_pref_t4563, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+    kernel.launch @wy_wmma_stage1_m[%vpf_wy_spans](%vpf_meta, %vpf_pref_t4526, %vpf_pref_t4537, %vpf_pref_t4563, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge) : [index](buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
     kernel.launch @nemo_gdp_pf(%origins, %vpf_meta, %vpf_pref_t4522, %vpf_pref_t4533, %vpf_pref_t4544, %vpf_pref_t4563, %vpf_pref_t4568, %w1089, %w1091, %w1093, %w1099, %arena, %vpf_pref_s4529o, %vpf_pref_s4540o, %vpf_pref_s4551o, %vpf_pref_s4574o, %vpf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<24576xi8>, view<73728xi8>, view<36864xi8>, view<3072xi8>, buffer, offset, offset, offset, offset, buffer)
   }
   kernel.launch @wy_wmma_stage2_m(%origins, %vpf_meta, %vpf_pref_t4526, %vpf_pref_t4537, %vpf_pref_t4548, %vpf_pref_t4563, %vpf_wy_M, %vpf_wy_A, %vpf_wy_gt, %vpf_wy_ge, %arena, %vpf_pref_s4574o, %vpf_pairs, %vpf_sso_31, %vpf_save_sn, %vpf_pref_t4572, %vpf_gdpBase31_0) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, buffer, offset, index, buffer, index)

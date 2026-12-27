@@ -26,8 +26,8 @@ HQ_OFF, HK_OFF, HV_OFF, ST_OFF, LANE_BYTES = 0, 36864, 147456, 202752, 989184
 def check_graph(src):
     sizes = dict(re.findall(r"(%\w+) = index.constant (\d+) : offset", src))
     calls = re.findall(r"kernel.launch @pp_res_dual_pack\(([^)]+)\)", src)
-    stages = re.findall(r"kernel.launch @(" + "|".join((WY1, WY2, NORM)) + r")\(([^)]+)\)", src)
-    for path in ("apf", "vpf"):
+    stages = re.findall(r"kernel.launch @(" + "|".join((WY1, WY2, NORM)) + r")(?:\[%\w+\])?\(([^)]+)\)", src)
+    for path, meta in (("apf", "%metadata"), ("vpf", "%vpf_meta")):
         packs = [call.split(", ")[9] for call in calls if f"%{path}_" in call]
         assert len(set(packs)) == len(packs) == 28
         for pack in packs:
@@ -43,12 +43,17 @@ def check_graph(src):
             assert first == second[:3] + second[4:9]
             assert second[13] == f"%{path}_save_sn" and second[14] == norm[0]
             assert norm[3:5] == [f"%{path}_dense64_x", f"%{path}_tmeta"]
-            assert len(norm) == 5 or norm[5:] == ["%metadata" if path == "apf" else "%vpf_meta"]
+            assert first[0] == meta
+            assert len(norm) == 5 or norm[5:] == [meta]
 
 
 def _extract_kernel(src, name):
     start = src.index(f'kernel.def export("{name}")')
-    return src[start:src.index("\n}", src.index("} launch(", start))+2]
+    k = src[start:src.index("\n}", src.index("} launch(", start))+2]
+    if name == WY1 and f"@{name}(%count: index)" in k:
+        # Test cases allocate four spans. Supply the same shape to the launch grid.
+        k = k.replace("(%count: index) {", "() {\n  %count = index.constant 4 : index")
+    return k
 
 
 def _inline_const(k, arg, dtype, val, anchor):
