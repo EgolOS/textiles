@@ -2450,6 +2450,7 @@ func.def @a_tj_escape(%text: buffer) -> (buffer) {
   %apos32 = scalar.constant 39 : i32
   %lt32 = scalar.constant 60 : i32
   %gt32 = scalar.constant 62 : i32
+  %c127 = scalar.constant 127 : i32
   %sp32 = scalar.constant 32 : i32
   %x80 = scalar.constant 128 : i32
   %xE0 = scalar.constant 224 : i32
@@ -2502,6 +2503,7 @@ func.def @a_tj_escape(%text: buffer) -> (buffer) {
         scf.yield %q2 : offset
       } else {
         %is_ctrl = scalar.cmpi ult, %byte, %sp32 : i32
+        %is_del = scalar.cmpi eq, %byte, %c127 : i32
         %is_amp = scalar.cmpi eq, %byte, %amp32 : i32
         %is_apos = scalar.cmpi eq, %byte, %apos32 : i32
         %is_lt = scalar.cmpi eq, %byte, %lt32 : i32
@@ -2509,7 +2511,8 @@ func.def @a_tj_escape(%text: buffer) -> (buffer) {
         %h1 = scalar.ori %is_amp, %is_apos : i1
         %h2 = scalar.ori %is_lt, %is_gt : i1
         %hh = scalar.ori %h1, %h2 : i1
-        %need = scalar.ori %is_ctrl, %hh : i1
+        %ctl2 = scalar.ori %is_ctrl, %is_del : i1
+        %need = scalar.ori %ctl2, %hh : i1
         %ow = scf.if %need -> (offset) {
           %pos = func.call @a_tj_u4(%output, %o, %byte) : (buffer, offset, i32) -> (offset)
           scf.yield %pos : offset
