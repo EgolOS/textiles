@@ -287084,6 +287084,10 @@ command.def public @llm_mtp_propose() launch(%r0: buffer, %r1: buffer, %r2: buff
   %p1_nm = buffer.alloca<global> align(256) %p1_nm_b : buffer
   %p1_go_b = index.constant 4 : offset
   %p1_go = buffer.alloca<global> align(256) %p1_go_b : buffer
+  %p1_skv_cross_b = index.constant 4 : offset
+  %p1_skv_cross = buffer.alloca<global> align(256) %p1_skv_cross_b : buffer
+  %p1_skv_patch_b = index.constant 4 : offset
+  %p1_skv_patch = buffer.alloca<global> align(256) %p1_skv_patch_b : buffer
   %p1_conf_b = index.constant 4 : offset
   %p1_conf = buffer.alloca<global> align(256) %p1_conf_b : buffer
   %p1_s1 = index.constant 1 : index
@@ -287113,6 +287117,7 @@ command.def public @llm_mtp_propose() launch(%r0: buffer, %r1: buffer, %r2: buff
   kernel.launch @dsa1_carry_proj_knorm_r_g(%origins, %p1_dk, %iw5, %iw6, %arena, %p1_pos, %metadata, %p1_ic_off, %p1_nm) : (buffer, buffer, view<256xi8>, view<256xi8>, buffer, buffer, buffer, offset, buffer)
   kernel.launch @dsa1_carry_score_r_g(%origins, %p1_pos, %p1_iq, %p1_iw, %arena, %p1_isc, %metadata, %p1_ic_off, %p1_nm) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, buffer)
   kernel.launch @dsa1_select_k_g(%p1_pos, %p1_isc, %p1_idx, %p1_nm) : (buffer, buffer, buffer, buffer)
+  kernel.launch @stridekv_mtp_prep_1(%p1_pos, %p1_isc, %p1_idx, %p1_nm) : (buffer, buffer, buffer, buffer)
   }
   kernel.launch @dsa1_carry_append_r_g(%origins, %p1_pos, %p1_d14, %p1_d15, %arena, %arena, %metadata, %p1_k_off, %p1_v_off, %p1_nm) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, offset, buffer)
   }
@@ -287156,17 +287161,19 @@ command.def public @llm_mtp_propose() launch(%r0: buffer, %r1: buffer, %r2: buff
   command.concurrent {
   kernel.launch @p1_fuse_dsa_g[%p1_row](%p1_d6, %mtp2, %p1_d13, %mtp0, %p1_d14, %mtp3, %p1_d15, %p1_go) : [buffer](buffer, view<7077888xi8>, buffer, view<442368xi8>, buffer, view<442368xi8>, buffer, buffer)
   command.serial {
-  kernel.launch @dsa1_proj_qnorm_g(%p1_d6, %iw0, %iw1, %p1_qin, %p1_go) : (buffer, view<6144xi8>, view<6144xi8>, buffer, buffer)
-  kernel.launch @dsa1_proj_q_g(%p1_qin, %iw2, %p1_iq, %p1_go) : (buffer, view<3145728xi8>, buffer, buffer)
+  kernel.launch @stridekv_mtp_cross_gate_1(%p1_pos, %p1_go, %p1_s1, %p1_skv_cross, %p1_skv_patch) : (buffer, buffer, index, buffer, buffer)
+  kernel.launch @dsa1_proj_qnorm_g(%p1_d6, %iw0, %iw1, %p1_qin, %p1_skv_cross) : (buffer, view<6144xi8>, view<6144xi8>, buffer, buffer)
+  kernel.launch @dsa1_proj_q_g(%p1_qin, %iw2, %p1_iq, %p1_skv_cross) : (buffer, view<3145728xi8>, buffer, buffer)
+  kernel.launch @dsa1_proj_weights_g(%p1_d6, %iw4, %p1_iw, %p1_skv_cross) : (buffer, view<24576xi8>, buffer, buffer)
   }
   kernel.launch @dsa1_proj_k_g(%p1_d6, %iw3, %p1_dk, %p1_go) : (buffer, view<786432xi8>, buffer, buffer)
-  kernel.launch @dsa1_proj_weights_g(%p1_d6, %iw4, %p1_iw, %p1_go) : (buffer, view<24576xi8>, buffer, buffer)
   }
   command.concurrent {
   command.serial {
   kernel.launch @dsa1_carry_proj_knorm_r_g(%origins, %p1_dk, %iw5, %iw6, %arena, %p1_pos, %metadata, %p1_ic_off, %p1_go) : (buffer, buffer, view<256xi8>, view<256xi8>, buffer, buffer, buffer, offset, buffer)
-  kernel.launch @dsa1_carry_score_r_g(%origins, %p1_pos, %p1_iq, %p1_iw, %arena, %p1_isc, %metadata, %p1_ic_off, %p1_go) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, buffer)
-  kernel.launch @dsa1_select_k_g(%p1_pos, %p1_isc, %p1_idx, %p1_go) : (buffer, buffer, buffer, buffer)
+  kernel.launch @dsa1_carry_score_r_g(%origins, %p1_pos, %p1_iq, %p1_iw, %arena, %p1_isc, %metadata, %p1_ic_off, %p1_skv_cross) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, buffer)
+  kernel.launch @dsa1_select_k_g(%p1_pos, %p1_isc, %p1_idx, %p1_skv_cross) : (buffer, buffer, buffer, buffer)
+  kernel.launch @stridekv_mtp_patch_1(%p1_pos, %p1_idx, %p1_skv_patch, %p1_s1) : (buffer, buffer, buffer, index)
   }
   kernel.launch @dsa1_carry_append_r_g(%origins, %p1_pos, %p1_d14, %p1_d15, %arena, %arena, %metadata, %p1_k_off, %p1_v_off, %p1_go) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, offset, buffer)
   }
@@ -287210,17 +287217,19 @@ command.def public @llm_mtp_propose() launch(%r0: buffer, %r1: buffer, %r2: buff
   command.concurrent {
   kernel.launch @p1_fuse_dsa_g[%p1_row](%p1_d6, %mtp2, %p1_d13, %mtp0, %p1_d14, %mtp3, %p1_d15, %p1_go) : [buffer](buffer, view<7077888xi8>, buffer, view<442368xi8>, buffer, view<442368xi8>, buffer, buffer)
   command.serial {
-  kernel.launch @dsa1_proj_qnorm_g(%p1_d6, %iw0, %iw1, %p1_qin, %p1_go) : (buffer, view<6144xi8>, view<6144xi8>, buffer, buffer)
-  kernel.launch @dsa1_proj_q_g(%p1_qin, %iw2, %p1_iq, %p1_go) : (buffer, view<3145728xi8>, buffer, buffer)
+  kernel.launch @stridekv_mtp_cross_gate_1(%p1_pos, %p1_go, %p1_s2, %p1_skv_cross, %p1_skv_patch) : (buffer, buffer, index, buffer, buffer)
+  kernel.launch @dsa1_proj_qnorm_g(%p1_d6, %iw0, %iw1, %p1_qin, %p1_skv_cross) : (buffer, view<6144xi8>, view<6144xi8>, buffer, buffer)
+  kernel.launch @dsa1_proj_q_g(%p1_qin, %iw2, %p1_iq, %p1_skv_cross) : (buffer, view<3145728xi8>, buffer, buffer)
+  kernel.launch @dsa1_proj_weights_g(%p1_d6, %iw4, %p1_iw, %p1_skv_cross) : (buffer, view<24576xi8>, buffer, buffer)
   }
   kernel.launch @dsa1_proj_k_g(%p1_d6, %iw3, %p1_dk, %p1_go) : (buffer, view<786432xi8>, buffer, buffer)
-  kernel.launch @dsa1_proj_weights_g(%p1_d6, %iw4, %p1_iw, %p1_go) : (buffer, view<24576xi8>, buffer, buffer)
   }
   command.concurrent {
   command.serial {
   kernel.launch @dsa1_carry_proj_knorm_r_g(%origins, %p1_dk, %iw5, %iw6, %arena, %p1_pos, %metadata, %p1_ic_off, %p1_go) : (buffer, buffer, view<256xi8>, view<256xi8>, buffer, buffer, buffer, offset, buffer)
-  kernel.launch @dsa1_carry_score_r_g(%origins, %p1_pos, %p1_iq, %p1_iw, %arena, %p1_isc, %metadata, %p1_ic_off, %p1_go) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, buffer)
-  kernel.launch @dsa1_select_k_g(%p1_pos, %p1_isc, %p1_idx, %p1_go) : (buffer, buffer, buffer, buffer)
+  kernel.launch @dsa1_carry_score_r_g(%origins, %p1_pos, %p1_iq, %p1_iw, %arena, %p1_isc, %metadata, %p1_ic_off, %p1_skv_cross) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, buffer)
+  kernel.launch @dsa1_select_k_g(%p1_pos, %p1_isc, %p1_idx, %p1_skv_cross) : (buffer, buffer, buffer, buffer)
+  kernel.launch @stridekv_mtp_patch_1(%p1_pos, %p1_idx, %p1_skv_patch, %p1_s2) : (buffer, buffer, buffer, index)
   }
   kernel.launch @dsa1_carry_append_r_g(%origins, %p1_pos, %p1_d14, %p1_d15, %arena, %arena, %metadata, %p1_k_off, %p1_v_off, %p1_go) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, offset, buffer)
   }
@@ -287264,17 +287273,19 @@ command.def public @llm_mtp_propose() launch(%r0: buffer, %r1: buffer, %r2: buff
   command.concurrent {
   kernel.launch @p1_fuse_dsa_g[%p1_row](%p1_d6, %mtp2, %p1_d13, %mtp0, %p1_d14, %mtp3, %p1_d15, %p1_go) : [buffer](buffer, view<7077888xi8>, buffer, view<442368xi8>, buffer, view<442368xi8>, buffer, buffer)
   command.serial {
-  kernel.launch @dsa1_proj_qnorm_g(%p1_d6, %iw0, %iw1, %p1_qin, %p1_go) : (buffer, view<6144xi8>, view<6144xi8>, buffer, buffer)
-  kernel.launch @dsa1_proj_q_g(%p1_qin, %iw2, %p1_iq, %p1_go) : (buffer, view<3145728xi8>, buffer, buffer)
+  kernel.launch @stridekv_mtp_cross_gate_1(%p1_pos, %p1_go, %p1_s3, %p1_skv_cross, %p1_skv_patch) : (buffer, buffer, index, buffer, buffer)
+  kernel.launch @dsa1_proj_qnorm_g(%p1_d6, %iw0, %iw1, %p1_qin, %p1_skv_cross) : (buffer, view<6144xi8>, view<6144xi8>, buffer, buffer)
+  kernel.launch @dsa1_proj_q_g(%p1_qin, %iw2, %p1_iq, %p1_skv_cross) : (buffer, view<3145728xi8>, buffer, buffer)
+  kernel.launch @dsa1_proj_weights_g(%p1_d6, %iw4, %p1_iw, %p1_skv_cross) : (buffer, view<24576xi8>, buffer, buffer)
   }
   kernel.launch @dsa1_proj_k_g(%p1_d6, %iw3, %p1_dk, %p1_go) : (buffer, view<786432xi8>, buffer, buffer)
-  kernel.launch @dsa1_proj_weights_g(%p1_d6, %iw4, %p1_iw, %p1_go) : (buffer, view<24576xi8>, buffer, buffer)
   }
   command.concurrent {
   command.serial {
   kernel.launch @dsa1_carry_proj_knorm_r_g(%origins, %p1_dk, %iw5, %iw6, %arena, %p1_pos, %metadata, %p1_ic_off, %p1_go) : (buffer, buffer, view<256xi8>, view<256xi8>, buffer, buffer, buffer, offset, buffer)
-  kernel.launch @dsa1_carry_score_r_g(%origins, %p1_pos, %p1_iq, %p1_iw, %arena, %p1_isc, %metadata, %p1_ic_off, %p1_go) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, buffer)
-  kernel.launch @dsa1_select_k_g(%p1_pos, %p1_isc, %p1_idx, %p1_go) : (buffer, buffer, buffer, buffer)
+  kernel.launch @dsa1_carry_score_r_g(%origins, %p1_pos, %p1_iq, %p1_iw, %arena, %p1_isc, %metadata, %p1_ic_off, %p1_skv_cross) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, buffer)
+  kernel.launch @dsa1_select_k_g(%p1_pos, %p1_isc, %p1_idx, %p1_skv_cross) : (buffer, buffer, buffer, buffer)
+  kernel.launch @stridekv_mtp_patch_1(%p1_pos, %p1_idx, %p1_skv_patch, %p1_s3) : (buffer, buffer, buffer, index)
   }
   kernel.launch @dsa1_carry_append_r_g(%origins, %p1_pos, %p1_d14, %p1_d15, %arena, %arena, %metadata, %p1_k_off, %p1_v_off, %p1_go) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, offset, buffer)
   }
@@ -287318,17 +287329,19 @@ command.def public @llm_mtp_propose() launch(%r0: buffer, %r1: buffer, %r2: buff
   command.concurrent {
   kernel.launch @p1_fuse_dsa_g[%p1_row](%p1_d6, %mtp2, %p1_d13, %mtp0, %p1_d14, %mtp3, %p1_d15, %p1_go) : [buffer](buffer, view<7077888xi8>, buffer, view<442368xi8>, buffer, view<442368xi8>, buffer, buffer)
   command.serial {
-  kernel.launch @dsa1_proj_qnorm_g(%p1_d6, %iw0, %iw1, %p1_qin, %p1_go) : (buffer, view<6144xi8>, view<6144xi8>, buffer, buffer)
-  kernel.launch @dsa1_proj_q_g(%p1_qin, %iw2, %p1_iq, %p1_go) : (buffer, view<3145728xi8>, buffer, buffer)
+  kernel.launch @stridekv_mtp_cross_gate_1(%p1_pos, %p1_go, %p1_s4, %p1_skv_cross, %p1_skv_patch) : (buffer, buffer, index, buffer, buffer)
+  kernel.launch @dsa1_proj_qnorm_g(%p1_d6, %iw0, %iw1, %p1_qin, %p1_skv_cross) : (buffer, view<6144xi8>, view<6144xi8>, buffer, buffer)
+  kernel.launch @dsa1_proj_q_g(%p1_qin, %iw2, %p1_iq, %p1_skv_cross) : (buffer, view<3145728xi8>, buffer, buffer)
+  kernel.launch @dsa1_proj_weights_g(%p1_d6, %iw4, %p1_iw, %p1_skv_cross) : (buffer, view<24576xi8>, buffer, buffer)
   }
   kernel.launch @dsa1_proj_k_g(%p1_d6, %iw3, %p1_dk, %p1_go) : (buffer, view<786432xi8>, buffer, buffer)
-  kernel.launch @dsa1_proj_weights_g(%p1_d6, %iw4, %p1_iw, %p1_go) : (buffer, view<24576xi8>, buffer, buffer)
   }
   command.concurrent {
   command.serial {
   kernel.launch @dsa1_carry_proj_knorm_r_g(%origins, %p1_dk, %iw5, %iw6, %arena, %p1_pos, %metadata, %p1_ic_off, %p1_go) : (buffer, buffer, view<256xi8>, view<256xi8>, buffer, buffer, buffer, offset, buffer)
-  kernel.launch @dsa1_carry_score_r_g(%origins, %p1_pos, %p1_iq, %p1_iw, %arena, %p1_isc, %metadata, %p1_ic_off, %p1_go) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, buffer)
-  kernel.launch @dsa1_select_k_g(%p1_pos, %p1_isc, %p1_idx, %p1_go) : (buffer, buffer, buffer, buffer)
+  kernel.launch @dsa1_carry_score_r_g(%origins, %p1_pos, %p1_iq, %p1_iw, %arena, %p1_isc, %metadata, %p1_ic_off, %p1_skv_cross) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, buffer)
+  kernel.launch @dsa1_select_k_g(%p1_pos, %p1_isc, %p1_idx, %p1_skv_cross) : (buffer, buffer, buffer, buffer)
+  kernel.launch @stridekv_mtp_patch_1(%p1_pos, %p1_idx, %p1_skv_patch, %p1_s4) : (buffer, buffer, buffer, index)
   }
   kernel.launch @dsa1_carry_append_r_g(%origins, %p1_pos, %p1_d14, %p1_d15, %arena, %arena, %metadata, %p1_k_off, %p1_v_off, %p1_go) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, offset, buffer)
   }
@@ -294517,3 +294530,181 @@ command.def public @llm_seam() launch(%weights: buffer, %residual: buffer, %meta
 
   command.return
 }
+
+
+// [stridekv-tier1] Move the 4 lowest-scoring entries of Step 0's top-2048
+// drafter indices into slots [2044..2047] so Steps 1..4 can patch newly
+// drafted positions without evicting attention sinks, local context, or needles.
+kernel.def export("stridekv_mtp_prep_1") @stridekv_mtp_prep_1() {
+  %c1 = index.constant 1 : index
+  %wg = index.constant 256 : index
+  kernel.launch.config workgroups(%c1, %c1, %c1) workgroup_size(%wg, %c1, %c1) : index
+} launch(%pos: buffer, %scores: buffer, %indices: buffer, %gate: buffer) {
+  %o0 = index.constant 0 : offset
+  %gv = buffer.view %gate[%o0] : buffer -> view<1xi32>
+  %g = view.load %gv[0] : view<1xi32> -> i32
+  %z32 = scalar.constant 0 : i32
+  %go0 = scalar.cmpi ne, %g, %z32 : i32
+  %pv = buffer.view %pos[%o0] : buffer -> view<1xi32>
+  %p = view.load %pv[0] : view<1xi32> -> i32
+  %c2048_32 = scalar.constant 2048 : i32
+  %is_sp = scalar.cmpi sge, %p, %c2048_32 : i32
+  %run = scalar.andi %go0, %is_sp : i1
+  scf.if %run {
+    %lds_b = index.constant 16384 : offset
+    %lds = buffer.alloca<workgroup> align(16) %lds_b : buffer
+    %o_sc = index.constant 8192 : offset
+    %lds_id = buffer.view %lds[%o0] : buffer -> view<2048xi32>
+    %lds_sc = buffer.view %lds[%o_sc] : buffer -> view<2048xf32>
+    %iv = buffer.view %indices[%o0] : buffer -> view<1x2048xi32>
+    %sv = buffer.view %scores[%o0] : buffer -> view<1x1048576xf32>
+    %tid = kernel.workitem.id<x> : index
+    %i0 = index.constant 0 : index
+    %i1 = index.constant 1 : index
+    %i4 = index.constant 4 : index
+    %i8 = index.constant 8 : index
+    %i256 = index.constant 256 : index
+    %i2048 = index.constant 2048 : index
+    %c0_32 = scalar.constant 0 : i32
+    %max_id = scalar.constant 1048575 : i32
+    %big_f = scalar.constant 3.4028234e38 : f32
+    %ninf_f = scalar.constant -3.4028234e38 : f32
+    scf.for %t = [%i0 to %i8 step %i1] {
+      %off_j = index.mul %t, %i256 : index
+      %j = index.add %tid, %off_j : index
+      %jb = index.assume %j [range(%j, 0, 2047)] : index
+      %id = view.load %iv[0, %jb] : view<1x2048xi32> -> i32
+      %valid = scalar.cmpi sge, %id, %c0_32 : i32
+      %cl0 = scalar.maxsi %id, %c0_32 : i32
+      %cl1 = scalar.minsi %cl0, %max_id : i32
+      %clb = scalar.assume %cl1 [range(%cl1, 0, 1048575)] : i32
+      %idi = index.cast %clb : i32 to index
+      %raw_sc = view.load %sv[0, %idi] : view<1x1048576xf32> -> f32
+      %sc = scf.select %valid, %raw_sc, %big_f : f32
+      view.store %id, %lds_id[%jb] : i32, view<2048xi32>
+      view.store %sc, %lds_sc[%jb] : f32, view<2048xf32>
+    }
+    kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
+    %is_t0 = index.cmp eq, %tid, %i0 : index
+    scf.for %it = [%i0 to %i4 step %i1] {
+      %lim = index.sub %i2048, %it : index
+      %last = index.sub %lim, %i1 : index
+      %lastb = index.assume %last [range(%last, 2040, 2047)] : index
+      %loc_neg, %loc_j = scf.for %t = [%i0 to %i8 step %i1](%best_n = %ninf_f : f32, %best_j = %c2048_32 : i32) -> (f32, i32) {
+        %off_j = index.mul %t, %i256 : index
+        %j = index.add %tid, %off_j : index
+        %in_l = index.cmp ult, %j, %lim : index
+        %nb, %nj = scf.if %in_l -> (f32, i32) {
+          %jb = index.assume %j [range(%j, 0, 2047)] : index
+          %sc = view.load %lds_sc[%jb] : view<2048xf32> -> f32
+          %nsc = scalar.negf %sc : f32
+          %better = scalar.cmpf ogt, %nsc, %best_n : f32
+          %j32 = index.cast %jb : index to i32
+          %r_n = scf.select %better, %nsc, %best_n : f32
+          %r_j = scf.select %better, %j32, %best_j : i32
+          scf.yield %r_n, %r_j : f32, i32
+        } else {
+          scf.yield %best_n, %best_j : f32, i32
+        }
+        scf.yield %nb, %nj : f32, i32
+      }
+      %gmax = kernel.workgroup.reduce<maxnumf> %loc_neg : f32
+      %eq_g = scalar.cmpf oeq, %loc_neg, %gmax : f32
+      %cand = scf.select %eq_g, %loc_j, %c2048_32 : i32
+      %win32 = kernel.workgroup.reduce<minsi> %cand : i32
+      kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
+      scf.if %is_t0 {
+        %ok_w = scalar.cmpi slt, %win32, %c2048_32 : i32
+        scf.if %ok_w {
+          %wcl = scalar.maxsi %win32, %c0_32 : i32
+          %wb = scalar.assume %wcl [range(%wcl, 0, 2047)] : i32
+          %wi = index.cast %wb : i32 to index
+          %id_w = view.load %lds_id[%wi] : view<2048xi32> -> i32
+          %sc_w = view.load %lds_sc[%wi] : view<2048xf32> -> f32
+          %id_l = view.load %lds_id[%lastb] : view<2048xi32> -> i32
+          %sc_l = view.load %lds_sc[%lastb] : view<2048xf32> -> f32
+          view.store %id_l, %lds_id[%wi] : i32, view<2048xi32>
+          view.store %sc_l, %lds_sc[%wi] : f32, view<2048xf32>
+          view.store %id_w, %lds_id[%lastb] : i32, view<2048xi32>
+          view.store %sc_w, %lds_sc[%lastb] : f32, view<2048xf32>
+        }
+      }
+      kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
+    }
+    scf.for %t = [%i0 to %i8 step %i1] {
+      %off_j = index.mul %t, %i256 : index
+      %j = index.add %tid, %off_j : index
+      %jb = index.assume %j [range(%j, 0, 2047)] : index
+      %id = view.load %lds_id[%jb] : view<2048xi32> -> i32
+      view.store %id, %iv[0, %jb] : i32, view<1x2048xi32>
+    }
+  }
+  kernel.return
+}
+
+// [stridekv-tier1] Detect draft chains crossing position 2048 (Step 0 started at 2044..2047).
+// When crossing (p >= 2048 && p - step_k < 2048), cross_go = 1 runs exact full indexer refresh
+// (preserving recent positions 2044..2047) and patch_go = 0 skips tail patching.
+// Otherwise cross_go = 0 skips qnorm/q/weights/score/select_k and patch_go = 1 appends/patches.
+kernel.def export("stridekv_mtp_cross_gate_1") @stridekv_mtp_cross_gate_1() {
+  %c1 = index.constant 1 : index
+  kernel.launch.config workgroups(%c1, %c1, %c1) workgroup_size(%c1, %c1, %c1) : index
+} launch(%pos: buffer, %gate: buffer, %step_k: index, %cross_go: buffer, %patch_go: buffer) {
+  %o0 = index.constant 0 : offset
+  %gv = buffer.view %gate[%o0] : buffer -> view<1xi32>
+  %cgv = buffer.view %cross_go[%o0] : buffer -> view<1xi32>
+  %pgv = buffer.view %patch_go[%o0] : buffer -> view<1xi32>
+  %g = view.load %gv[0] : view<1xi32> -> i32
+  %z32 = scalar.constant 0 : i32
+  %c1_32 = scalar.constant 1 : i32
+  %go = scalar.cmpi ne, %g, %z32 : i32
+  scf.if %go {
+    %pv = buffer.view %pos[%o0] : buffer -> view<1xi32>
+    %p = view.load %pv[0] : view<1xi32> -> i32
+    %k32 = index.cast %step_k : index to i32
+    %p0 = scalar.subi %p, %k32 : i32
+    %c2048 = scalar.constant 2048 : i32
+    %p_ge = scalar.cmpi sge, %p, %c2048 : i32
+    %p0_lt = scalar.cmpi slt, %p0, %c2048 : i32
+    %cross = scalar.andi %p_ge, %p0_lt : i1
+    %cv = scf.select %cross, %c1_32, %z32 : i32
+    %pv_o = scf.select %cross, %z32, %c1_32 : i32
+    view.store %cv, %cgv[0] : i32, view<1xi32>
+    view.store %pv_o, %pgv[0] : i32, view<1xi32>
+  } else {
+    view.store %z32, %cgv[0] : i32, view<1xi32>
+    view.store %z32, %pgv[0] : i32, view<1xi32>
+  }
+  kernel.return
+}
+
+// [stridekv-tier1] Patch newly drafted position into %p1_idx on MTP Steps 1..4.
+kernel.def export("stridekv_mtp_patch_1") @stridekv_mtp_patch_1() {
+  %c1 = index.constant 1 : index
+  kernel.launch.config workgroups(%c1, %c1, %c1) workgroup_size(%c1, %c1, %c1) : index
+} launch(%pos: buffer, %indices: buffer, %gate: buffer, %step_k: index) {
+  %o0 = index.constant 0 : offset
+  %gv = buffer.view %gate[%o0] : buffer -> view<1xi32>
+  %g = view.load %gv[0] : view<1xi32> -> i32
+  %z32 = scalar.constant 0 : i32
+  %go = scalar.cmpi ne, %g, %z32 : i32
+  scf.if %go {
+    %pv = buffer.view %pos[%o0] : buffer -> view<1xi32>
+    %p = view.load %pv[0] : view<1xi32> -> i32
+    %ok = scalar.cmpi sge, %p, %z32 : i32
+    scf.if %ok {
+      %iv = buffer.view %indices[%o0] : buffer -> view<1x2048xi32>
+      %c2048_32 = scalar.constant 2048 : i32
+      %small = scalar.cmpi slt, %p, %c2048_32 : i32
+      %i2048 = index.constant 2048 : index
+      %tail = index.sub %i2048, %step_k : index
+      %pb = scalar.assume %p [range(%p, 0, 1048575)] : i32
+      %pi = index.cast %pb : i32 to index
+      %slot_raw = scf.select %small, %pi, %tail : index
+      %slot = index.assume %slot_raw [range(%slot_raw, 0, 2047)] : index
+      view.store %p, %iv[0, %slot] : i32, view<1x2048xi32>
+    }
+  }
+  kernel.return
+}
+
