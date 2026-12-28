@@ -85,8 +85,13 @@ func.def @tokenize_voxcpm2(%text: buffer) -> (buffer, i32) {
   %c3 = index.constant 3 : index
   %c4 = index.constant 4 : index
 
-  %cap_raw = scalar.constant 511 : i64
+  %cap_raw = scalar.constant 512 : i64
   %raw_buf, %raw_cnt64 = func.call @encode(%text, %z32, %cap_raw) : (buffer, i32, i64) -> (buffer, i64)
+  %max_raw = scalar.constant 511 : i64
+  %raw_fits = scalar.cmpi ule, %raw_cnt64, %max_raw : i64
+  %raw_fits32 = scalar.extui %raw_fits : i1 to i32
+  %tok_limit_err = buffer.constant utf8("VoxCPM2 text prompt exceeds maximum of 511 tokens after CJK expansion") : buffer
+  func.call @require(%raw_fits32, %tok_limit_err) : (i32, buffer)
   %raw_cnt_b = scalar.assume %raw_cnt64 [range(%raw_cnt64, 0, 511)] : i64
   %raw_cnt = index.cast %raw_cnt_b : i64 to index
   %raw_view_n = index.max %raw_cnt, %c1 : index
@@ -293,32 +298,27 @@ func.def @tokenize_voxcpm2(%text: buffer) -> (buffer, i32) {
 
       %c32_lim = index.constant 32 : index
       %next_out = scf.if %expanded -> (index) {
+        %need_end = index.add %out_n, %exp_cnt : index
+        %exp_fits = index.cmp ule, %need_end, %max_out : index
+        %exp_fits32 = scalar.extui %exp_fits : i1 to i32
+        func.call @require(%exp_fits32, %tok_limit_err) : (i32, buffer)
         %nout = scf.for %k = [%c0 to %exp_cnt step %c1](%cur = %out_n : index) -> (index) {
-          %room = index.cmp ult, %cur, %max_out : index
-          %nc = scf.if %room -> (index) {
-            %kb = index.assume %k [ge(%k, 0), lt(%k, %c32_lim)] : index
-            %cb = index.assume %cur [ge(%cur, 0), lt(%cur, %max_out)] : index
-            %cid = view.load %tmp_ids_v[%kb] : view<32xi32> -> i32
-            view.store %cid, %out_view[%cb] : i32, view<512xi32>
-            %inc = index.add %cb, %c1 : index
-            scf.yield %inc : index
-          } else {
-            scf.yield %cur : index
-          }
-          scf.yield %nc : index
+          %kb = index.assume %k [ge(%k, 0), lt(%k, %c32_lim)] : index
+          %cb = index.assume %cur [ge(%cur, 0), lt(%cur, %max_out)] : index
+          %cid = view.load %tmp_ids_v[%kb] : view<32xi32> -> i32
+          view.store %cid, %out_view[%cb] : i32, view<512xi32>
+          %inc = index.add %cb, %c1 : index
+          scf.yield %inc : index
         }
         scf.yield %nout : index
       } else {
         %room = index.cmp ult, %out_n, %max_out : index
-        %nc = scf.if %room -> (index) {
-          %ob = index.assume %out_n [ge(%out_n, 0), lt(%out_n, %max_out)] : index
-          view.store %tid, %out_view[%ob] : i32, view<512xi32>
-          %inc = index.add %ob, %c1 : index
-          scf.yield %inc : index
-        } else {
-          scf.yield %out_n : index
-        }
-        scf.yield %nc : index
+        %room32 = scalar.extui %room : i1 to i32
+        func.call @require(%room32, %tok_limit_err) : (i32, buffer)
+        %ob = index.assume %out_n [ge(%out_n, 0), lt(%out_n, %max_out)] : index
+        view.store %tid, %out_view[%ob] : i32, view<512xi32>
+        %inc = index.add %ob, %c1 : index
+        scf.yield %inc : index
       }
       scf.yield %next_out : index
     }
@@ -448,7 +448,7 @@ func.def public @prepare_voice(%model: buffer, %voice_slot: i64, %original_pcm: 
     %empty_err = buffer.constant utf8("VoxCPM2 voice upload contains no audio samples") : buffer
     func.call @require(%hf32, %empty_err) : (i32, buffer)
 
-    // Output 16 kHz sample count, clamped to 192 patches = 491,520 samples (30.72 s)
+    // Output 16 kHz sample count: reject clips exceeding 192 patches = 491,520 samples (30.72 s)
     %max_16k = scalar.constant 491520 : i64
     %n_in_f = scalar.sitofp %n_in : i64 to f64
     %sr_in_f = scalar.sitofp %sample_rate : i64 to f64
@@ -458,8 +458,11 @@ func.def public @prepare_voice(%model: buffer, %voice_slot: i64, %original_pcm: 
     %half_f = scalar.constant 0.5 : f64
     %n_out_r = scalar.addf %n_out_raw_f, %half_f : f64
     %n_out_raw = scalar.fptosi %n_out_r : f64 to i64
-    %n_out_lo = scalar.maxsi %n_out_raw, %c1_64 : i64
-    %n_16k64 = scalar.minsi %n_out_lo, %max_16k : i64
+    %len_ok = scalar.cmpi sle, %n_out_raw, %max_16k : i64
+    %len_ok32 = scalar.extui %len_ok : i1 to i32
+    %len_err = buffer.constant utf8("VoxCPM2 voice upload exceeds maximum duration of 30.72 s (491520 samples at 16 kHz)") : buffer
+    func.call @require(%len_ok32, %len_err) : (i32, buffer)
+    %n_16k64 = scalar.maxsi %n_out_raw, %c1_64 : i64
     %n_16k_b = scalar.assume %n_16k64 [range(%n_16k64, 1, 491520)] : i64
     %n_16k = index.cast %n_16k_b : i64 to index
     %n_16k32 = scalar.trunci %n_16k_b : i64 to i32

@@ -6,9 +6,9 @@ Native Loom `speech` v2 package for [`openbmb/VoxCPM2`](https://huggingface.co/o
 
 - **48 kHz Mono Studio Audio** (streaming 160 ms / 7,680-sample blocks via strictly causal `AudioVAEV2`)
 - **Zero-Shot TTS & Voice Design** (`voice="default"`): pass `(Voice description)Dialogue text` directly in `input`, or pass the voice/acting description in `instructions`.
-- **Controllable Voice Cloning** (`POST /v1/audio/voices` → `voice="<id>"`): upload any WAV/MP3/FLAC/PCM clip once (auto-mixed to mono & anti-aliased Hann-windowed sinc resampled to 16 kHz, then GPU-encoded into a resident conditioning slot); steer delivery with `instructions` (plain text style prompt or JSON `{"style": "...", "cfg_value": 2.0, "steps": 10}`).
+- **Controllable Voice Cloning** (`POST /v1/audio/voices` → `voice="<id>"`): upload any WAV/MP3/FLAC/PCM clip up to **30.72 s** (491,520 samples at 16 kHz; longer clips are rejected with HTTP 400) once (auto-mixed to mono & anti-aliased Hann-windowed sinc resampled to 16 kHz, then GPU-encoded into a resident conditioning slot); steer delivery with `instructions` (plain text style prompt or JSON `{"style": "...", "cfg_value": 2.0, "steps": 10}`).
 - **Ultimate Cloning (Ref + Continuation)**: pass `instructions='{"prompt_text": "<transcript of uploaded clip>", "mode": "ultimate"}'` (or `"continuation"`) to reproduce exact cadence, breathing, and emotional nuance.
-- **30 Languages** auto-detected from text (including CJK single-character expansion matching `VoxCPM2Tokenizer`).
+- **30 Languages** auto-detected from text (including CJK single-character expansion matching `VoxCPM2Tokenizer`; prompts exceeding **511 tokens** after CJK expansion, including `prompt_text` in continuation mode, are rejected with HTTP 400).
 - **Continuous Batched Decode (`B = 1..8`)**: up to 8 independent utterances (arbitrarily mixing Voice Design, Zero-Shot, Controllable Cloning, and Ultimate Cloning) step concurrently through shared weights with dynamic slot refill.
 
 ## Download the prepared package
