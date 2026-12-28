@@ -11,9 +11,19 @@ Native Loom `speech` v2 package for [`openbmb/VoxCPM2`](https://huggingface.co/o
 - **30 Languages** auto-detected from text (including CJK single-character expansion matching `VoxCPM2Tokenizer`).
 - **Continuous Batched Decode (`B = 1..8`)**: up to 8 independent utterances (arbitrarily mixing Voice Design, Zero-Shot, Controllable Cloning, and Ultimate Cloning) step concurrently through shared weights with dynamic slot refill.
 
-## Prepare weights
+## Download the prepared package
 
-`prepare_weights.py` requires PyTorch (CPU is sufficient), `safetensors`, `numpy`, and `tokenizers`. It keeps the 4.58 GB BF16 `model.safetensors` untouched (zero-copy) and writes `parameter/audiovae_v2_cl.safetensors`, `parameter/tokenizer_voxcpm2.json`, and `voice/default_voice.pcm`.
+[peonist-ai/voxcpm2-loom](https://huggingface.co/peonist-ai/voxcpm2-loom) holds the program with its weights already prepared (Apache-2.0). It needs no PyTorch.
+
+```bash
+hf download peonist-ai/voxcpm2-loom --local-dir "$HOME/models/voxcpm2-pkg"
+```
+
+Then go to [Run on halogen](#run-on-halogen).
+
+## Prepare the weights yourself (optional)
+
+`prepare_weights.py` requires PyTorch (CPU is sufficient), `safetensors`, and `numpy`. It keeps the 4.58 GB BF16 `model.safetensors` untouched (zero-copy) and writes `parameter/audiovae_v2_cl.safetensors`, `parameter/tokenizer_voxcpm2.json`, and `voice/default_voice.pcm`.
 
 ```bash
 hf download openbmb/VoxCPM2 \
