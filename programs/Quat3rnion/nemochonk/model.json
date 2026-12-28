@@ -59,6 +59,7 @@
         "program/vision_control.loom"
       ],
       "libraries": [
+        "motif/q4_0.loom",
         "motif/recurrent_fork.loom",
         "program/llm.loom",
         "program/vision_stages.loom",

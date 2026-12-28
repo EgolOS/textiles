@@ -1,0 +1,70 @@
+// In-place vectorized xIELU activation (Apertus non-gated FFN, llama.cpp ggml_xielu parity).
+//
+// Formula:
+//   x > 0 : alpha_p * x * x + beta * x
+//   else  : (expm1(min(x, eps)) - x) * alpha_n + beta * x
+// Uses 5th-order Taylor series for expm1(xmin) when |xmin| < 1/32, exp(xmin) - 1 otherwise.
+//
+// Tensor contract:
+//   - f: [tokens, n] F32 (updated in-place; n multiple of 4, 4 <= n <= 65536)
+//
+// Launch contract:
+//   - workgroups = (tokens, 1, 1)
+//   - workgroup_size = (256, 1, 1)  (0 B LDS, 4xf32 vectorized grid-stride)
+
+template.decl @activation.xielu_f32(%tokens: index, %n: index, %f: buffer, %alpha_n: f32, %alpha_p: f32, %beta: f32, %eps: f32)
+
+template.def<@activation.xielu_f32> device @k_activation_xielu_f32(%tokens_arg: index, %n_arg: index, %f: buffer, %alpha_n: f32, %alpha_p: f32, %beta: f32, %eps: f32) {
+  %tokens = index.assume %tokens_arg [range(%tokens_arg, 1, 8192)] : index
+  %n = index.assume %n_arg [range(%n_arg, 4, 65536), multiple_of(%n_arg, 4)] : index
+  %token_id = kernel.workgroup.id<x> : index
+  %token = index.assume %token_id [lt(%token_id, %tokens)] : index
+  %lane_id = kernel.workitem.id<x> : index
+  %lane = index.assume %lane_id [range(%lane_id, 0, 255)] : index
+  %zero = index.constant 0 : offset
+  %c4 = index.constant 4 : index
+  %c1024 = index.constant 1024 : index
+  %f_view = buffer.view %f[%zero] : buffer -> view<[%tokens]x[%n]xf32>
+  %first = index.mul %lane, %c4 : index
+  %zero_v = vector.splatf 0.0 : vector<4xf32>
+  %one_v = vector.splatf 1.0 : vector<4xf32>
+  %an_v = vector.splat %alpha_n : vector<4xf32>
+  %ap_v = vector.splat %alpha_p : vector<4xf32>
+  %bt_v = vector.splat %beta : vector<4xf32>
+  %eps_v = vector.splat %eps : vector<4xf32>
+  %small_v = vector.splatf 0.03125 : vector<4xf32>
+  %inv120_v = vector.splatf 0.00833333397674416 : vector<4xf32>
+  %inv24_v = vector.splatf 0.0416666679084301 : vector<4xf32>
+  %inv6_v = vector.splatf 0.1666666716337204 : vector<4xf32>
+  %half_v = vector.splatf 0.5 : vector<4xf32>
+  scf.for %c0v = [%first to %n step %c1024] {
+    %c = index.assume %c0v [range(%c0v, 0, 65532), multiple_of(%c0v, 4), lt(%c0v, %n)] : index
+    %x = vector.load %f_view[%token, %c] : view<[%tokens]x[%n]xf32> -> vector<4xf32>
+    %x2 = vector.mulf %x, %x : vector<4xf32>
+    %px = vector.mulf %ap_v, %x2 : vector<4xf32>
+    %bx = vector.mulf %bt_v, %x : vector<4xf32>
+    %pos = vector.addf %px, %bx : vector<4xf32>
+    %xmin = vector.minnumf %x, %eps_v : vector<4xf32>
+    %absx = vector.absf %xmin : vector<4xf32>
+    %is_small = vector.cmpf ogt, %small_v, %absx : vector<4xf32> -> vector<4xi1>
+    %t1 = vector.mulf %xmin, %inv120_v : vector<4xf32>
+    %t2 = vector.addf %inv24_v, %t1 : vector<4xf32>
+    %t3 = vector.mulf %xmin, %t2 : vector<4xf32>
+    %t4 = vector.addf %inv6_v, %t3 : vector<4xf32>
+    %t5 = vector.mulf %xmin, %t4 : vector<4xf32>
+    %t6 = vector.addf %half_v, %t5 : vector<4xf32>
+    %t7 = vector.mulf %xmin, %t6 : vector<4xf32>
+    %t8 = vector.addf %one_v, %t7 : vector<4xf32>
+    %taylor = vector.mulf %xmin, %t8 : vector<4xf32>
+    %ex = vector.expf<afn> %xmin : vector<4xf32>
+    %exm1 = vector.subf %ex, %one_v : vector<4xf32>
+    %em1 = vector.select %is_small, %taylor, %exm1 : vector<4xf32>
+    %inner = vector.subf %em1, %x : vector<4xf32>
+    %na = vector.mulf %an_v, %inner : vector<4xf32>
+    %neg = vector.addf %na, %bx : vector<4xf32>
+    %posmask = vector.cmpf ogt, %x, %zero_v : vector<4xf32> -> vector<4xi1>
+    %out = vector.select %posmask, %pos, %neg : vector<4xf32>
+    vector.store %out, %f_view[%token, %c] : vector<4xf32>, view<[%tokens]x[%n]xf32>
+  }
+  template.return
+}

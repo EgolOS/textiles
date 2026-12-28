@@ -7,6 +7,7 @@
     "linear/fp8_block",
     "norm_rope/wht",
     "moe/route_sort",
-    "runtime/recurrent_fork"
+    "runtime/recurrent_fork",
+    "runtime/ngram6"
   ]
 }

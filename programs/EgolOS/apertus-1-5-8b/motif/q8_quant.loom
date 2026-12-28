@@ -1,0 +1,131 @@
+// Activation quantization and dynamic F16 row-scaling templates for GGUF dot4i & WMMA paths.
+//
+// Templates:
+//   - @quant.f32_to_q8_1:
+//       Quantizes F32 activations [rows, width] into GGML Q8_1 blocks of 32 for vector.dot4i<s8s8>.
+//       Output layout in xq:
+//         [0 .. rows*width):           [rows, width/32, 8] i32 (packed 32xi8 per group)
+//         [rows*width .. end):         [rows, width/32, 2] f32 (f16-rounded scale d, sum(q))
+//       Launch: workgroups = (ceil((width/32)/64), rows, 1), workgroup_size = (64, 1, 1)
+//
+//   - @quant.row_scale_f16:
+//       Computes per-row power-of-two scale s = 2^-e (keeping max|x|*s <= 2^13 for F16 headroom)
+//       and stores scaled F16 row x16[r] = f16(x[r] * s) plus scales[r] = (s, 1/s).
+//       Launch: workgroups = (rows, 1, 1), workgroup_size = (256, 1, 1)
+
+template.decl @quant.f32_to_q8_1(%rows: index, %width: index, %x: buffer, %xq: buffer)
+template.decl @quant.row_scale_f16(%rows: index, %k: index, %x: buffer, %scales: buffer, %x16: buffer)
+
+template.def<@quant.f32_to_q8_1> device @k_quant_f32_to_q8_1(%rows_arg: index, %width_arg: index, %x_a: buffer, %xq_a: buffer) {
+  %x, %xq = buffer.assume.noalias %x_a, %xq_a : buffer, buffer
+  %rows = index.assume %rows_arg [range(%rows_arg, 1, 8192)] : index
+  %width = index.assume %width_arg [range(%width_arg, 32, 262144), multiple_of(%width_arg, 32)] : index
+  %zero = index.constant 0 : offset
+  %c0 = index.constant 0 : index
+  %c32 = index.constant 32 : index
+  %c64 = index.constant 64 : index
+  %zero_f = scalar.constant 0.0 : f32
+  %c127 = scalar.constant 127.0 : f32
+  %zero_i = scalar.constant 0 : i32
+  %zero8i = vector.splati 0 : vector<8xi32>
+  %ones8 = vector.splati 1 : vector<32xi8>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
+  %groups = index.div %width, %c32 : index
+  %wg = kernel.workgroup.id<x> : index
+  %row_id = kernel.workgroup.id<y> : index
+  %row = index.assume %row_id [lt(%row_id, %rows)] : index
+  %lane_id = kernel.workitem.id<x> : index
+  %lane = index.assume %lane_id [range(%lane_id, 0, 63)] : index
+  %gbase = index.mul %wg, %c64 : index
+  %gi = index.add %gbase, %lane : index
+  %ok = index.cmp ult, %gi, %groups : index
+  scf.if %ok {
+    %g = index.assume %gi [lt(%gi, %groups)] : index
+    %x_view = buffer.view %x[%zero] : buffer -> view<[%rows]x[%groups]x32xf32>
+    %q_view = buffer.view %xq[%zero] : buffer -> view<[%rows]x[%groups]x8xi32>
+    %m_bytes = index.cast %width : index to offset
+    %m_off = index.scale %rows, %m_bytes : index, offset -> offset
+    %m_view = buffer.view %xq[%m_off] : buffer -> view<[%rows]x[%groups]x2xf32>
+    %v = vector.load %x_view[%row, %g, %c0] : view<[%rows]x[%groups]x32xf32> -> vector<32xf32>
+    %a = vector.absf %v : vector<32xf32>
+    %amax = vector.reduce<maxnumf> %a, %zero_f : vector<32xf32>, f32
+    %d = scalar.divf %amax, %c127 : f32
+    %nz = scalar.cmpf one, %amax, %zero_f : f32
+    %dv = vector.splat %d : vector<32xf32>
+    %sc = vector.divf %v, %dv : vector<32xf32>
+    %rd = vector.roundf %sc : vector<32xf32>
+    %nzv = vector.splat %nz : vector<32xi1>
+    %rs = vector.select %nzv, %rd, %zero32 : vector<32xf32>
+    %q = vector.fptosi %rs : vector<32xf32> to vector<32xi8>
+    %qw = vector.bitcast %q : vector<32xi8> to vector<8xi32>
+    vector.store %qw, %q_view[%row, %g, %c0] : vector<8xi32>, view<[%rows]x[%groups]x8xi32>
+    %qs = vector.dot4i<s8s8> %q, %ones8, %zero8i : vector<32xi8>, vector<32xi8>, vector<8xi32>
+    %qsi = vector.reduce<addi> %qs, %zero_i : vector<8xi32>, i32
+    %qsf = scalar.sitofp %qsi : i32 to f32
+    %dh = scalar.fptrunc %d : f32 to f16
+    %da = scalar.extf %dh : f16 to f32
+    %meta = vector.from_elements %da, %qsf : vector<2xf32>
+    vector.store %meta, %m_view[%row, %g, %c0] : vector<2xf32>, view<[%rows]x[%groups]x2xf32>
+  }
+  template.return
+}
+
+template.def<@quant.row_scale_f16> device @k_quant_row_scale_f16(%rows_arg: index, %k_arg: index, %x_a: buffer, %scales_a: buffer, %x16_a: buffer) {
+  %x, %scales, %x16 = buffer.assume.noalias %x_a, %scales_a, %x16_a : buffer, buffer, buffer
+  %rows = index.assume %rows_arg [range(%rows_arg, 1, 2097152)] : index
+  %k = index.assume %k_arg [range(%k_arg, 256, 65536), multiple_of(%k_arg, 256)] : index
+  %row_id = kernel.workgroup.id<x> : index
+  %row = index.assume %row_id [lt(%row_id, %rows)] : index
+  %lane = kernel.workitem.id<x> : index
+  %zero = index.constant 0 : offset
+  %c0 = index.constant 0 : index
+  %c1 = index.constant 1 : index
+  %c256 = index.constant 256 : index
+  %zero_f = scalar.constant 0.0 : f32
+  %c4 = index.constant 4 : index
+  %k4 = index.div %k, %c4 : index
+  %x4_view = buffer.view %x[%zero] : buffer -> view<[%rows]x[%k4]x4xf32>
+  %h4_view = buffer.view %x16[%zero] : buffer -> view<[%rows]x[%k4]x4xf16>
+  %local = scf.for %c = [%lane to %k4 step %c256](%m = %zero_f : f32) -> (f32) {
+    %bc = index.assume %c [lt(%c, %k4)] : index
+    %v = vector.load %x4_view[%row, %bc, %c0] : view<[%rows]x[%k4]x4xf32> -> vector<4xf32>
+    %a = vector.absf %v : vector<4xf32>
+    %n = vector.reduce<maxnumf> %a, %m : vector<4xf32>, f32
+    scf.yield %n : f32
+  }
+  %maximum = kernel.workgroup.reduce<maxnumf> %local : f32
+  %bits = scalar.bitcast %maximum : f32 to i32
+  %c23 = scalar.constant 23 : i32
+  %c255 = scalar.constant 255 : i32
+  %shifted = scalar.shrui %bits, %c23 : i32
+  %biased = scalar.andi %shifted, %c255 : i32
+  %c127 = scalar.constant 127 : i32
+  %c13 = scalar.constant 13 : i32
+  %c0_i32 = scalar.constant 0 : i32
+  %c100 = scalar.constant 100 : i32
+  %unbiased = scalar.subi %biased, %c127 : i32
+  %raw_e = scalar.subi %unbiased, %c13 : i32
+  %positive = scalar.maxsi %raw_e, %c0_i32 : i32
+  %e = scalar.minsi %positive, %c100 : i32
+  %scale_exp = scalar.subi %c127, %e : i32
+  %inverse_exp = scalar.addi %c127, %e : i32
+  %scale_bits = scalar.shli %scale_exp, %c23 : i32
+  %inverse_bits = scalar.shli %inverse_exp, %c23 : i32
+  %scale = scalar.bitcast %scale_bits : i32 to f32
+  %inverse = scalar.bitcast %inverse_bits : i32 to f32
+  %scale4 = vector.splat %scale : vector<4xf32>
+  scf.for %c = [%lane to %k4 step %c256] {
+    %bc = index.assume %c [lt(%c, %k4)] : index
+    %v = vector.load %x4_view[%row, %bc, %c0] : view<[%rows]x[%k4]x4xf32> -> vector<4xf32>
+    %sv = vector.mulf %v, %scale4 : vector<4xf32>
+    %hv = vector.fptrunc %sv : vector<4xf32> to vector<4xf16>
+    vector.store %hv, %h4_view[%row, %bc, %c0] : vector<4xf16>, view<[%rows]x[%k4]x4xf16>
+  }
+  %first = index.cmp eq, %lane, %c0 : index
+  scf.if %first {
+    %s_view = buffer.view %scales[%zero] : buffer -> view<[%rows]x2xf32>
+    view.store %scale, %s_view[%row, %c0] : f32, view<[%rows]x2xf32>
+    view.store %inverse, %s_view[%row, %c1] : f32, view<[%rows]x2xf32>
+  }
+  template.return
+}

@@ -4,6 +4,7 @@
   "modules": [
     "linear/q4_k",
     "linear/vq12",
+    "linear/vq13",
     "norm_rope/mhc4",
     "moe/reduce"
   ]
