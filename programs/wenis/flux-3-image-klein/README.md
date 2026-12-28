@@ -1,6 +1,6 @@
 # FLUX.3 Image Klein (`wenis/flux-3-image-klein`)
 
-Native Loom `image` v1 (`render`) and `image` v2 (`edit`) program for Black Forest Labs' **FLUX.3 Image Klein** (`black-forest-labs/flux-3-image-klein`, distilled flow-map, `CFG = 1.0`, default 16 steps), tuned for **AMD Strix Halo (`gfx1151`)**.
+Native Loom `image` v2 program for Black Forest Labs' **FLUX.3 Image Klein** (`black-forest-labs/flux-3-image-klein`, distilled flow-map, `CFG = 1.0`, default 16 steps), supporting both text-to-image (`POST /v1/images/generations`) and multi-reference image editing (`POST /v1/images/edits`) out of the box on **AMD Strix Halo (`gfx1151`)**.
 
 ## Architecture
 
@@ -70,22 +70,13 @@ python3 prepare_weights.py --hf-dir ./weights --out-dir ./parameter
 
 ## Run on halogen
 
-Mount the prepared package directory as `HALOGEN_CHECKPOINT` (requires `halogen-flash-server` `0.25.0` or newer):
+Mount the prepared package directory as `HALOGEN_CHECKPOINT` (requires `halogen-flash-server` `0.25.0` or newer). The single `default` preset uses Loom `image` v2 and serves both `/v1/images/generations` and `/v1/images/edits` with per-request `steps` (1–50) and no extra flags:
 
 ```bash
-# Text-to-image (default preset, image v1 -> POST /v1/images/generations)
 podman run --rm --device /dev/kfd --device /dev/dri --group-add keep-groups \
   --security-opt seccomp=unconfined -p 127.0.0.1:8731:8731 \
   -v "$HOME/models/flux3-klein-pkg:/models/package:ro" \
   -e HALOGEN_CHECKPOINT=/models/package \
-  ghcr.io/peonist-ai/halogen-flash-server:latest
-
-# Text-to-image + multi-reference editing (edit preset, image v2 -> /v1/images/generations & /v1/images/edits)
-podman run --rm --device /dev/kfd --device /dev/dri --group-add keep-groups \
-  --security-opt seccomp=unconfined -p 127.0.0.1:8731:8731 \
-  -v "$HOME/models/flux3-klein-pkg:/models/package:ro" \
-  -e HALOGEN_CHECKPOINT=/models/package \
-  -e HALOGEN_LOOM_PRESET=edit \
   ghcr.io/peonist-ai/halogen-flash-server:latest
 ```
 
@@ -103,7 +94,7 @@ curl -sS -X POST http://127.0.0.1:8731/v1/images/generations \
   }' | jq -r '.data[0].b64_json' | base64 -d > espresso_1024.png
 ```
 
-### Image Editing / Multi-Reference (`HALOGEN_LOOM_PRESET=edit`)
+### Image Editing / Multi-Reference (`POST /v1/images/edits`)
 
 ```bash
 curl -sS -X POST http://127.0.0.1:8731/v1/images/edits \

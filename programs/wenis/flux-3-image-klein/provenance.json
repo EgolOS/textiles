@@ -76,6 +76,6 @@
       "license": "MIT"
     }
   ],
-  "loom_version": "0.3.0 (image v1 + v2)",
-  "tested_with": "loom-serve and halogen-flash-server 0.25.0 (image v1 render + image v2 edit, AMD Strix Halo gfx1151, 512x512 / 768x768 / 1024x768 / 1024x1024 / 1280x768)"
+  "loom_version": "0.3.0 (image v2)",
+  "tested_with": "halogen-flash-server 0.25.0 (image v2: /v1/images/generations + /v1/images/edits, per-request steps, AMD Strix Halo gfx1151)"
 }
