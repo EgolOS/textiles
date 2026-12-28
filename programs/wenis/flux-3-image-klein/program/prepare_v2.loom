@@ -133,8 +133,8 @@ func.def public @prepare_v2(%height: i64, %width: i64, %text: i64, %directory: b
   %cold_txt = scalar.constant 160 : i64
   %root = buffer.constant utf8("generate_image_v2_t2i") : buffer
   %stage0 = func.call @stage(%root, %zero64) : (buffer, i64) -> (i32)
-  // 6 GiB transient workspace ceiling (accommodates multi-ref I2I + 2048x2048)
-  %ws_limit = scalar.constant 6442450944 : i64
+  // 16 GiB transient workspace ceiling (accommodates 2048x2048 VAE decode ~12 GiB peak + multi-ref I2I)
+  %ws_limit = scalar.constant 17179869184 : i64
   func.call @workspace_limit(%stage0, %ws_limit) : (i32, i64)
   %k_h = buffer.constant utf8("flux3.height") : buffer
   %k_w = buffer.constant utf8("flux3.width") : buffer

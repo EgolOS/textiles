@@ -345,7 +345,7 @@ func.def public @prepare_batch_v2(%state: buffer, %tags: buffer, %ranges: buffer
     %a4 = scalar.ori %a3, %k5 : i64
     %tag = scalar.ori %a4, %rw16 : i64
 
-    %ws_limit = scalar.constant 6442450944 : i64
+    %ws_limit = scalar.constant 17179869184 : i64
     %k_h = buffer.constant utf8("flux3.height") : buffer
     %k_w = buffer.constant utf8("flux3.width") : buffer
     %k_t = buffer.constant utf8("flux3.txt_len") : buffer
