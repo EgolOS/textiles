@@ -1,6 +1,8 @@
 # NemoChonk Nano 95B-A7B Preview
 
 <!-- progression:start -->
+![NemoChonk single-stream decode went from 92.4 to 120.7 tokens per second, Dec 22–26, 2026.](../../../docs/progression/Quat3rnion/nemochonk-decode-c1.svg)
+
 ![NemoChonk aggregate decode went from 131.3 to 366.65 tokens per second, Dec 22–27, 2026.](../../../docs/progression/Quat3rnion/nemochonk-decode.svg)
 
 ![NemoChonk prefill at 32k went from 1,032.37 to 3,126.58 tokens per second, Dec 18–28, 2026.](../../../docs/progression/Quat3rnion/nemochonk-prefill.svg)
