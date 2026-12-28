@@ -39,7 +39,9 @@ In random-hash trellises (`QTIP`, `Proteus`), the $2^{R_{\text{step}}}$ outgoing
 
 ## 2. Native Fractional Bitrates & Coalesced Layouts ($V = 2$, `L = 12`)
 
-Because every trellis step emits **2 weights**, shifting $R_{\text{step}} \in \{3, 4, 5, 6\}$ bits per step yields clean half-bit rates with **1 `E4M3FN` scale per 128 weights (`+0.0625 bpw`)**:
+Because every trellis step emits **2 weights**, shifting $R_{\text{step}} \in \{3, 4, 5, 6\}$ bits per step yields clean half-bit rates with **1 `E4M3FN` scale per 128 weights (`+0.0625 bpw` when `K % 128 == 0`)**:
+
+*(Row-local alignment note: per-row `E4M3FN` scaling requires `ceil(K / 128)` complete scale bytes per row, so when `K` is not a multiple of `128` — e.g. a salient-channel bulk partition with `K % 128 == 64` — physical row-local storage incurs `8 * ceil(K / 128)` scale bits per row plus any tile padding required by fixed-128 kernels. Align row-local partitions to multiples of `128` to avoid partial scale groups; see [hybrid-recipes.md](hybrid-recipes.md).)*
 
 | Variant | $R_{\text{step}}$ | Payload BPW | **Total BPW** | Word Packing | Shifts per Block |
 |---|---:|---:|---:|---|---|
