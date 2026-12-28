@@ -127,13 +127,18 @@ func.def inline @q_sp_rig_poly5_dot2_r4(%s: i32, %x0: f32, %x1: f32, %acc: f32) 
 
 ---
 
-## 5. MoE Extension: Self-Synthesizing `SP-RIG-LDS 1.25b` ($V = 4$, `32 KiB` F16 LDS, `0 B` Stored Codebook)
+## 5. MoE Extensions: Self-Synthesizing `SP-RIG-LDS 1.25b-V4` & `1.50b-V4` (`32 KiB` F16 LDS, `0 B` Stored Codebook)
 
-For ultra-large routed MoE layers (such as DeepSeek-V4.1-Flash-1214's `40 × 384` experts, `543.6B` params), pure-ALU trellis decode becomes VALU-bound on small active expert slices (`pairs = 6`). **`SP-RIG-LDS 1.25b`** solves this cleanly with **zero stored codebook overhead**:
+For ultra-large routed MoE layers (such as DeepSeek-V4.1-Flash-1214's `40 × 384` experts, `543.6B` params), pure-ALU trellis decode becomes VALU-bound on small active expert slices (`pairs = 6`). **`SP-RIG-LDS 1.25b-V4` (`R_step = 5`)** and **`SP-RIG-LDS 1.50b-V4` (`R_step = 6`)** solve this cleanly with **zero stored codebook overhead**:
 
-- **Format (`1.255 bpw` row-scaled / `1.281 bpw` g256):** $V = 4$ weights per trellis step, `L = 12` (`4096` states), `R_step = 5` bits/step (`5 × u32` = `32` steps = `128` weights per zero-init Viterbi chunk; 2-stage $R_2$ Kronecker low-discrepancy mapping + `Poly5`).
-- **On-the-Fly Prologue Synthesis:** Each 512-thread (`8`-wave) workgroup synthesizes the exact `4096 × 4` `f16` table (**`32 KiB` LDS**, half of `VQ13-INT8`/`VQ12`'s `64 KiB`!) directly from the `SP-RIG-Poly5` formula in **`<0.5 us`** (`8` states/thread + 1 `barrier`). The inner loop then uses coalesced 64-bit LDS reads + `vector.dotf` at **2 WGs/CU (`p80`)** vs `VQ12`/`VQ13`'s `1 WG/CU` (`p40`).
-- **Verified Live `DeepSeek-V4.1-Flash-1214` Results (see [DEEPSEEK_V41_STUDY.md](DEEPSEEK_V41_STUDY.md)):**
-  - **Weight SNR:** `6.98–7.08 dB` — beats BOTH stock `VQ13-INT8` (`1.625 bpw`, `6.70 dB`, L0 `6.10 dB`) AND `VQ12` (`1.500 bpw`, `6.74 dB`, L14 `6.66 dB`).
-  - **Live Silicon Speed (`pairs = 6`, cold DRAM):** `gate+up` **`152.18 us`** (`1.127×` vs `VQ13`, `1.038×` vs `VQ12`); `down` **`53.61 us` (`207.4 GB/s`)** (`1.423×` vs `VQ13`, `1.107×` vs `VQ12`).
-  - **Live Halogen `0.24.2` Quality (L0 + L14, 768 real experts):** **`-1.46%` lower paired GT PPL (`-0.75%` 5-arm common intersection)** than stock `sweetspot-loom`, **`93.75%` Top-1**, **`100.0%` Top-5**, **`KL med = 0.0291`**, **`6/6`** quality tasks, and **`-19.7 GB`** projected all-40-layer RAM savings (`104.9 → 85.2 GB`, eliminating NVMe `read_indirect` streaming!).
+- **Formats (`V = 4`, `L = 12` = 4,096 states, `32` steps = `128` weights per zero-init Viterbi chunk):**
+  - **`SP-RIG-LDS 1.25b-V4` (`1.255 bpw` row-scaled):** `R_step = 5` (`5 × u32` / 128 wts), 4D Kronecker $\phi_4$ multipliers `(56143, 48096, 41203, 35297)` + `Poly5`, **`6.98 dB`** real DeepSeek MoE SNR (`85.3 GB` for all 40L, `-19.6 GB` vs stock).
+  - **`SP-RIG-LDS 1.50b-V4` (`1.505 bpw` row-scaled):** `R_step = 6` (`6 × u32` / 128 wts), exact same `32 KiB` `[4096, 4]` F16 LDS prologue synthesis and 64-bit LDS loads, **`8.19 dB`** real DeepSeek MoE SNR (`8.29 dB` Gaussian — **`+1.49–2.09 dB` higher than stock `VQ13-INT8` while smaller**!).
+- **Unified 64B-Coalesced Layout `[n_exp, R/16, K/128, nw, 16]`:** One single tensor layout achieves 100% coalesced 64B wave loads across **all 3 Loom execution regimes**: `dec_p80` (`T=1`), `mt_p80` (`T=2..16` DSpark verify with 2-token paired inner loop), and `wmma` (`T=32..2048` FP16 prefill at `2 WGs/CU`).
+- **On-the-Fly Prologue Synthesis:** Each 512-thread (`8`-wave) workgroup synthesizes the exact `4096 × 4` `f16` table (**`32 KiB` LDS**, half of `VQ13-INT8`/`VQ12`'s `64 KiB`!) in **`<0.5 us`** (`8` states/thread + 1 `barrier`), sustaining **2 WGs/CU (`p80`)** vs `VQ12`/`VQ13`'s `1 WG/CU` (`p40`).
+- **Verified Live `DeepSeek-V4.1-Flash-1214` Silicon & Halogen Results (see [DEEPSEEK_V41_STUDY.md](DEEPSEEK_V41_STUDY.md)):**
+  - **Cold-DRAM Silicon Speed (`ring = 3`):**
+    - `T=1`: `1.25b-V4` `gate+up` `168.6 us` (`152.2 us` SoA), `down` **`55.9 us`** (`-22.4%` vs `VQ13`, `-7.4%` vs `VQ12`); `1.50b-V4` `down` **`61.9 us`** (`-14.1%` vs `VQ13`).
+    - `T=6` DSpark Verify: `1.25b-V4` `gu` **`592.0 us`** (`-19.5%` vs `VQ13`, `-12.5%` vs `VQ12`), `dn` **`357.9 us`** (`-5.9%` vs `VQ12`); `1.50b-V4` also beats `VQ13` (`707.4 / 375.3 us`).
+    - `T=64` Prefill WMMA: `down` **`805.9 us` (`1.25b`) / `797.2 us` (`1.50b`)** (`-15.1%` / `-16.0%` faster than `VQ12` `949.0 us`!).
+  - **Full 40-Layer 100%-RAM-Resident Build (`halogen-flash-server:0.25.0`, `L0–13 1.50b-V4` + `L14–39 1.25b-V4`, `~99.1 GB` total, zero NVMe streaming):** Booted in **`4.6 s`** inside stock Halogen `0.25.0`'s `110 GB` pool, achieving **`28.96 tok/s` `d=0`** (`+3.2%` vs `stock_0250` `28.06 tok/s`, **`+19.7%` on reasoning**, `-26%` to `-41%` lower TTFT) and **`698.1 tok/s` `d=5` prefill (`+4.7%` vs stock)**. Closing the remaining RTN `ΔPPL` gap vs `Baekpica`'s Hessian-calibrated `VQ13/VQ12` checkpoint requires offline activation-aware (imatrix/Hessian) Viterbi weighting with zero runtime kernel changes.

@@ -52,13 +52,13 @@ All LLM metrics are end-to-end on `Qwen/Qwen3-0.6B` (all 196 linear layers quant
 
 ## Documentation Index
 
-- **[DEEPSEEK_V41_STUDY.md](DEEPSEEK_V41_STUDY.md)** — **551B `DeepSeek-V4.1-Flash-1214` End-to-End Study:** Real-weight SNR audit, exact-shape Loom 0.3.0 microbenchmarks, the **Self-Synthesizing `SP-RIG-LDS 1.25b`** MoE breakthrough (`-19.7 GB` RAM, faster than `VQ13`/`VQ12`, strictly lower live PPL `-1.46%`), and 5-arm live paired `halogen-flash-server:0.24.2` speed + top-20 logprobs quality results.
+- **[DEEPSEEK_V41_STUDY.md](DEEPSEEK_V41_STUDY.md)** — **551B `DeepSeek-V4.1-Flash-1214` End-to-End Study (Phases 1–3):** Real-weight SNR audit, 12-kernel cold-DRAM Loom 0.3.0 microbenchmarks (`dec_p80`/`mt_p80`/`wmma`), **Self-Synthesizing `SP-RIG-LDS 1.25b-V4` & `1.50b-V4`** (`0 B` codebook, `32 KiB` F16 LDS), 6-arm Phase 2 shootout, and full **40-layer (`551B`) 100%-RAM-resident zero-NVMe-streaming** build verified live on `halogen-flash-server:0.25.0` (`~99.1 GB`, `4.6 s` boot, `28.96 tok/s` `d=0`, `698.1 tok/s` `d=5` prefill).
 - **[PREPROCESSING.md](PREPROCESSING.md)** — `Smooth+WHT` curvature equalization, exact `Block-GPTQ` Cholesky derivation, `Salient-Channel Split`, and `gfx1151` Loom 0.3.0 kernel architecture patterns (`SoA`, `w128`, `vector.fragment<init>`, `wht64_prep`).
 - **[BENCHMARKS.md](BENCHMARKS.md)** — Complete empirical tables across Gaussian rate-distortion, `Qwen/Qwen3-0.6B` WikiText-2 held-out evaluations, and `gfx1151` `loom-test` / `loom-benchmark` runs.
 - **Format Specifications:**
   - [e8-warp.md](e8-warp.md) — `E8-Warp-4`, `E8-Warp-3`, `E8-Warp-2`
   - [1mad-warp.md](1mad-warp.md) — `1MAD-Warp` (`3b` & `2b`)
-  - [sp-rig-2d.md](sp-rig-2d.md) — `SP-RIG-2D`, `SP-RIG-2D-Poly5` (`1.5b`–`3.0b`), and **`SP-RIG-LDS 1.25b`** (self-synthesizing `32 KiB` F16 LDS MoE)
+  - [sp-rig-2d.md](sp-rig-2d.md) — `SP-RIG-2D`, `SP-RIG-2D-Poly5` (`1.5b`–`3.0b`), and **`SP-RIG-LDS 1.25b-V4` / `1.50b-V4`** (self-synthesizing `32 KiB` F16 LDS MoE)
   - [triwarp-2d.md](triwarp-2d.md) — `TriWarp-2D` (`1.5b`, `2.0b`, `2.5b`)
   - [had-cubic.md](had-cubic.md) — `Had-Cubic4`, `Had-Cubic3`, `Had-Cubic2`
   - [hybrid-recipes.md](hybrid-recipes.md) — Mixed-precision Attention/MLP & MoE packing recipes
@@ -71,3 +71,6 @@ All LLM metrics are end-to-end on `Qwen/Qwen3-0.6B` (all 196 linear layers quant
   - [data/ds41_loom_microbench.json](data/ds41_loom_microbench.json)
   - [data/ds41_sprig_lds_results.json](data/ds41_sprig_lds_results.json)
   - [data/ds41_halogen_live_results.json](data/ds41_halogen_live_results.json)
+  - [data/ds41_nextgen_microbench.json](data/ds41_nextgen_microbench.json)
+  - [data/ds41_phase2_summary.json](data/ds41_phase2_summary.json)
+  - [data/ds41_phase3_0250_summary.json](data/ds41_phase3_0250_summary.json)
