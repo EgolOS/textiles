@@ -158,37 +158,54 @@ Generalization must **never** sacrifice measured silicon throughput:
 ### Phase 2 — Unified Linear & Quantization Kit + Coupled Packers
 - [x] **2.1 Dense BF16/F16 WMMA `64×128 k64` template** (`kernels/linear/bf16_wmma.loom`, RDNA3 + RDNA4) + `kernels/packers/bf16_n16.py`
   - *Acceptance:* Verified on `gfx1151` via `loom-test --device=amdgpu` (`M=512, K=2048, N=2048`, `max_abs=0.0625, SNR=78.6 dB`) and `loom-benchmark --measure=dispatch_complete` (`294.5 us`, `14.58 TF/s` at small `M=512`).
-- [x] **2.2 Q4_0 & Q4_K decode GEMV templates** (`kernels/linear/q4_0.loom`, `kernels/linear/q4_k.loom`) + coupled packers (`kernels/packers/q4_0.py`, `kernels/packers/q4_k.py`)
-  - *Acceptance:* Verified on `gfx1151` (`4096×4096, T=1`): `q4_0_gemv_mt1` `max_abs=6.68e-5` (`22.76 us`, `416.0 GB/s` MALL-warm), `q4_k_gemv_ks4_2r` `max_abs=1.05e-4` (`35.61 us`, `265.9 GB/s` MALL-warm), `q4_k_gemv_p160_4r` `max_abs=1.01e-4` (`43.09 us`, `219.8 GB/s`). Follow-up: add `T=2..4` `_mt` and `T=5..16` WMMA16 variants + onboard `nemochonk`/`apertus`.
-- [x] **2.3 Lattice/Codebook kit (`LDS12-HT5` + `WHT128`)** (`kernels/linear/lds12_ht5.loom`, `kernels/norm_rope/wht.loom`, `kernels/packers/lds12_ht5.py`)
-  - *Acceptance:* Verified on `gfx1151` (`4096×4096, T=1`): `wht128_sign` `max_abs=1.79e-7`, `lds12_ht5_gemv_mt1` `max_abs=3.96e-5` (`40.84 us`, `258.4 GB/s` MALL-warm). Follow-up: add `FP8` block-128/32x32 and `VQ12`/`VQ13` `clpr=4` modules.
+- [x] **2.2 Q4_0 & Q4_K decode/verify GEMV templates** (`kernels/linear/q4_0.loom`: `mt1` + `mt4`; `kernels/linear/q4_k.loom`: `ks4_2r` + `ks4_4r` + `p160_4r`) + coupled packers (`kernels/packers/q4_0.py`, `kernels/packers/q4_k.py`)
+  - *Acceptance:* Verified on `gfx1151` (`4096×4096`): `q4_0` `mt1`/`mt4` (`6.68e-5`/`7.06e-5`), `q4_k` `ks4_2r`/`ks4_4r`/`p160_4r` (`1.05e-4`/`5.15e-5`/`1.01e-4`), and live Halogen pilot onboarded on `Quat3rnion/deepseek-v41-flash` with **bitwise SHA-256 greedy parity**. Follow-up: add `T=5..16` WMMA16 variants + onboard `nemochonk`/`apertus`.
+- [x] **2.3 FP8 block-128 & Lattice/Codebook kit (`LDS12-HT5` `mt1`/`mt4` + `WHT128`)** (`kernels/linear/fp8_block.loom`, `kernels/linear/lds12_ht5.loom`, `kernels/norm_rope/wht.loom`, `kernels/packers/fp8_blk.py`, `kernels/packers/lds12_ht5.py`)
+  - *Acceptance:* Verified on `gfx1151` (`4096×4096`): `fp8_blk128` `max_abs=4.67e-5` (`183.9 us`, `91.4 GB/s` cold DRAM), `wht128_sign` `max_abs=1.79e-7`, `lds12_ht5` `mt1`/`mt4` (`3.96e-5`/`4.01e-5`). Follow-up: add `VQ12`/`VQ13` `clpr=4` and K-split FP8 `1row` variant.
 - [x] **2.4 Standalone kernel test & microbench harness** (`kernels/tests/run_kernel_suite.py` + `tools/test-packers.py`)
   - *Acceptance:* Links canonical `kernels/**/*.loom` verbatim via `loom-test --library=... --device=amdgpu`, verifies numerical parity against `kernels/packers/`, and runs `loom-benchmark --measure=dispatch_complete`.
 
 ### Phase 3 — LLM Systems & Media Primitives
 - [x] **3.1 mHC4 Sinkhorn-Knopp gate projection** (`kernels/norm_rope/mhc4.loom`)
-  - *Acceptance:* Verified on `gfx1151` (`16×24`, 20 iters, 0 B LDS): `max_abs=1.19e-7`. Follow-up: composable Norm/RoPE epilogue bricks.
-- [x] **3.2 Routed MoE tiled histogram & scatter** (`kernels/moe/route_sort.loom`)
-  - *Acceptance:* Verified on `gfx1151` (`128` experts, `tile_m=16`, `1024` pairs): exact group table and permutation. Follow-up: cold-SIMT + hot-WMMA dispatch split & weighted reduce.
-- [ ] **3.3 Attention Families** (`kernels/attention/`: GQA Flash/Split-K, MLA+DSA absorb/expand, GDN/WY scan)
-  - *Acceptance:* Validated on long-context needle retrieval (16K–32K+) and paired decode/prefill benchmarks.
-- [x] **3.4 Prefix-cache recurrent fork brick** (`kernels/runtime/recurrent_fork.loom`)
-  - *Acceptance:* Verified **BITWISE EXACT** on `gfx1151` for both non-speculative skip-range preservation and speculative full copy. Follow-up: 6-gram ring proposer, dynamic-`nlive` compact verify, compact mixed logits, Engram `read_indirect`.
+  - *Acceptance:* Verified on `gfx1151` (`16×24`, 20 iters, 0 B LDS: `max_abs=1.19e-7`) and live Halogen pilot onboarded on `Quat3rnion/deepseek-v41-flash` (80+ launches/step, bitwise SHA-256 parity). Follow-up: composable Norm/RoPE epilogue bricks.
+- [x] **3.2 Routed MoE tiled histogram/scatter + weighted reduce** (`kernels/moe/route_sort.loom`, `kernels/moe/reduce.loom`)
+  - *Acceptance:* Verified on `gfx1151` (`route_sort`: exact 128 groups + perm; `weighted_reduce`: `max_abs=0.00` **BITWISE EXACT**) and live Halogen pilot onboarded on `Quat3rnion/deepseek-v41-flash`. Follow-up: cold-SIMT + hot-WMMA dispatch split.
+- [x] **3.3 Attention Families — Gated DeltaNet (`GDN`) single-token recurrent step** (`kernels/attention/gdn_wy.loom`)
+  - *Acceptance:* Verified on `gfx1151` (`8` heads × `128×128`: `state max_abs=5.96e-8`, `BF16 out max_abs=0.00` **BITWISE EXACT**). Follow-up: MLA+DSA absorb/expand and GQA Split-K decode.
+- [x] **3.4 Runtime cache & logits kit (`recurrent_fork` + `compact_active_rows`)** (`kernels/runtime/recurrent_fork.loom`, `kernels/runtime/compact_logits.loom`)
+  - *Acceptance:* Both verified **BITWISE EXACT** on `gfx1151`. Follow-up: 6-gram ring proposer, dynamic-`nlive` compact verify, Engram `read_indirect`.
 
 ---
 
-## 5. Verified `gfx1151` Silicon Results (`loom-test` + `loom-benchmark`)
+## 5. Verified `gfx1151` Silicon & Live Halogen Results
+
+### Standalone Kernel Parity & Microbenchmarks (`loom-test` + `loom-benchmark`)
 
 Measured on AMD Strix Halo (`gfx1151`, `loom-test --device=amdgpu`, `loom-benchmark --measure=dispatch_complete --batch-size=16 --input-ring-count=3`, Loom 0.3.0):
 
 | Module | Template(s) | Shape | `loom-test` Parity (`gfx1151`) | `loom-benchmark` p50 | Notes |
 | --- | --- | --- | --- | --- | --- |
 | `linear/bf16_wmma` | `@linear.bf16_wmma_64x128_k64` | `512×2048×2048` BF16+bias | PASS (`max_abs=0.0625`, `SNR=78.6 dB`) | `294.5 us` (`14.58 TF/s`) | 27 KB LDS, 4 waves/WG (2 WGs/CU), RDNA3+RDNA4 |
-| `linear/q4_0` | `@linear.q4_0_gemv_mt1` | `4096×4096`, `T=1` | PASS (`max_abs=6.68e-5`) | `22.76 us` (`416.0 GB/s`) | 0 B LDS; 3×9.5 MB fits 32 MB MALL |
-| `linear/q4_k` | `@linear.q4_k_gemv_ks4_2r` | `4096×4096`, `T=1` | PASS (`max_abs=1.05e-4`) | `35.61 us` (`265.9 GB/s`) | 32 B LDS intra-WG Split-K (0 extra launches) |
+| `linear/q4_0` | `@linear.q4_0_gemv_mt1` / `mt4` | `4096×4096`, `T=1` / `T=4` | PASS (`6.68e-5` / `7.06e-5`) | `22.76 us` (`416.0 GB/s`, `mt1`) | 0 B LDS; 3×9.5 MB fits 32 MB MALL |
+| `linear/q4_k` | `@linear.q4_k_gemv_ks4_2r` / `ks4_4r` | `4096×4096`, `T=1` | PASS (`1.05e-4` / `5.15e-5`) | `35.61 us` (`265.9 GB/s`, `2r`) | 32–64 B LDS intra-WG Split-K (0 extra launches) |
 | `linear/q4_k` | `@linear.q4_k_gemv_p160_4r` | `4096×4096`, `T=1` | PASS (`max_abs=1.01e-4`) | `43.09 us` (`219.8 GB/s`) | 0 B LDS persistent 160-WG `lm_head` |
+| `linear/fp8_block` | `@linear.fp8_blk128_gemv_mt1` | `4096×4096`, `T=1` | PASS (`max_abs=4.67e-5`) | `183.9 us` (`91.4 GB/s`) | 0 B LDS ALU E4M3FN; 3×16.8 MB cold DRAM |
 | `norm_rope/wht` | `@transform.wht128_sign` | `4096`, `T=1` | PASS (`max_abs=1.79e-7`) | — | Wave32 XOR shuffle + 512 B LDS |
-| `linear/lds12_ht5` | `@linear.lds12_ht5_gemv_mt1` | `4096×4096`, `T=1` | PASS (`max_abs=3.96e-5`) | `40.84 us` (`258.4 GB/s`) | 16 KB LDS 12-bit Viterbi Gaussian codebook |
+| `linear/lds12_ht5` | `@linear.lds12_ht5_gemv_mt1` / `mt4` | `4096×4096`, `T=1` / `T=4` | PASS (`3.96e-5` / `4.01e-5`) | `40.84 us` (`258.4 GB/s`, `mt1`) | 16 KB LDS 12-bit Viterbi Gaussian codebook |
 | `norm_rope/mhc4` | `@mhc4.split_sinkhorn` | `16×24`, `20` iters | PASS (`max_abs=1.19e-7`) | — | 0 B LDS wave32 XOR-shuffle Sinkhorn |
-| `runtime/recurrent_fork` | `@runtime.recurrent_fork` | `4` slots × `1024 B`, skip `[16,24)` | PASS (**BITWISE EXACT**) | — | Verifies non-spec skip + spec full copy |
 | `moe/route_sort` | `@moe.route_sort_tiled` | `128` experts, `tile_m=16`, `1024` pairs | PASS (`128` groups, exact perm) | — | 4 KB LDS histogram + tiled group scatter |
+| `moe/reduce` | `@moe.weighted_reduce` | `T=4, R=6, H=1024` + shared | PASS (**BITWISE EXACT**, `0.00`) | — | 0 B LDS format-agnostic top-k reduce |
+| `attention/gdn_wy` | `@attention.gdn_step_d128_bf16` | `8` heads × `128×128` BF16 | PASS (`state 5.96e-8`, `out 0.00`) | — | 1 KB LDS Gated DeltaNet recurrent step |
+| `runtime/recurrent_fork` | `@runtime.recurrent_fork` | `4` slots × `1024 B`, skip `[16,24)` | PASS (**BITWISE EXACT**) | — | Verifies non-spec skip + spec full copy |
+| `runtime/compact_logits` | `@runtime.compact_active_rows` | `T=32, H=512`, `active=5` | PASS (**BITWISE EXACT**) | — | Vectorized active-row gather before `lm_head` |
+
+### Paired Live Halogen Pilot Migration (`Quat3rnion/deepseek-v41-flash`)
+
+Migrated 6 hot kernels (`@ds41_moe_reduce`, `@ds41_hc4_split_sinkhorn`, `@ds41_gemv_q4k_p160_4r`, `@ds41_gemv_q4k_p160_4r_if_t1`, `@ds41_q4k_t1_ks4_2r`, `@ds41_q4k_t1_ks4_4r`) onto vendored `linear/q4_k`, `norm_rope/mhc4`, and `moe/reduce` templates (**-649 lines** removed from `program/llm.loom`).
+
+Paired A/B on `frame` (`gfx1151`, stock `ghcr.io/peonist-ai/halogen-flash-server:0.24.2`, stock 110 GB pool, NO memory wrapper, identical `deepseek-v4.1-flash-1214-sweetspot-loom` weights, `temperature=0.0, seed=42, max_tokens=128`):
+
+| Prompt | `origin/main` | `feat/kernel-kit` | Speed Delta | Greedy SHA-256 Parity |
+| --- | ---: | ---: | ---: | --- |
+| `greedy_math` (cold + 97 tok) | `4.03 tok/s` (`24.079 s`) | `4.35 tok/s` (`22.309 s`) | `+7.9%` | **EXACT** (`85ba5611003c2beb`) |
+| `greedy_code` (warm 128 tok, `d=5`) | `27.95 tok/s` (`4.579 s`) | `27.86 tok/s` (`4.595 s`) | `-0.3%` | **EXACT** (`4d68216b4407ba58`) |

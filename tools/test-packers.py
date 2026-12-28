@@ -11,6 +11,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
 from kernels.packers.bf16_n16 import bf16_u16_to_f32, f32_to_bf16_u16, tile_bf16_n16, untile_bf16_n16
+from kernels.packers.fp8_blk import dequantize_fp8_e4m3_blk128, quantize_fp8_e4m3_blk128
 from kernels.packers.lds12_ht5 import decode_ht12_np, make_ht12_codebook, make_ht12_shared_signs, pack_ht_msb_u32, wht_block_np
 from kernels.packers.q4_0 import dequantize_q4_0_aligned, quantize_q4_0_aligned
 from kernels.packers.q4_k import q4k_decode_matrix, q4k_encode_matrix
@@ -67,6 +68,16 @@ class TestPackers(unittest.TestCase):
         dec = decode_ht12_np(codes_u8, cb_f32, bits=5)
         self.assertEqual(dec.shape, (8, 256))
         self.assertTrue(np.all(np.isfinite(dec)))
+
+    def test_fp8_blk128_roundtrip_accuracy(self) -> None:
+        rng = np.random.default_rng(5)
+        w = rng.standard_normal((256, 256), dtype=np.float32)
+        codes, scales = quantize_fp8_e4m3_blk128(w)
+        self.assertEqual(codes.shape, (256, 256))
+        self.assertEqual(scales.shape, (2, 2))
+        rec = dequantize_fp8_e4m3_blk128(codes, scales)
+        snr = 10.0 * np.log10(np.mean(w ** 2) / np.mean((w - rec) ** 2))
+        self.assertGreater(snr, 28.0)
 
 
 if __name__ == "__main__":

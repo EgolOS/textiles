@@ -421,3 +421,179 @@ template.def<@linear.q4_k_gemv_p160_4r> device requires [#target.subgroup.size<3
   }
   template.return
 }
+
+// Intra-WG Split-K Q4_K (4 waves x 32 lanes = 128 threads, 64 B LDS, 4 rows/WG).
+// Ideal for wider projections (e.g. out_dim >= 8192) at T=1..4.
+// Launch: workgroups = (ceil(out_dim / 4), tokens, 1), workgroup_size = (128, 1, 1).
+template.decl @linear.q4_k_gemv_ks4_4r(%out_dim: index, %in_dim: index, %tokens: index, %groups: index, %round_bf16: i1, %x: buffer, %w: buffer, %out: buffer)
+
+template.def<@linear.q4_k_gemv_ks4_4r> device requires [#target.subgroup.size<32>] @k_linear_q4_k_gemv_ks4_4r(%out_dim_arg: index, %in_dim_arg: index, %tokens_arg: index, %groups_arg: index, %round_bf16: i1, %x_a: buffer, %w_a: buffer, %out_a: buffer) {
+  %x, %w, %out = buffer.assume.noalias %x_a, %w_a, %out_a : buffer, buffer, buffer
+  %out_dim = index.assume %out_dim_arg [range(%out_dim_arg, 4, 131072)] : index
+  %in_dim = index.assume %in_dim_arg [range(%in_dim_arg, 256, 32768)] : index
+  %tokens = index.assume %tokens_arg [range(%tokens_arg, 1, 8192)] : index
+  %groups = index.assume %groups_arg [range(%groups_arg, 1, 8)] : index
+  %o0 = index.constant 0 : offset
+  %wg = kernel.workgroup.id<x> : index
+  %tok = kernel.workgroup.id<y> : index
+  %tid_r = kernel.workitem.id<x> : index
+  %tid = index.assume %tid_r [range(%tid_r, 0, 127)] : index
+  %tok_b = index.assume %tok [lt(%tok, %tokens)] : index
+  %c0 = index.constant 0 : index
+  %c1 = index.constant 1 : index
+  %c2 = index.constant 2 : index
+  %c3 = index.constant 3 : index
+  %c4 = index.constant 4 : index
+  %c8 = index.constant 8 : index
+  %c16 = index.constant 16 : index
+  %c32 = index.constant 32 : index
+  %c256 = index.constant 256 : index
+  %wave = index.div %tid, %c32 : index
+  %lane_b = index.rem %tid, %c32 : index
+  %j_r = index.div %lane_b, %c8 : index
+  %j = index.assume %j_r [range(%j_r, 0, 3)] : index
+  %j32 = index.cast %j : index to i32
+  %i8_r = index.rem %lane_b, %c8 : index
+  %i8 = index.assume %i8_r [range(%i8_r, 0, 7)] : index
+  %i4_r = index.mul %i8, %c4 : index
+  %i4 = index.assume %i4_r [range(%i4_r, 0, 28)] : index
+  %s_lo_r = index.mul %j, %c2 : index
+  %s_lo = index.assume %s_lo_r [range(%s_lo_r, 0, 6)] : index
+  %s_hi_r = index.add %s_lo, %c1 : index
+  %s_hi = index.assume %s_hi_r [range(%s_hi_r, 1, 7)] : index
+  %qoff_r = index.madd %lane_b, %c4, %c16 : index
+  %qoff = index.assume %qoff_r [range(%qoff_r, 16, 140)] : index
+
+  %lds_b = index.constant 64 : offset
+  %lds = buffer.alloca<workgroup> align(16) %lds_b : buffer
+  %lr = buffer.view %lds[%o0] : buffer -> view<4x4xf32>
+
+  %row0_raw = index.mul %wg, %c4 : index
+  %in_rows = index.cmp ult, %row0_raw, %out_dim : index
+  scf.if %in_rows {
+    %row0 = index.assume %row0_raw [lt(%row0_raw, %out_dim)] : index
+    %row1_raw = index.add %row0, %c1 : index
+    %row1 = index.assume %row1_raw [lt(%row1_raw, %out_dim)] : index
+    %row2_raw = index.add %row0, %c2 : index
+    %row2 = index.assume %row2_raw [lt(%row2_raw, %out_dim)] : index
+    %row3_raw = index.add %row0, %c3 : index
+    %row3 = index.assume %row3_raw [lt(%row3_raw, %out_dim)] : index
+    %n_blk = index.div %in_dim, %c256 : index
+    %c144_off = index.constant 144 : offset
+    %c1024_off = index.constant 1024 : offset
+    %r0_b = index.mul %row0, %n_blk : index
+    %w0_base = index.scale %r0_b, %c144_off : index, offset -> offset
+    %r1_b = index.mul %row1, %n_blk : index
+    %w1_base = index.scale %r1_b, %c144_off : index, offset -> offset
+    %r2_b = index.mul %row2, %n_blk : index
+    %w2_base = index.scale %r2_b, %c144_off : index, offset -> offset
+    %r3_b = index.mul %row3, %n_blk : index
+    %w3_base = index.scale %r3_b, %c144_off : index, offset -> offset
+    %rows_per_grp_raw = index.div %out_dim, %groups : index
+    %rows_per_grp = index.assume %rows_per_grp_raw [range(%rows_per_grp_raw, 1, 131072)] : index
+    %grp = index.div %row0, %rows_per_grp : index
+    %t_g = index.madd %tok_b, %groups, %grp : index
+    %x_blk_base = index.mul %t_g, %n_blk : index
+    %f0 = scalar.constant 0.0 : f32
+    %s0, %s1, %s2, %s3 = scf.for %blk = [%wave to %n_blk step %c4](%a0 = %f0 : f32, %a1 = %f0 : f32, %a2 = %f0 : f32, %a3 = %f0 : f32) -> (f32, f32, f32, f32) {
+      %boff = index.scale %blk, %c144_off : index, offset -> offset
+      %x_bidx = index.add %x_blk_base, %blk : index
+      %x_off = index.scale %x_bidx, %c1024_off : index, offset -> offset
+      %xb = buffer.view %x[%x_off] : buffer -> view<8x32xf32>
+      %xl = vector.load %xb[%s_lo, %i4] : view<8x32xf32> -> vector<4xf32>
+      %xh = vector.load %xb[%s_hi, %i4] : view<8x32xf32> -> vector<4xf32>
+      %xl0 = vector.extract %xl[0] : vector<4xf32> -> f32
+      %xl1 = vector.extract %xl[1] : vector<4xf32> -> f32
+      %xl2 = vector.extract %xl[2] : vector<4xf32> -> f32
+      %xl3 = vector.extract %xl[3] : vector<4xf32> -> f32
+      %xh0 = vector.extract %xh[0] : vector<4xf32> -> f32
+      %xh1 = vector.extract %xh[1] : vector<4xf32> -> f32
+      %xh2 = vector.extract %xh[2] : vector<4xf32> -> f32
+      %xh3 = vector.extract %xh[3] : vector<4xf32> -> f32
+      %sxl0 = scalar.addf %xl0, %xl1 : f32
+      %sxl1 = scalar.addf %xl2, %xl3 : f32
+      %sxl = scalar.addf %sxl0, %sxl1 : f32
+      %sxh0 = scalar.addf %xh0, %xh1 : f32
+      %sxh1 = scalar.addf %xh2, %xh3 : f32
+      %sxh = scalar.addf %sxh0, %sxh1 : f32
+      %w0_off = index.add %w0_base, %boff : offset
+      %wb0 = buffer.view %w[%w0_off] : buffer -> view<144xi8>
+      %na0 = func.call @k_q4k_dot_row(%wb0, %j32, %qoff, %xl0, %xl1, %xl2, %xl3, %xh0, %xh1, %xh2, %xh3, %sxl, %sxh, %a0) : (view<144xi8>, i32, index, f32, f32, f32, f32, f32, f32, f32, f32, f32, f32, f32) -> (f32)
+      %w1_off = index.add %w1_base, %boff : offset
+      %wb1 = buffer.view %w[%w1_off] : buffer -> view<144xi8>
+      %na1 = func.call @k_q4k_dot_row(%wb1, %j32, %qoff, %xl0, %xl1, %xl2, %xl3, %xh0, %xh1, %xh2, %xh3, %sxl, %sxh, %a1) : (view<144xi8>, i32, index, f32, f32, f32, f32, f32, f32, f32, f32, f32, f32, f32) -> (f32)
+      %w2_off = index.add %w2_base, %boff : offset
+      %wb2 = buffer.view %w[%w2_off] : buffer -> view<144xi8>
+      %na2 = func.call @k_q4k_dot_row(%wb2, %j32, %qoff, %xl0, %xl1, %xl2, %xl3, %xh0, %xh1, %xh2, %xh3, %sxl, %sxh, %a2) : (view<144xi8>, i32, index, f32, f32, f32, f32, f32, f32, f32, f32, f32, f32, f32) -> (f32)
+      %w3_off = index.add %w3_base, %boff : offset
+      %wb3 = buffer.view %w[%w3_off] : buffer -> view<144xi8>
+      %na3 = func.call @k_q4k_dot_row(%wb3, %j32, %qoff, %xl0, %xl1, %xl2, %xl3, %xh0, %xh1, %xh2, %xh3, %sxl, %sxh, %a3) : (view<144xi8>, i32, index, f32, f32, f32, f32, f32, f32, f32, f32, f32, f32, f32) -> (f32)
+      scf.yield %na0, %na1, %na2, %na3 : f32, f32, f32, f32
+    }
+    %red0 = kernel.subgroup.reduce<addf> %s0 : f32
+    %red1 = kernel.subgroup.reduce<addf> %s1 : f32
+    %red2 = kernel.subgroup.reduce<addf> %s2 : f32
+    %red3 = kernel.subgroup.reduce<addf> %s3 : f32
+    %is_l0 = index.cmp eq, %lane_b, %c0 : index
+    scf.if %is_l0 {
+      view.store %red0, %lr[%wave, %c0] : f32, view<4x4xf32>
+      view.store %red1, %lr[%wave, %c1] : f32, view<4x4xf32>
+      view.store %red2, %lr[%wave, %c2] : f32, view<4x4xf32>
+      view.store %red3, %lr[%wave, %c3] : f32, view<4x4xf32>
+    }
+    kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
+    %is_t0 = index.cmp eq, %tid, %c0 : index
+    scf.if %is_t0 {
+      %ov = buffer.view %out[%o0] : buffer -> view<[%tokens]x[%out_dim]xf32>
+
+      %f0_0 = view.load %lr[%c0, %c0] : view<4x4xf32> -> f32
+      %f0_t1 = view.load %lr[%c1, %c0] : view<4x4xf32> -> f32
+      %f0_1 = scalar.addf %f0_0, %f0_t1 : f32
+      %f0_t2 = view.load %lr[%c2, %c0] : view<4x4xf32> -> f32
+      %f0_2 = scalar.addf %f0_1, %f0_t2 : f32
+      %f0_t3 = view.load %lr[%c3, %c0] : view<4x4xf32> -> f32
+      %f0_3 = scalar.addf %f0_2, %f0_t3 : f32
+      %b0 = scalar.fptrunc %f0_3 : f32 to bf16
+      %bf0 = scalar.extf %b0 : bf16 to f32
+      %fv0 = scf.select %round_bf16, %bf0, %f0_3 : f32
+      view.store %fv0, %ov[%tok_b, %row0] : f32, view<[%tokens]x[%out_dim]xf32>
+
+      %f1_0 = view.load %lr[%c0, %c1] : view<4x4xf32> -> f32
+      %f1_t1 = view.load %lr[%c1, %c1] : view<4x4xf32> -> f32
+      %f1_1 = scalar.addf %f1_0, %f1_t1 : f32
+      %f1_t2 = view.load %lr[%c2, %c1] : view<4x4xf32> -> f32
+      %f1_2 = scalar.addf %f1_1, %f1_t2 : f32
+      %f1_t3 = view.load %lr[%c3, %c1] : view<4x4xf32> -> f32
+      %f1_3 = scalar.addf %f1_2, %f1_t3 : f32
+      %b1 = scalar.fptrunc %f1_3 : f32 to bf16
+      %bf1 = scalar.extf %b1 : bf16 to f32
+      %fv1 = scf.select %round_bf16, %bf1, %f1_3 : f32
+      view.store %fv1, %ov[%tok_b, %row1] : f32, view<[%tokens]x[%out_dim]xf32>
+
+      %f2_0 = view.load %lr[%c0, %c2] : view<4x4xf32> -> f32
+      %f2_t1 = view.load %lr[%c1, %c2] : view<4x4xf32> -> f32
+      %f2_1 = scalar.addf %f2_0, %f2_t1 : f32
+      %f2_t2 = view.load %lr[%c2, %c2] : view<4x4xf32> -> f32
+      %f2_2 = scalar.addf %f2_1, %f2_t2 : f32
+      %f2_t3 = view.load %lr[%c3, %c2] : view<4x4xf32> -> f32
+      %f2_3 = scalar.addf %f2_2, %f2_t3 : f32
+      %b2 = scalar.fptrunc %f2_3 : f32 to bf16
+      %bf2 = scalar.extf %b2 : bf16 to f32
+      %fv2 = scf.select %round_bf16, %bf2, %f2_3 : f32
+      view.store %fv2, %ov[%tok_b, %row2] : f32, view<[%tokens]x[%out_dim]xf32>
+
+      %f3_0 = view.load %lr[%c0, %c3] : view<4x4xf32> -> f32
+      %f3_t1 = view.load %lr[%c1, %c3] : view<4x4xf32> -> f32
+      %f3_1 = scalar.addf %f3_0, %f3_t1 : f32
+      %f3_t2 = view.load %lr[%c2, %c3] : view<4x4xf32> -> f32
+      %f3_2 = scalar.addf %f3_1, %f3_t2 : f32
+      %f3_t3 = view.load %lr[%c3, %c3] : view<4x4xf32> -> f32
+      %f3_3 = scalar.addf %f3_2, %f3_t3 : f32
+      %b3 = scalar.fptrunc %f3_3 : f32 to bf16
+      %bf3 = scalar.extf %b3 : bf16 to f32
+      %fv3 = scf.select %round_bf16, %bf3, %f3_3 : f32
+      view.store %fv3, %ov[%tok_b, %row3] : f32, view<[%tokens]x[%out_dim]xf32>
+    }
+  }
+  template.return
+}

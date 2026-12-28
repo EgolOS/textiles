@@ -25,6 +25,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
 from kernels.packers.bf16_n16 import bf16_u16_to_f32, f32_to_bf16_u16
+from kernels.packers.fp8_blk import dequantize_fp8_e4m3_blk128, quantize_fp8_e4m3_blk128
 from kernels.packers.lds12_ht5 import (
     decode_ht12_np,
     make_ht12_codebook,
@@ -620,6 +621,352 @@ check.case public @test_moe_route_sort_parity {{
     }
 
 
+def gen_wave2_batch_and_fp8_case(work: Path) -> dict:
+    # 1. Q4_0 mt4 (T=4), Q4_K ks4_4r (T=1), LDS12-HT5 mt4 (T=4), FP8 blk128 mt1 (T=1)
+    M, K, T4 = 4096, 4096, 4
+    rng = np.random.default_rng(201)
+    x4 = rng.normal(0.0, 0.4, size=(T4, K)).astype(np.float32)
+    w = rng.normal(0.0, 0.25, size=(M, K)).astype(np.float32)
+
+    q4_codes, q4_scales = quantize_q4_0_aligned(w)
+    q4_ref = (x4 @ dequantize_q4_0_aligned(q4_codes, q4_scales).T).astype(np.float32)
+
+    q4k_w = q4k_encode_matrix(w)
+    q4k_ref = (x4[:1] @ q4k_decode_matrix(q4k_w, M, K).T).astype(np.float32)
+
+    cb_f32, _ = make_ht12_codebook()
+    ht5_u8 = rng.integers(0, 32, size=(M, K), dtype=np.uint8)
+    ht5_packed = pack_ht_msb_u32(ht5_u8, bits=5)
+    ht5_scales = rng.uniform(0.05, 0.25, size=(M,)).astype(np.float32)
+    ht5_ref = (x4 @ (decode_ht12_np(ht5_u8, cb_f32, bits=5) * ht5_scales[:, None]).T).astype(np.float32)
+
+    fp8_codes, fp8_scales = quantize_fp8_e4m3_blk128(w)
+    fp8_ref = (x4[:1] @ dequantize_fp8_e4m3_blk128(fp8_codes, fp8_scales).T).astype(np.float32)
+
+    np.save(work / "w2_x4.npy", x4.reshape(-1))
+    np.save(work / "w2_x1.npy", x4[:1].reshape(-1))
+    np.save(work / "w2_q4_c.npy", q4_codes.view(np.int8).reshape(-1))
+    np.save(work / "w2_q4_s.npy", q4_scales.view(np.int8).reshape(-1))
+    np.save(work / "w2_q4k_w.npy", q4k_w.view(np.int8).reshape(-1))
+    np.save(work / "w2_ht5_c.npy", ht5_packed.view(np.int32).reshape(-1))
+    np.save(work / "w2_ht5_s.npy", ht5_scales)
+    np.save(work / "w2_ht5_cb.npy", cb_f32)
+    np.save(work / "w2_fp8_c.npy", fp8_codes.view(np.int8).reshape(-1))
+    np.save(work / "w2_fp8_s.npy", fp8_scales.view(np.int8).reshape(-1))
+
+    loom = f"""
+amdgpu.target<gfx11-generic> @test_w2_w32 {{subgroup_size = 32}}
+
+template.decl @linear.q4_0_gemv_mt4(%M: index, %K: index, %T: index, %round_bf16: i1, %x: buffer, %codes: buffer, %scales: buffer, %out: buffer)
+template.decl @linear.q4_k_gemv_ks4_4r(%out_dim: index, %in_dim: index, %tokens: index, %groups: index, %round_bf16: i1, %x: buffer, %w: buffer, %out: buffer)
+template.decl @linear.lds12_ht5_gemv_mt4(%M: index, %K: index, %T: index, %round_bf16: i1, %x: buffer, %codes: buffer, %scales: buffer, %cb: buffer, %out: buffer)
+template.decl @linear.fp8_blk128_gemv_mt1(%M: index, %K: index, %T: index, %round_bf16: i1, %x: buffer, %codes: buffer, %scales: buffer, %out: buffer)
+
+kernel.def target(@test_w2_w32) @test_q4_0_mt4() {{
+  %rt = index.constant {M // 4} : index
+  %c1 = index.constant 1 : index
+  %th = index.constant 128 : index
+  kernel.launch.config workgroups(%rt, %c1, %c1) workgroup_size(%th, %c1, %c1) : index
+}} launch(%x: buffer, %codes: buffer, %scales: buffer, %out: buffer) {{
+  %M = index.constant {M} : index
+  %K = index.constant {K} : index
+  %T = index.constant {T4} : index
+  %rb = scalar.constant false : i1
+  template.apply<@linear.q4_0_gemv_mt4>(%M, %K, %T, %rb, %x, %codes, %scales, %out) : (index, index, index, i1, buffer, buffer, buffer, buffer)
+  kernel.return
+}}
+
+kernel.def target(@test_w2_w32) @test_q4_k_ks4_4r() {{
+  %rg = index.constant {M // 4} : index
+  %c1 = index.constant 1 : index
+  %th = index.constant 128 : index
+  kernel.launch.config workgroups(%rg, %c1, %c1) workgroup_size(%th, %c1, %c1) : index
+}} launch(%x: buffer, %w: buffer, %out: buffer) {{
+  %M = index.constant {M} : index
+  %K = index.constant {K} : index
+  %T = index.constant 1 : index
+  %G = index.constant 1 : index
+  %rb = scalar.constant false : i1
+  template.apply<@linear.q4_k_gemv_ks4_4r>(%M, %K, %T, %G, %rb, %x, %w, %out) : (index, index, index, index, i1, buffer, buffer, buffer)
+  kernel.return
+}}
+
+kernel.def target(@test_w2_w32) @test_ht5_mt4() {{
+  %rt = index.constant {M // 8} : index
+  %c1 = index.constant 1 : index
+  %th = index.constant 256 : index
+  kernel.launch.config workgroups(%rt, %c1, %c1) workgroup_size(%th, %c1, %c1) : index
+}} launch(%x: buffer, %codes: buffer, %scales: buffer, %cb: buffer, %out: buffer) {{
+  %M = index.constant {M} : index
+  %K = index.constant {K} : index
+  %T = index.constant {T4} : index
+  %rb = scalar.constant false : i1
+  template.apply<@linear.lds12_ht5_gemv_mt4>(%M, %K, %T, %rb, %x, %codes, %scales, %cb, %out) : (index, index, index, i1, buffer, buffer, buffer, buffer, buffer)
+  kernel.return
+}}
+
+kernel.def target(@test_w2_w32) @test_fp8_mt1() {{
+  %rt = index.constant {M // 4} : index
+  %c1 = index.constant 1 : index
+  %th = index.constant 128 : index
+  kernel.launch.config workgroups(%rt, %c1, %c1) workgroup_size(%th, %c1, %c1) : index
+}} launch(%x: buffer, %codes: buffer, %scales: buffer, %out: buffer) {{
+  %M = index.constant {M} : index
+  %K = index.constant {K} : index
+  %T = index.constant 1 : index
+  %rb = scalar.constant false : i1
+  template.apply<@linear.fp8_blk128_gemv_mt1>(%M, %K, %T, %rb, %x, %codes, %scales, %out) : (index, index, index, i1, buffer, buffer, buffer, buffer)
+  kernel.return
+}}
+
+check.case public @test_q4_0_mt4_parity {{
+  %x = check.file.read.npy path("{work / 'w2_x4.npy'}") : tensor<{T4 * K}xf32>
+  %c = check.file.read.npy path("{work / 'w2_q4_c.npy'}") : tensor<{q4_codes.size}xi8>
+  %s = check.file.read.npy path("{work / 'w2_q4_s.npy'}") : tensor<{q4_scales.nbytes}xi8>
+  %o = check.generate.fill value(0.0) : tensor<{T4 * M}xf32>
+  kernel.launch @test_q4_0_mt4(%x, %c, %s, %o) : (tensor<{T4 * K}xf32>, tensor<{q4_codes.size}xi8>, tensor<{q4_scales.nbytes}xi8>, tensor<{T4 * M}xf32>)
+  check.file.write.npy value(%o) path("w2_q4_mt4_out.npy") mode(always) : tensor<{T4 * M}xf32>
+  check.return
+}}
+
+check.case public @test_q4_k_ks4_4r_parity {{
+  %x = check.file.read.npy path("{work / 'w2_x1.npy'}") : tensor<{K}xf32>
+  %w = check.file.read.npy path("{work / 'w2_q4k_w.npy'}") : tensor<{q4k_w.size}xi8>
+  %o = check.generate.fill value(0.0) : tensor<{M}xf32>
+  kernel.launch @test_q4_k_ks4_4r(%x, %w, %o) : (tensor<{K}xf32>, tensor<{q4k_w.size}xi8>, tensor<{M}xf32>)
+  check.file.write.npy value(%o) path("w2_q4k_4r_out.npy") mode(always) : tensor<{M}xf32>
+  check.return
+}}
+
+check.case public @test_ht5_mt4_parity {{
+  %x = check.file.read.npy path("{work / 'w2_x4.npy'}") : tensor<{T4 * K}xf32>
+  %c = check.file.read.npy path("{work / 'w2_ht5_c.npy'}") : tensor<{ht5_packed.size}xi32>
+  %s = check.file.read.npy path("{work / 'w2_ht5_s.npy'}") : tensor<{M}xf32>
+  %cb = check.file.read.npy path("{work / 'w2_ht5_cb.npy'}") : tensor<4096xf32>
+  %o = check.generate.fill value(0.0) : tensor<{T4 * M}xf32>
+  kernel.launch @test_ht5_mt4(%x, %c, %s, %cb, %o) : (tensor<{T4 * K}xf32>, tensor<{ht5_packed.size}xi32>, tensor<{M}xf32>, tensor<4096xf32>, tensor<{T4 * M}xf32>)
+  check.file.write.npy value(%o) path("w2_ht5_mt4_out.npy") mode(always) : tensor<{T4 * M}xf32>
+  check.return
+}}
+
+check.case public @test_fp8_mt1_parity {{
+  %x = check.file.read.npy path("{work / 'w2_x1.npy'}") : tensor<{K}xf32>
+  %c = check.file.read.npy path("{work / 'w2_fp8_c.npy'}") : tensor<{fp8_codes.size}xi8>
+  %s = check.file.read.npy path("{work / 'w2_fp8_s.npy'}") : tensor<{fp8_scales.nbytes}xi8>
+  %o = check.generate.fill value(0.0) : tensor<{M}xf32>
+  kernel.launch @test_fp8_mt1(%x, %c, %s, %o) : (tensor<{K}xf32>, tensor<{fp8_codes.size}xi8>, tensor<{fp8_scales.nbytes}xi8>, tensor<{M}xf32>)
+  check.file.write.npy value(%o) path("w2_fp8_out.npy") mode(always) : tensor<{M}xf32>
+  check.return
+}}
+
+check.case public @bench_fp8_case {{
+  %x = check.file.read.npy path("{work / 'w2_x1.npy'}") : tensor<{K}xf32>
+  %c = check.file.read.npy path("{work / 'w2_fp8_c.npy'}") : tensor<{fp8_codes.size}xi8>
+  %s = check.file.read.npy path("{work / 'w2_fp8_s.npy'}") : tensor<{fp8_scales.nbytes}xi8>
+  %o = check.generate.fill value(0.0) : tensor<{M}xf32>
+  kernel.launch @test_fp8_mt1(%x, %c, %s, %o) : (tensor<{K}xf32>, tensor<{fp8_codes.size}xi8>, tensor<{fp8_scales.nbytes}xi8>, tensor<{M}xf32>)
+  check.return
+}}
+
+check.benchmark<@bench_fp8_case> @bench_fp8 {{}}
+"""
+    p = work / "test_wave2_linear.loom"
+    p.write_text(loom, encoding="utf-8")
+
+    def verify() -> str:
+        e_q4 = float(np.max(np.abs(np.load(work / "w2_q4_mt4_out.npy").reshape(T4, M) - q4_ref)))
+        e_q4k = float(np.max(np.abs(np.load(work / "w2_q4k_4r_out.npy").reshape(1, M) - q4k_ref)))
+        e_ht5 = float(np.max(np.abs(np.load(work / "w2_ht5_mt4_out.npy").reshape(T4, M) - ht5_ref)))
+        e_fp8 = float(np.max(np.abs(np.load(work / "w2_fp8_out.npy").reshape(1, M) - fp8_ref)))
+        assert e_q4 < 1e-3 and e_q4k < 2e-3 and e_ht5 < 2e-3 and e_fp8 < 1e-3, (
+            f"wave2 linear mismatch: q4={e_q4}, q4k4r={e_q4k}, ht5={e_ht5}, fp8={e_fp8}"
+        )
+        return f"q4_mt4={e_q4:.2e}, q4k_4r={e_q4k:.2e}, ht5_mt4={e_ht5:.2e}, fp8={e_fp8:.2e}"
+
+    return {
+        "name": "wave2 linear (q4_0_mt4 + q4_k_4r + ht5_mt4 + fp8_blk128)",
+        "file": p,
+        "libraries": [
+            REPO_ROOT / "kernels/linear/q4_0.loom",
+            REPO_ROOT / "kernels/linear/q4_k.loom",
+            REPO_ROOT / "kernels/linear/lds12_ht5.loom",
+            REPO_ROOT / "kernels/linear/fp8_block.loom",
+        ],
+        "test_cases": [
+            "@test_q4_0_mt4_parity",
+            "@test_q4_k_ks4_4r_parity",
+            "@test_ht5_mt4_parity",
+            "@test_fp8_mt1_parity",
+        ],
+        "verify": verify,
+        "bytes": fp8_codes.nbytes + fp8_scales.nbytes + x4[:1].nbytes + fp8_ref.nbytes,
+    }
+
+
+def gen_wave2_systems_case(work: Path) -> dict:
+    # 1. MoE weighted_reduce (T=4, routes=6, H=1024, add_shared=true)
+    T_m, R_m, H_m = 4, 6, 1024
+    rng = np.random.default_rng(202)
+    down = rng.normal(0.0, 0.5, size=(T_m, R_m, H_m)).astype(np.float32)
+    wts = rng.uniform(0.05, 0.5, size=(T_m, R_m)).astype(np.float32)
+    shared = rng.normal(0.0, 0.3, size=(T_m, H_m)).astype(np.float32)
+    moe_ref = np.einsum("tr,trh->th", wts, down) + shared
+
+    # 2. Compact active rows (T=32, H=512, max_active=8, n_active=5)
+    T_c, H_c, MA_c, NA_c = 32, 512, 8, 5
+    hidden = rng.normal(0.0, 1.0, size=(T_c, H_c)).astype(np.float32)
+    row_map = np.array([0, 7, 15, 22, 31, 0, 0, 0], dtype=np.int32)
+    n_active = np.array([NA_c], dtype=np.int32)
+    compact_ref = np.zeros((MA_c, H_c), dtype=np.float32)
+    compact_ref[:NA_c] = hidden[row_map[:NA_c]]
+
+    # 3. GDN single-token step (heads=8, head_dim=128)
+    heads = 8
+    d_tot = heads * 128
+    qkv_f32 = rng.normal(0.0, 0.5, size=(3 * d_tot,)).astype(np.float32)
+    qkv_u16 = f32_to_bf16_u16(qkv_f32)
+    qkv_eff = bf16_u16_to_f32(qkv_u16)
+    beta = rng.uniform(0.1, 0.9, size=(heads,)).astype(np.float32)
+    g = rng.uniform(-1.5, -0.05, size=(heads,)).astype(np.float32)
+    state = rng.normal(0.0, 0.2, size=(heads, 128, 128)).astype(np.float32)
+
+    state_ref = np.empty_like(state)
+    gdn_out_ref = np.empty((d_tot,), dtype=np.float32)
+    for h in range(heads):
+        q = qkv_eff[h * 128 : (h + 1) * 128]
+        k = qkv_eff[d_tot + h * 128 : d_tot + (h + 1) * 128]
+        v = qkv_eff[2 * d_tot + h * 128 : 2 * d_tot + (h + 1) * 128]
+        qn = q / np.sqrt(np.sum(q * q) + 1.0e-6) * (1.0 / np.sqrt(128.0))
+        kn = k / np.sqrt(np.sum(k * k) + 1.0e-6)
+        s_dec = state[h] * np.exp(g[h])
+        kv_mem = s_dec @ kn
+        delta = beta[h] * (v - kv_mem)
+        s_new = s_dec + np.outer(delta, kn)
+        state_ref[h] = s_new
+        gdn_out_ref[h * 128 : (h + 1) * 128] = bf16_u16_to_f32(f32_to_bf16_u16(s_new @ qn))
+
+    np.save(work / "sys_down.npy", down.reshape(-1))
+    np.save(work / "sys_wts.npy", wts.reshape(-1))
+    np.save(work / "sys_sh.npy", shared.reshape(-1))
+    np.save(work / "sys_hid.npy", hidden.reshape(-1))
+    np.save(work / "sys_rmap.npy", row_map)
+    np.save(work / "sys_nact.npy", n_active)
+    np.save(work / "sys_qkv.npy", qkv_u16.view(np.int32).reshape(-1))
+    np.save(work / "sys_beta.npy", beta)
+    np.save(work / "sys_g.npy", g)
+    np.save(work / "sys_state.npy", state.reshape(-1))
+
+    loom = f"""
+amdgpu.target<gfx11-generic> @test_w2s_w32 {{subgroup_size = 32}}
+
+template.decl @moe.weighted_reduce(%tokens: index, %hidden: index, %routes: index, %add_shared: i1, %round_bf16: i1, %down: buffer, %weights: buffer, %shared: buffer, %out: buffer)
+template.decl @runtime.compact_active_rows(%T: index, %hidden: index, %max_active: index, %hidden_buf: buffer, %row_map: buffer, %n_active: buffer, %out: buffer)
+template.decl @attention.gdn_step_d128_bf16(%heads: index, %qkv: buffer, %beta_buf: buffer, %g_buf: buffer, %state_io: buffer, %out_buf: buffer)
+
+kernel.def target(@test_w2s_w32) @test_moe_reduce() {{
+  %gx = index.constant {H_m // 256} : index
+  %gy = index.constant {T_m} : index
+  %c1 = index.constant 1 : index
+  %th = index.constant 256 : index
+  kernel.launch.config workgroups(%gx, %gy, %c1) workgroup_size(%th, %c1, %c1) : index
+}} launch(%down: buffer, %wts: buffer, %sh: buffer, %out: buffer) {{
+  %T = index.constant {T_m} : index
+  %H = index.constant {H_m} : index
+  %R = index.constant {R_m} : index
+  %add_sh = scalar.constant true : i1
+  %rb = scalar.constant false : i1
+  template.apply<@moe.weighted_reduce>(%T, %H, %R, %add_sh, %rb, %down, %wts, %sh, %out) : (index, index, index, i1, i1, buffer, buffer, buffer, buffer)
+  kernel.return
+}}
+
+kernel.def target(@test_w2s_w32) @test_compact_rows() {{
+  %gx = index.constant 1 : index
+  %gy = index.constant {MA_c} : index
+  %c1 = index.constant 1 : index
+  %th = index.constant 256 : index
+  kernel.launch.config workgroups(%gx, %gy, %c1) workgroup_size(%th, %c1, %c1) : index
+}} launch(%hid: buffer, %rmap: buffer, %nact: buffer, %out: buffer) {{
+  %T = index.constant {T_c} : index
+  %H = index.constant {H_c} : index
+  %MA = index.constant {MA_c} : index
+  template.apply<@runtime.compact_active_rows>(%T, %H, %MA, %hid, %rmap, %nact, %out) : (index, index, index, buffer, buffer, buffer, buffer)
+  kernel.return
+}}
+
+kernel.def target(@test_w2s_w32) @test_gdn_step() {{
+  %gx = index.constant {heads * 4} : index
+  %c1 = index.constant 1 : index
+  %th = index.constant 128 : index
+  kernel.launch.config workgroups(%gx, %c1, %c1) workgroup_size(%th, %c1, %c1) : index
+}} launch(%qkv: buffer, %beta: buffer, %g: buffer, %st: buffer, %out: buffer) {{
+  %H = index.constant {heads} : index
+  template.apply<@attention.gdn_step_d128_bf16>(%H, %qkv, %beta, %g, %st, %out) : (index, buffer, buffer, buffer, buffer, buffer)
+  kernel.return
+}}
+
+check.case public @test_moe_reduce_parity {{
+  %d = check.file.read.npy path("{work / 'sys_down.npy'}") : tensor<{down.size}xf32>
+  %w = check.file.read.npy path("{work / 'sys_wts.npy'}") : tensor<{wts.size}xf32>
+  %s = check.file.read.npy path("{work / 'sys_sh.npy'}") : tensor<{shared.size}xf32>
+  %o = check.generate.fill value(0.0) : tensor<{T_m * H_m}xf32>
+  kernel.launch @test_moe_reduce(%d, %w, %s, %o) : (tensor<{down.size}xf32>, tensor<{wts.size}xf32>, tensor<{shared.size}xf32>, tensor<{T_m * H_m}xf32>)
+  check.file.write.npy value(%o) path("sys_moe_out.npy") mode(always) : tensor<{T_m * H_m}xf32>
+  check.return
+}}
+
+check.case public @test_compact_rows_parity {{
+  %h = check.file.read.npy path("{work / 'sys_hid.npy'}") : tensor<{hidden.size}xf32>
+  %r = check.file.read.npy path("{work / 'sys_rmap.npy'}") : tensor<{MA_c}xi32>
+  %n = check.file.read.npy path("{work / 'sys_nact.npy'}") : tensor<1xi32>
+  %o = check.generate.fill value(0.0) : tensor<{MA_c * H_c}xf32>
+  kernel.launch @test_compact_rows(%h, %r, %n, %o) : (tensor<{hidden.size}xf32>, tensor<{MA_c}xi32>, tensor<1xi32>, tensor<{MA_c * H_c}xf32>)
+  check.file.write.npy value(%o) path("sys_compact_out.npy") mode(always) : tensor<{MA_c * H_c}xf32>
+  check.return
+}}
+
+check.case public @test_gdn_step_parity {{
+  %qkv = check.file.read.npy path("{work / 'sys_qkv.npy'}") : tensor<{(3 * d_tot) // 2}xi32>
+  %beta = check.file.read.npy path("{work / 'sys_beta.npy'}") : tensor<{heads}xf32>
+  %g = check.file.read.npy path("{work / 'sys_g.npy'}") : tensor<{heads}xf32>
+  %st = check.file.read.npy path("{work / 'sys_state.npy'}") : tensor<{state.size}xf32>
+  %o = check.generate.fill value(0) : tensor<{d_tot // 2}xi32>
+  kernel.launch @test_gdn_step(%qkv, %beta, %g, %st, %o) : (tensor<{(3 * d_tot) // 2}xi32>, tensor<{heads}xf32>, tensor<{heads}xf32>, tensor<{state.size}xf32>, tensor<{d_tot // 2}xi32>)
+  check.file.write.npy value(%st) path("sys_gdn_state.npy") mode(always) : tensor<{state.size}xf32>
+  check.file.write.npy value(%o) path("sys_gdn_out.npy") mode(always) : tensor<{d_tot // 2}xi32>
+  check.return
+}}
+"""
+    p = work / "test_wave2_systems.loom"
+    p.write_text(loom, encoding="utf-8")
+
+    def verify() -> str:
+        e_moe = float(np.max(np.abs(np.load(work / "sys_moe_out.npy").reshape(T_m, H_m) - moe_ref)))
+        got_c = np.load(work / "sys_compact_out.npy").reshape(MA_c, H_c)
+        assert np.array_equal(got_c, compact_ref), "compact_active_rows bitwise mismatch"
+        got_st = np.load(work / "sys_gdn_state.npy").reshape(heads, 128, 128)
+        got_o = bf16_u16_to_f32(np.load(work / "sys_gdn_out.npy").view(np.uint16).reshape(d_tot))
+        e_st = float(np.max(np.abs(got_st - state_ref)))
+        e_go = float(np.max(np.abs(got_o - gdn_out_ref)))
+        assert e_moe < 1e-5 and e_st < 1e-4 and e_go < 2e-2, f"systems mismatch: moe={e_moe}, st={e_st}, gdn_o={e_go}"
+        return f"moe_reduce={e_moe:.2e}, compact=BITWISE EXACT, gdn_state={e_st:.2e}, gdn_out={e_go:.2e}"
+
+    return {
+        "name": "wave2 systems (moe/reduce + runtime/compact_logits + attention/gdn_wy)",
+        "file": p,
+        "libraries": [
+            REPO_ROOT / "kernels/moe/reduce.loom",
+            REPO_ROOT / "kernels/runtime/compact_logits.loom",
+            REPO_ROOT / "kernels/attention/gdn_wy.loom",
+        ],
+        "test_cases": [
+            "@test_moe_reduce_parity",
+            "@test_compact_rows_parity",
+            "@test_gdn_step_parity",
+        ],
+        "verify": verify,
+    }
+
+
 def resolve_loom_bin(pattern: str) -> Path:
     matches = sorted(glob.glob(pattern))
     if not matches:
@@ -661,6 +1008,7 @@ def main() -> int:
     ap.add_argument("--loom-bin", default="/arboretum/zaya-loom.*", help="Path or glob to Loom bin dir")
     ap.add_argument("--mode", choices=["opt", "test", "bench", "all"], default="all")
     ap.add_argument("--target", default="amdgpu:gfx1151")
+    ap.add_argument("--filter", default="", help="Only run cases whose name contains this substring")
     args = ap.parse_args()
 
     loom_bin = resolve_loom_bin(args.loom_bin)
@@ -683,9 +1031,13 @@ def main() -> int:
             gen_lds12_ht5_wht_case(work),
             gen_mhc4_and_fork_case(work),
             gen_moe_route_sort_case(work),
+            gen_wave2_batch_and_fp8_case(work),
+            gen_wave2_systems_case(work),
         ]
 
         for meta in cases:
+            if args.filter and args.filter not in meta["name"]:
+                continue
             print(f"\n=== {meta['name']} ===")
             lib_flags = [f"--library={p}" for p in meta["libraries"]]
             if args.mode in ("opt", "all"):

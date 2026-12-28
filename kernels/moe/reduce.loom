@@ -1,0 +1,63 @@
+// Format-agnostic MoE top-k expert weighted reduction with optional shared expert sum.
+//
+// Computes out[t, c] = round_if_bf16(sum_{r=0..routes-1}(weights[t, r] * down[t, r, c])
+//                                    + (add_shared ? shared[t, c] : 0)).
+//
+// Tensor contract:
+//   - down:    [tokens, routes, hidden] F32
+//   - weights: [tokens, routes] F32
+//   - shared:  [tokens, hidden] F32 (ignored when add_shared == false; may alias down/dummy)
+//   - out:     [tokens, hidden] F32
+//
+// Launch contract:
+//   - workgroups = (ceil(hidden / 256), tokens, 1)
+//   - workgroup_size = (256, 1, 1)  (0 B LDS)
+//   - tokens in [1, 8192], hidden in [256, 32768], routes in [1, 16]
+
+template.decl @moe.weighted_reduce(%tokens: index, %hidden: index, %routes: index, %add_shared: i1, %round_bf16: i1, %down: buffer, %weights: buffer, %shared: buffer, %out: buffer)
+
+template.def<@moe.weighted_reduce> device @k_moe_weighted_reduce(%tokens_arg: index, %hidden_arg: index, %routes_arg: index, %add_shared: i1, %round_bf16: i1, %down_a: buffer, %weights_a: buffer, %shared_a: buffer, %out_a: buffer) {
+  %down, %weights, %shared, %out = buffer.assume.noalias %down_a, %weights_a, %shared_a, %out_a : buffer, buffer, buffer, buffer
+  %tokens = index.assume %tokens_arg [range(%tokens_arg, 1, 8192)] : index
+  %hidden = index.assume %hidden_arg [range(%hidden_arg, 256, 32768)] : index
+  %routes = index.assume %routes_arg [range(%routes_arg, 1, 16)] : index
+  %o0 = index.constant 0 : offset
+  %wg = kernel.workgroup.id<x> : index
+  %tok = kernel.workgroup.id<y> : index
+  %tid = kernel.workitem.id<x> : index
+  %tok_b = index.assume %tok [lt(%tok, %tokens)] : index
+  %tid_b = index.assume %tid [range(%tid, 0, 255)] : index
+  %c0 = index.constant 0 : index
+  %c1 = index.constant 1 : index
+  %c256 = index.constant 256 : index
+  %col_raw = index.madd %wg, %c256, %tid_b : index
+  %in_col = index.cmp ult, %col_raw, %hidden : index
+  scf.if %in_col {
+    %col = index.assume %col_raw [lt(%col_raw, %hidden)] : index
+    %dv = buffer.view %down[%o0] : buffer -> view<[%tokens]x[%routes]x[%hidden]xf32>
+    %wv = buffer.view %weights[%o0] : buffer -> view<[%tokens]x[%routes]xf32>
+    %sv = buffer.view %shared[%o0] : buffer -> view<[%tokens]x[%hidden]xf32>
+    %ov = buffer.view %out[%o0] : buffer -> view<[%tokens]x[%hidden]xf32>
+    %f0 = scalar.constant 0.0 : f32
+    %routed = scf.for %r = [%c0 to %routes step %c1](%acc = %f0 : f32) -> (f32) {
+      %rb = index.assume %r [lt(%r, %routes)] : index
+      %wt = view.load %wv[%tok_b, %rb] : view<[%tokens]x[%routes]xf32> -> f32
+      %val = view.load %dv[%tok_b, %rb, %col] : view<[%tokens]x[%routes]x[%hidden]xf32> -> f32
+      %prod = scalar.mulf %wt, %val : f32
+      %nacc = scalar.addf %acc, %prod : f32
+      scf.yield %nacc : f32
+    }
+    %tot = scf.if %add_shared -> (f32) {
+      %sh = view.load %sv[%tok_b, %col] : view<[%tokens]x[%hidden]xf32> -> f32
+      %sum = scalar.addf %routed, %sh : f32
+      scf.yield %sum : f32
+    } else {
+      scf.yield %routed : f32
+    }
+    %b16 = scalar.fptrunc %tot : f32 to bf16
+    %bf = scalar.extf %b16 : bf16 to f32
+    %res = scf.select %round_bf16, %bf, %tot : f32
+    view.store %res, %ov[%tok_b, %col] : f32, view<[%tokens]x[%hidden]xf32>
+  }
+  template.return
+}

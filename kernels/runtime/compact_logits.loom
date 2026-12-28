@@ -1,0 +1,56 @@
+// Compact mixed prefill+verify hidden-row gather before lm_head projection.
+//
+// Continuous batching can mix long prefill spans (T >= 32) with speculative verify
+// spans, yet only <= S * 8 speculative tokens + 1 tail token per prefill span need
+// full vocabulary logits. Gathering only those active rows prevents allocating
+// T * vocab * 4 B (>1 GB at T=2048) inside verify stages.
+//
+// Tensor contract:
+//   - hidden:   [T, hidden] F32 (viewed as [T, hidden/4, 4] f32)
+//   - row_map:  [max_active] i32 (source token index in [0, T) for each compact row)
+//   - n_active: [1] i32 (runtime count of active rows <= max_active)
+//   - out:      [max_active, hidden] F32
+//
+// Launch contract:
+//   - workgroups = (ceil((hidden / 4) / 256), max_active, 1)
+//   - workgroup_size = (256, 1, 1)  (0 B LDS, vectorized 128-bit loads/stores)
+//   - hidden > 0 multiple of 4 (<= 32768), T in [1, 8192], max_active in [1, 256]
+
+template.decl @runtime.compact_active_rows(%T: index, %hidden: index, %max_active: index, %hidden_buf: buffer, %row_map: buffer, %n_active: buffer, %out: buffer)
+
+template.def<@runtime.compact_active_rows> device @k_runtime_compact_active_rows(%T_arg: index, %hidden_arg: index, %max_active_arg: index, %hidden_a: buffer, %row_map_a: buffer, %n_active_a: buffer, %out_a: buffer) {
+  %hidden_buf, %row_map, %n_active, %out = buffer.assume.noalias %hidden_a, %row_map_a, %n_active_a, %out_a : buffer, buffer, buffer, buffer
+  %T = index.assume %T_arg [range(%T_arg, 1, 8192)] : index
+  %hidden = index.assume %hidden_arg [range(%hidden_arg, 4, 32768)] : index
+  %max_active = index.assume %max_active_arg [range(%max_active_arg, 1, 256)] : index
+  %o0 = index.constant 0 : offset
+  %wg = kernel.workgroup.id<x> : index
+  %dst_r = kernel.workgroup.id<y> : index
+  %tid = kernel.workitem.id<x> : index
+  %dst = index.assume %dst_r [lt(%dst_r, %max_active)] : index
+  %tid_b = index.assume %tid [range(%tid, 0, 255)] : index
+
+  %nv = buffer.view %n_active[%o0] : buffer -> view<1xi32>
+  %cnt32 = view.load %nv[0] : view<1xi32> -> i32
+  %dst32 = index.cast %dst : index to i32
+  %is_live = scalar.cmpi ult, %dst32, %cnt32 : i32
+  scf.if %is_live {
+    %c4 = index.constant 4 : index
+    %c256 = index.constant 256 : index
+    %h4 = index.div %hidden, %c4 : index
+    %vcol_r = index.madd %wg, %c256, %tid_b : index
+    %in_col = index.cmp ult, %vcol_r, %h4 : index
+    scf.if %in_col {
+      %vcol = index.assume %vcol_r [lt(%vcol_r, %h4)] : index
+      %rmv = buffer.view %row_map[%o0] : buffer -> view<[%max_active]xi32>
+      %src32 = view.load %rmv[%dst] : view<[%max_active]xi32> -> i32
+      %src_r = index.cast %src32 : i32 to index
+      %src = index.assume %src_r [ge(%src_r, 0), lt(%src_r, %T)] : index
+      %hv = buffer.view %hidden_buf[%o0] : buffer -> view<[%T]x[%h4]x4xf32>
+      %ov = buffer.view %out[%o0] : buffer -> view<[%max_active]x[%h4]x4xf32>
+      %val = vector.load %hv[%src, %vcol, 0] : view<[%T]x[%h4]x4xf32> -> vector<4xf32>
+      vector.store %val, %ov[%dst, %vcol, 0] : vector<4xf32>, view<[%max_active]x[%h4]x4xf32>
+    }
+  }
+  template.return
+}
