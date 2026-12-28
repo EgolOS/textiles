@@ -26,8 +26,9 @@ HQ_OFF, HK_OFF, HV_OFF, ST_OFF, LANE_BYTES = 0, 36864, 147456, 202752, 989184
 def check_graph(src):
     sizes = dict(re.findall(r"(%\w+) = index.constant (\d+) : offset", src))
     calls = re.findall(r"kernel.launch @pp_res_dual_pack\(([^)]+)\)", src)
-    stages = re.findall(r"kernel.launch @(" + "|".join((WY1, WY2, NORM)) + r")\(([^)]+)\)", src)
-    for path in ("apf", "vpf"):
+    stages = re.findall(r"kernel.launch @(" + "|".join((WY1, WY2, NORM)) + r")(?:\[%\w+\])?\(([^)]+)\)", src)
+    for path, meta in (("apf", "%metadata"), ("vpf", "%vpf_meta"),
+                       ("left_apf", "%pp_left_meta"), ("right_apf", "%pp_right_meta")):
         packs = [call.split(", ")[9] for call in calls if f"%{path}_" in call]
         assert len(set(packs)) == len(packs) == 28
         for pack in packs:
@@ -43,12 +44,17 @@ def check_graph(src):
             assert first == second[:3] + second[4:9]
             assert second[13] == f"%{path}_save_sn" and second[14] == norm[0]
             assert norm[3:5] == [f"%{path}_dense64_x", f"%{path}_tmeta"]
-            assert len(norm) == 5 or norm[5:] == ["%metadata" if path == "apf" else "%vpf_meta"]
+            assert first[0] == meta
+            assert len(norm) == 5 or norm[5:] == [meta]
 
 
 def _extract_kernel(src, name):
     start = src.index(f'kernel.def export("{name}")')
-    return src[start:src.index("\n}", src.index("} launch(", start))+2]
+    k = src[start:src.index("\n}", src.index("} launch(", start))+2]
+    if name == WY1 and f"@{name}(%count: index)" in k:
+        # Test cases allocate four spans. Supply the same shape to the launch grid.
+        k = k.replace("(%count: index) {", "() {\n  %count = index.constant 4 : index")
+    return k
 
 
 def _inline_const(k, arg, dtype, val, anchor):
@@ -258,10 +264,10 @@ def _unpack_bf16_pack(raw_i32, total_tokens):
     return out[:total_tokens]
 
 
-def run_fused(args, sources, tmp, spans, bench):
+def run_fused(args, sources, tmp, spans, bench, fused_base=False):
     import numpy as np
 
-    ir = fused_module(sources[0], "a", tmp, bench, False) + fused_module(sources[1], "b", tmp, bench, True)
+    ir = fused_module(sources[0], "a", tmp, bench, fused_base) + fused_module(sources[1], "b", tmp, bench, True)
     res = _run_loom(args, ir, tmp, bench)
     if bench:
         a, b = res
@@ -286,6 +292,11 @@ def run_fused(args, sources, tmp, spans, bench):
     a_hv, b_hv = a_ar[:n, HV_OFF//4:ST_OFF//4], b_ar[:n, HV_OFF//4:ST_OFF//4]
     a_st, b_st = a_ar[:n, ST_OFF//4:], b_ar[:n, ST_OFF//4:]
     assert np.any(a_st) and np.any(b_st), "recurrent state is zero"
+    if fused_base:
+        np.testing.assert_array_equal(a_ar.view("<u4"), b_ar.view("<u4"))
+        np.testing.assert_array_equal(a_pk.view("<u4"), b_pk.view("<u4"))
+        print(f"Fused GDP {spans}: history, state and packed BF16 outputs identical")
+        return
 
     # Both paths compute the exact same math; fused uses f16/f32 WMMA tile ordering vs unfused WY.
     conv_max = max(float(np.max(np.abs(a_hq - b_hq))),
@@ -364,6 +375,8 @@ def native(args, src, tmp):
             np.save(tmp/"f_meta", meta)
             np.save(tmp/"f_counts", np.array([0, 0, 0, 0, sum(spans), 0], dtype="<i4"))
             run_fused(args, sources, tmp, spans, False)
+            if f'kernel.def export("{FUSED}")' in sources[0]:
+                run_fused(args, sources, tmp, spans, False, fused_base=True)
             if args.bench:
                 run_fused(args, sources, tmp, spans, True)
 

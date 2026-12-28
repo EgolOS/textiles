@@ -1,3 +1,4 @@
+global.rodata.def @panel_tail_root = bytes("6c6c6d5f70616e656c5f7461696c")
 global.rodata.def @seam_root = bytes("6c6c6d5f7365616d")
 config.def @llm.card = false : i1
 
@@ -59,8 +60,8 @@ global.rodata.def @terminal = bytes("3c2f733e")
 global.rodata.def @empty = bytes("")
 
 // "llm requires pooled epochs without MTP, at most 128 shapes and a context of at most 512"
-global.rodata.def @unsupported = bytes("457870656374656420726f77733d312c2070726566696c6c3d323034382c20636f6e74657874203c3d33333739322c20706f6f6c203e3d3531322c2064726166742064657074682031")
-global.rodata.def @bad_shape = bytes("45787065637465642065706f6368207769647468203c3d32303438")
+global.rodata.def @unsupported = bytes("457870656374656420312d313620726f77732c2070726566696c6c3d383139322c20636f6e74657874203c3d313034383537362c20706f6f6c3d3531322d333335353434333220616e64206472616674206465707468203c3d37")
+global.rodata.def @bad_shape = bytes("45787065637465642065706f6368207769647468203c3d3831393220616e64206174206c65617374206f6e65207370616e")
 
 func.decl @llm_storage(%maximum: i64, %span_capacity: i64, %context: i64, %pool: i64, %rows: i64, %pins: i64, %drafting: i64) -> (buffer, buffer, buffer, buffer, buffer)
 
@@ -92,7 +93,7 @@ func.def public @prepare(%prefill: i64, %context: i64, %pool: i64, %rows: i64, %
   %row_ge1 = scalar.cmpi uge, %rows, %one_nemo : i64
   %row_le4 = scalar.cmpi ule, %rows, %max_rows : i64
   %one_row = scalar.andi %row_ge1, %row_le4 : i1
-  %chunk_size = scalar.constant 4096 : i64
+  %chunk_size = scalar.constant 8192 : i64
   %one_token = scalar.cmpi eq, %prefill, %chunk_size : i64
   %single = scalar.andi %one_row, %one_token : i1
   %cache_min = scalar.constant 512 : i64
@@ -154,6 +155,10 @@ func.def public @prepare(%prefill: i64, %context: i64, %pool: i64, %rows: i64, %
   %spans_key = global.load @spans_key : buffer
   %tokens_key = global.load @tokens_key : buffer
   %pool_key = global.load @pool_key : buffer
+  // After the optional DFlash row flags. Slots 0..13 hold one-based single-span
+  // shape ordinals by log2(width), then the tail command and the current override.
+  %panel_at = index.constant 1888 : offset
+  %panel = buffer.view %state[%panel_at] : buffer -> view<16xi32>
   %shape_view = buffer.view %shapes[%origin] : buffer -> view<[%count]x2xi64>
   %maximum, %span_capacity = scf.for %i = [%c0 to %count step %c1](%previous = %c0_i64 : i64, %previous_spans = %c0_i64 : i64) -> (i64, i64) {
     %tokens = view.load %shape_view[%i, 0] : view<[%count]x2xi64> -> i64
@@ -172,6 +177,19 @@ func.def public @prepare(%prefill: i64, %context: i64, %pool: i64, %rows: i64, %
     func.call @config_i64(%stage, %spans_key, %spans) : (i32, buffer, i64)
     func.call @parameter(%stage, %c0_i32, %c0_source, %checkpoint, %policy) : (i32, i32, i32, i32, buffer)
     view.store %stage, %stage_view[%i] : i32, view<[%count]xi32>
+    %one_span = scalar.cmpi eq, %spans, %one_nemo : i64
+    scf.if %one_span {
+      %below_width = scalar.subi %tokens, %one_nemo : i64
+      %low = scalar.trunci %below_width : i64 to i32
+      %zeros = scalar.ctlzi %low : i32
+      %bits = scalar.constant 32 : i32
+      %power = scalar.subi %bits, %zeros : i32
+      %bounded_power = scalar.assume %power [range(%power, 0, 13)] : i32
+      %bucket = index.cast %bounded_power : i32 to index
+      %after = scalar.addi %tag, %one_nemo : i64
+      %ordinal = scalar.trunci %after : i64 to i32
+      view.store %ordinal, %panel[%bucket] : i32, view<16xi32>
+    }
     %larger = scalar.cmpi ugt, %tokens, %previous : i64
     %next = scf.select %larger, %tokens, %previous : i64
     %more_spans = scalar.cmpi ugt, %spans, %previous_spans : i64
@@ -313,6 +331,9 @@ func.def public @prepare(%prefill: i64, %context: i64, %pool: i64, %rows: i64, %
   func.call @parameter(%seam_stage, %c0_i32, %c0_source, %checkpoint, %policy) : (i32, i32, i32, i32, buffer)
   %seam_info = buffer.view %state[%origin] : buffer -> view<2xi32>
   view.store %seam_stage, %seam_info[0] : i32, view<2xi32>
+  %tail_name = global.load @panel_tail_root : buffer
+  %tail_stage = func.call @stage(%tail_name, %c0_i64) : (buffer, i64) -> (i32)
+  view.store %tail_stage, %panel[14] : i32, view<16xi32>
   %smaller = scalar.cmpi ult, %maximum, %prefill : i64
   %effective = scf.select %smaller, %maximum, %prefill : i64
   %full_width = scalar.cmpi eq, %maximum, %chunk_size : i64

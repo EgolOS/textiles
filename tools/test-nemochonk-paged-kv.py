@@ -60,12 +60,20 @@ def parse(lines):
 
 def functions(text):
     out = {}
-    for m in re.finditer(r'^(?:kernel\.def export\("\w+"\)|func\.def inline) @(\w+)\((.*?)^\}$', text, re.M | re.S):
+    for m in re.finditer(r'^(?:kernel\.def (?:target\(@\w+\) )?export\("\w+"\)|func\.def inline) @(\w+)\((.*?)^\}$', text, re.M | re.S):
         body = m[0]
         head = body.index("} launch(") if body.startswith("kernel") else 0
         names = re.findall(r"(%\w+): (\w+)", body[head:body.index("{\n", head + 2)])
         grid = parse(body[:head].split("\n")[1:])[0] if head else None
         out[m[1]] = (names, body[body.index("{\n", head + 2) + 2:], grid, body)
+    # Model the exact byte selectors used by the two gfx11 permutes.
+    if "@pp_q8_to_half_bits(" in text:
+        asm = re.search(r"@pp_q8_to_half_bits\([^}]+?asm \{(.*?)\n}", text, re.S)[1]
+        assert "%out = concat(%p0, %p1)" in asm
+        selectors = [int(re.search(rf"%p{i} = v_perm_b32_src2_lit %hdr, %raw, (\d+)", asm)[1])
+                     for i in range(2)]
+        order = [b for word in selectors for b in word.to_bytes(4, "little")]
+        out["pp_q8_to_half_bits"] = (None, order, None, asm)
     return out
 
 
@@ -158,6 +166,10 @@ class Group:
         dialect, name = op.split(".", 1)
         kind = rest.rsplit(" to ", 1)[-1].rsplit(" -> ", 1)[-1].rsplit(" : ", 1)[-1].strip()
         inner = re.sub(r"vector<\d+x(\w+)>", r"\1", kind)
+        if op == "low.invoke" and rest.startswith("@pp_q8_to_half_bits("):
+            order = self.code["pp_q8_to_half_bits"][1]
+            data = np.concatenate(a, axis=1).view("u1")
+            return np.ascontiguousarray(data[:, order]).view("<i4")
         if op == "func.call":
             names, body, _, _ = self.code[re.match(r"@(\w+)", rest)[1]]
             if isinstance(body, str):
@@ -229,8 +241,14 @@ class Group:
             return (a[0].astype("<u4") << 16).view("<f4") if "bf16" in rest else a[0].astype("<f4")
         if name == "splat":
             return np.repeat(a[0][:, None], int(re.match(r"vector<(\d+)", kind)[1]), 1)
-        if name == "splatf":
-            return np.full((self.n, int(re.match(r"vector<(\d+)", kind)[1])), float(rest.split()[0]), TYPES[inner])
+        if name in ("splatf", "splati"):
+            value = (float if name == "splatf" else int)(rest.split()[0])
+            return np.full((self.n, int(re.match(r"vector<(\d+)", kind)[1])), value, TYPES[inner])
+        if name == "slice":
+            start = int(re.search(r"\[(\d+)\]", rest)[1])
+            return a[0][:, start:start + int(re.match(r"vector<(\d+)", kind)[1])]
+        if name == "concat":
+            return np.concatenate(a, axis=1)
         if name == "from_elements":
             return np.stack(a, 1)
         if name == "extract":
@@ -768,7 +786,8 @@ def geometry(folder):
     llm = (folder / "llm.loom").read_text()
     # Follow the pool multipliers through to each launch (including indented concurrent/serial blocks).
     offsets = {}
-    layers = launches = 0
+    layers = {"regular": 0, "left": 0, "right": 0}
+    launches = 0
     seen = {}
     for line in llm.splitlines():
         if line.startswith("command.def"):
@@ -786,8 +805,9 @@ def geometry(folder):
             if "_carry_" in name:
                 layer = 0
             elif "_proj_knorm" in name:
-                layer = layers % 8
-                layers += 1
+                panel = "left" if "%left_apf_" in args else "right" if "%right_apf_" in args else "regular"
+                layer = layers[panel] % 8
+                layers[panel] += 1
             planes = ("KV" if "_append" in name or "_wmma_pack" in name else
                       "V" if "_value" in name else "K" if "_scores" in name else "I")
             operands = zip(args.split(", "), types.split(", "), strict=True)
@@ -796,10 +816,12 @@ def geometry(folder):
             assert actual == expected, (name, layer, planes, actual, expected)
             launches += 1
             seen[name] = seen.get(name, 0) + 1
-    assert (layers, launches) == (11 * 8, 593), (layers, launches)
+    assert layers == {"regular": 11 * 8, "left": 8, "right": 8}, layers
+    assert launches == 773, launches
     # Explicitly verify launch coverage of the 8-slot (v16c/p8), 16-slot (v32c/p16), and 512-token prefill kernels.
     for req_k, req_n in (
-        ("dsa512_score_m", 128), ("dsa2048_append_m", 16), ("dsa2048_wmma_pack_m", 16),
+        ("dsa512_score_m", 256), ("dsa2048_append_m", 32), ("dsa2048_wmma_pack_m", 32),
+        ("dsa4096_carry_proj_knorm", 3), ("dsa4096_carry_append", 3),
         ("dsa16c_proj_knorm", 8), ("dsa16c_append", 8), ("dsa16c_score", 8),
         ("dsa16c_scores", 8), ("dsa16c_value", 8),
         ("dsa32c_proj_knorm", 8), ("dsa32c_append", 8), ("dsa32c_score", 8),
@@ -816,7 +838,7 @@ def geometry(folder):
 def records(context, pool, rows, pins, drafting, spans=8):
     """The geometry and allocations that storage.loom should return, after checking them as Loom does."""
     layer = 680 * pool
-    chunk = 4096
+    chunk = 8192
     slots = 2 * rows + pins if pins else rows
     tokens = -(-4 * chunk // 256) * 256
     state = 40042496
@@ -828,7 +850,8 @@ def records(context, pool, rows, pins, drafting, spans=8):
     carry = 332032 if drafting else 0
     geometry = [PAGE, maps, carry, 40 * spans if drafting else 4, private + 512 + tokens, slot, state, slots]
     regions = [(a, GAPS[k] * pool, n, layer, PAGE * WIDTHS[k]) for a, n in ((1, 8), (9, 1))[:1 + bool(drafting)] for k in WIDTHS]
-    sizes = {1: private + slots * slot, 3: table, 6: (rows + pins) * carry, 9: layer * bool(drafting), 10: table * bool(drafting)}
+    sizes = {0: 51249152 + 4096 * 3072 * 4, 1: private + slots * slot, 3: table,
+             6: (rows + pins) * carry, 9: layer * bool(drafting), 10: table * bool(drafting)}
     taken = {1: [(private, sizes[1])], 9: []}
     for allocation, origin, count, stride, page in regions:
         assert page * (pool // PAGE) <= stride and pool % PAGE == 0
@@ -869,7 +892,7 @@ def storage(folder):
         if drafting:
             want += [("draft", 5 * rows, 5 * r + 4, w) for r, w in enumerate(maps)]
         types = ", ".join(["i64"] * len(want))
-        values = (4096, spans, ctx, pool_sz, rows, pins, drafting)
+        values = (8192, spans, ctx, pool_sz, rows, pins, drafting)
         lines = [f"func.def public @run{n}() -> ({types}) {{", "  %o = index.constant 0 : offset"]
         lines += [f"  %a{i} = scalar.constant {v} : i64" for i, v in enumerate(values)]
         lines.append(f"  %allocations, %views, %origins, %draft, %geometry = func.call @llm_storage({', '.join(f'%a{i}' for i in range(7))}) : "

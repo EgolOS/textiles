@@ -21,6 +21,7 @@ KERNELS = ("nemo_row_maxima", "nemo_select", "nemo_verify_rows", "nemo_verify_ro
            "nemo_seam_row", "map_tokens_c8", "g_spec_accept", "g_spec_accept_c8", "mtp_short_pick_1",
            "mtp_short_pick_2", "mtp_short_pick_4", "mtp_short_pick_1_chain", "vpf_pack_meta", "vpf_restore_committed")
 SELECT, SPEC = 1, 4
+PROPOSAL_WORDS = 8192 * 8  # Original packet, up to eight i32s per media record.
 PREFIX, BANDS = 32768, 14336  # The drafter scores the first ids, then one id from each 16-id band.
 
 
@@ -444,7 +445,7 @@ def drafts(module):
         stored = rng.integers(0, 16, (16, BANDS)) + 16 * rng.integers(0, 9, (16, BANDS))  # Only the low four bits count.
         rows = rng.permutation(4)[:lanes].astype("<i4")
         x = rng.normal(-12, 2, (lanes, PREFIX + BANDS)).astype("<f4")
-        tokens = np.full(4096 * 8, 7, "<i4")
+        tokens = np.full(PROPOSAL_WORDS, 7, "<i4")
         words, want = [], tokens.copy()
         for s, row in enumerate(rows):
             x[s, rng.integers(0, PREFIX + BANDS, 30)] = np.linspace(6, 1, 30, dtype="<f4")
@@ -483,7 +484,7 @@ def chain(module):
             want[w[4] + slot] = winner
             extend = int(winner == ids[PREFIX] and gap >= lead)
             module.case(f"chain_{slot}_{case}", dict(meta=meta([w]), row=np.array([3], "<i4"), draft_x=logits,
-                                                       tokens=4096 * 8, carry=bands, conf=1),
+                                                       tokens=PROPOSAL_WORDS, carry=bands, conf=1),
                         [("mtp_short_pick_1_chain", [slot], ["meta", "row", "draft_x", "tokens", "carry", lead, "conf"])],
                         dict(tokens=want, conf=[extend]))
             count += 1
@@ -510,7 +511,7 @@ def filtered_drafts(module):
         expected = reference(full, record(1, 0, 0, SELECT, **settings))
         for lanes in (1, 2, 4):
             words = [record(2, 0, 2 * s, SELECT | SPEC, row=s, **settings) for s in range(lanes)]
-            tokens = np.full(4096 * 8, 7, "<i4")
+            tokens = np.full(PROPOSAL_WORDS, 7, "<i4")
             want = tokens.copy()
             want[1:2 * lanes:2] = expected
             buffers = dict(meta=meta(words), row=np.arange(lanes, dtype="<i4"), tokens=tokens,

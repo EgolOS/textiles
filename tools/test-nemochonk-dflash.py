@@ -78,13 +78,17 @@ def check_package(tmp):
     assert "kernel.launch @w2_cache_k(%w2_in, %output, %input)" in text
     assert "%inoff_w2s = func.call @input" in (package / "weights.loom").read_text()
     assert text.count("kernel.launch @draft_publish_8(") == 4
-    assert text.count("kernel.launch @draft_publish_2048(") == 1
+    for metadata in ("%metadata", "%pp_left_meta", "%pp_right_meta"):
+        assert text.count(f"kernel.launch @draft_publish_2048(%residual, %draft_prior, {metadata},") == 1
     end = 51249152 + 16 * 5 * 2048 * 4 * 128 * 2
     assert text.count(f"index.constant {end} : offset") == 5
     assert text.count(f"index.constant {end + 16} : offset") == 1
     assert text.count("%draft_descriptor_size = index.constant 48 : offset") == 3
     assert "kernel.launch @graph_codebook_sample[%dg_route]" in text
-    assert f"scalar.constant {end + 48} : i64" in (package / "program/storage.loom").read_text()
+    # The upper export follows the complete, 256-byte aligned descriptor.
+    upper = (end + 48 + 255) // 256 * 256
+    assert text.count(f"%panel_offset = index.constant {upper} : offset") == 3
+    assert f"scalar.constant {upper + 4096*3072*4} : i64" in (package / "program/storage.loom").read_text()
 
     # git apply can exit successfully while skipping all files in a nested destination.
     checkout = tmp / "enclosing"
@@ -284,6 +288,8 @@ def gpu_checks(text, tmp):
         "draft_publish_2048",
         "ngram_propose_1",
         "hist_append_multi",
+        "vpf_pack_meta",
+        "vpf_pack_tokens",
         "warm8_pack",
         "warm8_history",
     ):
@@ -319,6 +325,54 @@ def gpu_checks(text, tmp):
 
     def fill(n, value=-1):
         return np.full(n, value, "<i4")
+
+    # Bind each panel index to a constant so loom-test can run the real split.
+    split = kernel(text, "pp_partition")
+    for side in range(2):
+        code.append(split.replace("pp_partition", f"pp_partition{side}").replace(
+            ", %group: index) {", f") {{\n  %group = index.constant {side} : index"))
+
+    def spans(total, records, media=0):
+        result = fill(4 + 16*9, 0)
+        result[:4] = [len(records), 41, media, total]
+        for i, (length, start, slot, offset, flags) in enumerate(records):
+            result[4+9*i:13+9*i] = [length, start, 20, slot, offset, 950, flags, 30, 17731]
+        return result
+
+    # A split prompt resets only on the left and publishes only on the right.
+    case("split_solo")
+    data("meta", spans(4097, [(4097, 65529, 15, 0, 65)]))
+    data("merged", fill(6))
+    for side, record in enumerate(((4096, 65529, 15, 0, 64), (1, 69625, 15, 0, 1))):
+        key = f"part{side}"
+        data(key, fill(148, 0))
+        call(f"pp_partition{side}", "meta", key, "merged")
+        check(key, spans(record[0], [record]))
+    check("merged", ints(1, 0, 0, 0, 4097, 0))
+    end()
+
+    # The verifier must reserve one token for each later span, even for slot 15.
+    case("reserve_all_slots")
+    tail = [(1, 71, i, 8176+i, 1) for i in range(1, 16)]
+    data("meta", spans(8192, [(8177, 0, 0, 0, 65), *tail]))
+    data("packed", fill(148, 0))
+    call("vpf_pack_meta", "meta", "packed")
+    tail = [(1, 71, i, 4080+i, 1) for i in range(1, 16)]
+    check("packed", spans(4096, [(4081, 0, 0, 0, 64), *tail]))
+    end()
+
+    # Accepted speculation leaves a gap. Mixed packets occupy eight i32s each.
+    case("media_after_gap")
+    data("meta", spans(8192, [(7, 55, 15, 0, 5), (9, 67, 3, 8183, 1)], media=1))
+    data("packed", fill(148, 0))
+    call("vpf_pack_meta", "meta", "packed")
+    check("packed", spans(10, [(1, 55, 15, 0, 5), (9, 67, 3, 1, 1)], media=1))
+    packets = np.arange(8192*8, dtype="<i4") + 23
+    data("packets", packets)
+    data("output", fill(4096*8))
+    call("vpf_pack_tokens", "meta", "packed", "packets", "output")
+    check("output", np.concatenate((packets[:8], packets[-9*8:], fill((4096-10)*8))))
+    end()
 
     def epoch(length, position, owner, seed, hints=()):
         assert len(hints) <= 8
@@ -740,7 +794,7 @@ def gpu_checks(text, tmp):
     assert report["sample_count"] == len(cases)
     assert not any(report[k] for k in ("failed_sample_count", "planning_issue_count", "skipped_case_count"))
     assert all(s["passed"] for s in report["samples"])
-    print(f"OK: {len(cases)} gfx1151 checks of W2, shortlist, history, dispatch and n-gram fallback")
+    print(f"OK: {len(cases)} gfx1151 checks of panels, W2, shortlist, history, dispatch and n-gram fallback")
 
 
 if __name__ == "__main__":

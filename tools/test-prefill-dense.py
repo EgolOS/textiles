@@ -29,6 +29,15 @@ def constants(text):
 
 
 def check_tiles(k, columns):
+    if columns in (512, 768):
+        # Four 64x64 waves per tile for both narrow projections.
+        c = constants(k)
+        assert c["wg"] == c["bm"] == c["bn"] == 2*c["c64"] == 128
+        assert columns % (c["sw"]*c["bn"]) == 0
+        assert c["span"]*c["bn"] == columns*c["rows"]
+        assert c["gx"]*c["bm"]*c["bn"] == 4096*columns
+        assert "scf.if %active {" in k and "view.store" in k
+        return
     # Both schedules have the same launch grid. A short schedule only needs
     # to cover its cutoff; a long schedule must cover the entire chunk.
     head, schedules = k.split("  scf.if %short {")
@@ -46,11 +55,10 @@ def check_tiles(k, columns):
 
 def check_graph(src):
     for name, count in PROJECTIONS.items():
-        for path in ("apf", "vpf"):
+        for path in ("apf", "vpf", "left_apf", "right_apf"):
             assert src.count(f"kernel.launch @{name}(%{path}_") == count, name
         n = int(name.split("_")[2].split("x")[0])
         k = kernel(src, name)
-        assert "scf.if %short {" in k, f"missing adaptive tiles: {name}"
         check_tiles(k, n)
 
 
@@ -101,6 +109,13 @@ def run(args, sources, name, rows, tmp, sizes, bench):
         assert json.loads(result.stdout)["sample_count"] == 2
         a, b = (np.load(tmp / f"{tag}_out.npy", mmap_mode="r") for tag in "ab")
         assert np.any(a != -1)
+        if name == "pp_linear_768x3072_2048_bf16":
+            # W1 reads the even and odd columns as separate K16 fragments.
+            def logical(raw, source):
+                if "%wc_0 = index.add %nc_0, %first" in kernel(source, name):
+                    return raw.view("<u2").reshape(-1, 2, 16).transpose(0, 2, 1).ravel()
+                return raw.view("<u2")
+            a, b = (logical(raw, src) for raw, src in zip((a, b), sources))
         np.testing.assert_array_equal(a, b)
         print(f"{name} {rows}: identical")
 
