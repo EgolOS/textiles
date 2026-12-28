@@ -37,7 +37,7 @@ assert chat["thinking"] == "always"
 assert tokenizer.encode(chat["think_end"]).ids == [tokenizer.token_to_id(chat["think_close"])]
 assert config["eos_id"] == tokenizer.token_to_id(chat["terminal"])
 assert chat["reasoning_effort_default"] == "high"
-for effort in ("low", "high", "max"):
+for effort in ("none", "low", "high", "max"):
     assert effort in chat["reasoning_efforts"]
     settings = json.dumps({"reasoning_effort": effort})
     assert chat["reasoning_instructions"][effort] == f"[MODEL_SETTINGS]{settings}[/MODEL_SETTINGS]"
@@ -82,18 +82,42 @@ expected = [{"type": "function", "function": {"name": name, "arguments": args}}
             for name, args in [("lookup", '{"id":1}'), ("ping", "{}")]]
 calls = response.split("[/THINK]")[1]
 module = (package / "program/control.loom").read_text()
-for key, text in {"calls": calls, "reply": response, "partial": "ok[TOOL_CA",
-                  "expected": json.dumps(expected, separators=(",", ":")),
-                  "bad_mixed": '[TOOL_CALLS]bad[ARGS]{"k" "v"}[TOOL_CALLS]good[ARGS]{"id":1}',
-                  "want_good": json.dumps([{"type": "function", "function": {"name": "good", "arguments": '{"id":1}'}}],
-                                          separators=(",", ":")),
-                  "bad_only": '[TOOL_CALLS]bad[ARGS]{"a": 1, "b"}',
-                  "want_empty": "[]",
-                  "fn_name": "read_file",
-                  "bad_arg": '{"path" "/tmp/foo"}',
-                  "want_fallback": '[TOOL_CALLS]read_file[ARGS]{"path" "/tmp/foo"}',
-                  "empty_arg": "",
-                  "want_empty_fallback": "[TOOL_CALLS]read_file[ARGS]"}.items():
+for key, text in {
+    "calls": calls,
+    "reply": response,
+    "partial": "ok[TOOL_CA",
+    "expected": json.dumps(expected, separators=(",", ":")),
+    "bad_mixed": '[TOOL_CALLS]bad[ARGS]{"k" "v"}[TOOL_CALLS]good[ARGS]{"id":1}',
+    "want_good": json.dumps([{"type": "function", "function": {"name": "good", "arguments": '{"id":1}'}}],
+                            separators=(",", ":")),
+    "bad_only": '[TOOL_CALLS]bad[ARGS]{"a": 1, "b"}',
+    "want_empty": "[]",
+    "fn_name": "read_file",
+    "bad_arg": '{"path" "/tmp/foo"}',
+    "want_fallback": '[TOOL_CALLS]read_file[ARGS]{"path" "/tmp/foo"}',
+    "empty_arg": "",
+    "want_empty_fallback": "[TOOL_CALLS]read_file[ARGS]",
+    "req_none": '{"reasoning_effort":"none","messages":[]}',
+    "req_low": '{"reasoning_effort":"low","messages":[]}',
+    "empty_tools": "[]",
+    "exp_begin_none": '<s>[MODEL_SETTINGS]{"reasoning_effort": "none"}[/MODEL_SETTINGS]',
+    "exp_end_none": "[THINK][/THINK]",
+    "exp_asst_none": "[THINK][/THINK]OK</s>",
+    "role_asst": "assistant",
+    "msg_ok": "OK",
+    "none_think_ans": "[THINK]secret[/THINK]answer",
+    "none_think_p1": "[THI",
+    "none_think_p2": "[THINK]sec",
+    "none_think_p3": "[THINK]secret[/THI",
+    "none_close_ans": "[/THINK]answer",
+    "none_close_p1": "[/THI",
+    "none_think_tools": '[THINK]secret[/THINK][TOOL_CALLS]ping[ARGS]{}',
+    "none_direct_tools": '[THINK]secret[TOOL_CALLS]ping[ARGS]{}',
+    "exp_answer": "answer",
+    "exp_secret": "secret",
+    "exp_ping": json.dumps([{"type": "function", "function": {"name": "ping", "arguments": "{}"}}],
+                           separators=(",", ":")),
+}.items():
     module += f'\nglobal.rodata.def @test_{key} = bytes("{text.encode().hex()}")\n'
 
 _valid_json_samples = [
@@ -240,6 +264,244 @@ check.case public @mixed_verify_boundaries {
   check.expect.equal actual(%f_ok8) expected(%zero) : i32
   check.expect.equal actual(%f_gt8) expected(%one) : i32
   check.expect.equal actual(%f_ovf) expected(%one) : i32
+  check.return
+}
+
+func.def public @test_reasoning_none() -> (i32, i32, i32, i32, i32, i32) {
+  %sup, %eff, %def = func.call @chat_reasoning() : () -> (i32, i32, i32)
+  %req_n = global.load @test_req_none : buffer
+  %req_l = global.load @test_req_low : buffer
+  %tools = global.load @test_empty_tools : buffer
+  %empty = global.load @empty : buffer
+  %role = global.load @test_role_asst : buffer
+  %ok_txt = global.load @test_msg_ok : buffer
+  %exp_bn = global.load @test_exp_begin_none : buffer
+  %exp_en = global.load @test_exp_end_none : buffer
+  %exp_an = global.load @test_exp_asst_none : buffer
+  %z64 = scalar.constant 0 : i64
+  %o64 = scalar.constant 1 : i64
+  %two64 = scalar.constant 2 : i64
+
+  %bn, %sn = func.call @chat_begin(%req_n, %tools) : (buffer, buffer) -> (buffer, i64)
+  %en, %en_st = func.call @chat_end(%sn) : (i64) -> (buffer, i64)
+  %an, %sn2, %vp, %vc = func.call @chat_message(%empty, %role, %ok_txt, %empty, %empty, %empty, %empty, %sn, %o64, %z64, %z64) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, i64, i64, i64, i64) -> (buffer, i64, buffer, i64)
+
+  %bl, %sl = func.call @chat_begin(%req_l, %tools) : (buffer, buffer) -> (buffer, i64)
+  %el, %el_st = func.call @chat_end(%sl) : (i64) -> (buffer, i64)
+
+  %c1 = func.call @equal(%bn, %exp_bn) : (buffer, buffer) -> (i1)
+  %c2 = func.call @equal(%en, %exp_en) : (buffer, buffer) -> (i1)
+  %c3 = func.call @equal(%an, %exp_an) : (buffer, buffer) -> (i1)
+  %c4 = func.call @equal(%el, %empty) : (buffer, buffer) -> (i1)
+  %c5 = scalar.cmpi eq, %en_st, %two64 : i64
+  %c6 = scalar.cmpi eq, %el_st, %z64 : i64
+  %a1 = scalar.andi %c1, %c2 : i1
+  %a2 = scalar.andi %c3, %c4 : i1
+  %a3 = scalar.andi %a1, %a2 : i1
+  %a4 = scalar.andi %c5, %c6 : i1
+  %all_ok = scalar.andi %a3, %a4 : i1
+  %ok32 = scalar.extui %all_ok : i1 to i32
+  %sn_b = scalar.andi %sn, %two64 : i64
+  %sl_b = scalar.andi %sl, %two64 : i64
+  %snb32 = scalar.trunci %sn_b : i64 to i32
+  %slb32 = scalar.trunci %sl_b : i64 to i32
+  func.return %sup, %eff, %def, %ok32, %snb32, %slb32 : i32, i32, i32, i32, i32, i32
+}
+
+// Drain @output_next until cursor stops advancing; returns (visible, reasoning, final_cursor, final_state, saw_reasoning_flag).
+func.def @drain_output(%resp: buffer, %pos0: i64, %st0: i64, %phase: i32) -> (buffer, buffer, i64, i64, i32) {
+  %empty = global.load @empty : buffer
+  %c1 = scalar.constant 1 : i64
+  %c2 = scalar.constant 2 : i64
+  %z32 = scalar.constant 0 : i32
+  %o32 = scalar.constant 1 : i32
+  %vis, %reas, %pos, %st, %saw_r, %run = scf.while(
+      %v = %empty : buffer, %r = %empty : buffer, %p = %pos0 : i64, %s = %st0 : i64, %sr = %z32 : i32, %go = %o32 : i32
+  ) -> (buffer, buffer, i64, i64, i32, i32) {
+    %cont = scalar.cmpi ne, %go, %z32 : i32
+    scf.condition %cont, %v, %r, %p, %s, %sr, %go : i1, buffer, buffer, i64, i64, i32, i32
+  } do(%v: buffer, %r: buffer, %p: i64, %s: i64, %sr: i32, %go: i32) {
+    %k, %b, %e, %ns = func.call @output_next(%resp, %p, %s, %phase) : (buffer, i64, i64, i32) -> (i64, i64, i64, i64)
+    %adv = scalar.cmpi sgt, %e, %p : i64
+    %is_vis = scalar.cmpi eq, %k, %c1 : i64
+    %is_reas = scalar.cmpi eq, %k, %c2 : i64
+    %add_vis = scalar.andi %adv, %is_vis : i1
+    %add_reas = scalar.andi %adv, %is_reas : i1
+    %nv = scf.if %add_vis -> (buffer) {
+      %seg_len = scalar.subi %e, %b : i64
+      %seg = func.call @json_range(%resp, %b, %seg_len) : (buffer, i64, i64) -> (buffer)
+      %cat = func.call @join4(%v, %seg, %empty, %empty) : (buffer, buffer, buffer, buffer) -> (buffer)
+      scf.yield %cat : buffer
+    } else {
+      scf.yield %v : buffer
+    }
+    %nr = scf.if %add_reas -> (buffer) {
+      %seg_len = scalar.subi %e, %b : i64
+      %seg = func.call @json_range(%resp, %b, %seg_len) : (buffer, i64, i64) -> (buffer)
+      %cat = func.call @join4(%r, %seg, %empty, %empty) : (buffer, buffer, buffer, buffer) -> (buffer)
+      scf.yield %cat : buffer
+    } else {
+      scf.yield %r : buffer
+    }
+    %nsr = scf.select %is_reas, %o32, %sr : i32
+    %ngo = scf.select %adv, %o32, %z32 : i32
+    scf.yield %nv, %nr, %e, %ns, %nsr, %ngo : buffer, buffer, i64, i64, i32, i32
+  }
+  func.return %vis, %reas, %pos, %st, %saw_r : buffer, buffer, i64, i64, i32
+}
+
+func.def public @test_reasoning_none_output() -> (i32, i32, i32, i32, i32, i32) {
+  %req_n = global.load @test_req_none : buffer
+  %req_l = global.load @test_req_low : buffer
+  %tools = global.load @test_empty_tools : buffer
+  %empty = global.load @empty : buffer
+  %ta = global.load @test_none_think_ans : buffer
+  %tp1 = global.load @test_none_think_p1 : buffer
+  %tp2 = global.load @test_none_think_p2 : buffer
+  %tp3 = global.load @test_none_think_p3 : buffer
+  %ca = global.load @test_none_close_ans : buffer
+  %cp1 = global.load @test_none_close_p1 : buffer
+  %nt = global.load @test_none_think_tools : buffer
+  %dt = global.load @test_none_direct_tools : buffer
+  %exp_ans = global.load @test_exp_answer : buffer
+  %exp_sec = global.load @test_exp_secret : buffer
+  %exp_ping = global.load @test_exp_ping : buffer
+  %z64 = scalar.constant 0 : i64
+  %c2 = scalar.constant 2 : i64
+  %c3 = scalar.constant 3 : i64
+  %stream = scalar.constant 0 : i32
+  %final = scalar.constant 1 : i32
+  %z32 = scalar.constant 0 : i32
+
+  %bn, %sn = func.call @chat_begin(%req_n, %tools) : (buffer, buffer) -> (buffer, i64)
+  %en, %st_none = func.call @chat_end(%sn) : (i64) -> (buffer, i64)
+  %bl, %sl = func.call @chat_begin(%req_l, %tools) : (buffer, buffer) -> (buffer, i64)
+  %el, %st_low = func.call @chat_end(%sl) : (i64) -> (buffer, i64)
+
+  // 1. Final output under none: [THINK]secret[/THINK]answer -> visible="answer", reasoning="", zero kind=2.
+  %v1, %r1, %p1, %s1, %sr1 = func.call @drain_output(%ta, %z64, %st_none, %final) : (buffer, i64, i64, i32) -> (buffer, buffer, i64, i64, i32)
+  %ok1a = func.call @equal(%v1, %exp_ans) : (buffer, buffer) -> (i1)
+  %ok1b = func.call @equal(%r1, %empty) : (buffer, buffer) -> (i1)
+  %ok1c = scalar.cmpi eq, %sr1, %z32 : i32
+  %ok1d = scalar.cmpi eq, %s1, %c2 : i64
+  %ok1_0 = scalar.andi %ok1a, %ok1b : i1
+  %ok1_1 = scalar.andi %ok1c, %ok1d : i1
+  %ok1 = scalar.andi %ok1_0, %ok1_1 : i1
+
+  // 2. Final output under none: [/THINK]answer -> visible="answer", reasoning="", zero kind=2.
+  %v2, %r2, %p2, %s2, %sr2 = func.call @drain_output(%ca, %z64, %st_none, %final) : (buffer, i64, i64, i32) -> (buffer, buffer, i64, i64, i32)
+  %ok2a = func.call @equal(%v2, %exp_ans) : (buffer, buffer) -> (i1)
+  %ok2b = func.call @equal(%r2, %empty) : (buffer, buffer) -> (i1)
+  %ok2c = scalar.cmpi eq, %sr2, %z32 : i32
+  %ok2_0 = scalar.andi %ok2a, %ok2b : i1
+  %ok2 = scalar.andi %ok2_0, %ok2c : i1
+
+  // 3. Streaming split markers under none: "[THI" -> "[THINK]sec" -> "[THINK]secret[/THI" -> "[THINK]secret[/THINK]answer"
+  %vs1, %rs1, %ps1, %ss1, %srs1 = func.call @drain_output(%tp1, %z64, %st_none, %stream) : (buffer, i64, i64, i32) -> (buffer, buffer, i64, i64, i32)
+  %vs2, %rs2, %ps2, %ss2, %srs2 = func.call @drain_output(%tp2, %ps1, %ss1, %stream) : (buffer, i64, i64, i32) -> (buffer, buffer, i64, i64, i32)
+  %vs3, %rs3, %ps3, %ss3, %srs3 = func.call @drain_output(%tp3, %ps2, %ss2, %stream) : (buffer, i64, i64, i32) -> (buffer, buffer, i64, i64, i32)
+  %vs4, %rs4, %ps4, %ss4, %srs4 = func.call @drain_output(%ta, %ps3, %ss3, %final) : (buffer, i64, i64, i32) -> (buffer, buffer, i64, i64, i32)
+  %vcat_s = func.call @join4(%vs1, %vs2, %vs3, %vs4) : (buffer, buffer, buffer, buffer) -> (buffer)
+  %rcat_s = func.call @join4(%rs1, %rs2, %rs3, %rs4) : (buffer, buffer, buffer, buffer) -> (buffer)
+  %sr_s0 = scalar.ori %srs1, %srs2 : i32
+  %sr_s1 = scalar.ori %srs3, %srs4 : i32
+  %sr_s = scalar.ori %sr_s0, %sr_s1 : i32
+  %ok3a = func.call @equal(%vcat_s, %exp_ans) : (buffer, buffer) -> (i1)
+  %ok3b = func.call @equal(%rcat_s, %empty) : (buffer, buffer) -> (i1)
+  %ok3c = scalar.cmpi eq, %sr_s, %z32 : i32
+  %ok3d = scalar.cmpi eq, %ps1, %z64 : i64
+  %ok3_0 = scalar.andi %ok3a, %ok3b : i1
+  %ok3_1 = scalar.andi %ok3c, %ok3d : i1
+  %ok3 = scalar.andi %ok3_0, %ok3_1 : i1
+
+  // 4. Streaming split stray close marker under none: "[/THI" -> "[/THINK]answer"
+  %vc1, %rc1, %pc1, %sc1, %src1 = func.call @drain_output(%cp1, %z64, %st_none, %stream) : (buffer, i64, i64, i32) -> (buffer, buffer, i64, i64, i32)
+  %vc2, %rc2, %pc2, %sc2, %src2 = func.call @drain_output(%ca, %pc1, %sc1, %final) : (buffer, i64, i64, i32) -> (buffer, buffer, i64, i64, i32)
+  %vcat_c = func.call @join4(%vc1, %vc2, %empty, %empty) : (buffer, buffer, buffer, buffer) -> (buffer)
+  %ok4a = func.call @equal(%vcat_c, %exp_ans) : (buffer, buffer) -> (i1)
+  %ok4b = scalar.cmpi eq, %pc1, %z64 : i64
+  %sr_c = scalar.ori %src1, %src2 : i32
+  %ok4c = scalar.cmpi eq, %sr_c, %z32 : i32
+  %ok4_0 = scalar.andi %ok4a, %ok4b : i1
+  %ok4 = scalar.andi %ok4_0, %ok4c : i1
+
+  // 5. Tool calls preserved under none (both after [/THINK] and directly inside [THINK]), with empty visible text.
+  %vt1, %rt1, %pt1, %st1, %srt1 = func.call @drain_output(%nt, %z64, %st_none, %final) : (buffer, i64, i64, i32) -> (buffer, buffer, i64, i64, i32)
+  %nt_len_o = buffer.length %nt
+  %nt_len = index.cast %nt_len_o : offset to i64
+  %nt_tlen = scalar.subi %nt_len, %pt1 : i64
+  %nt_tail = func.call @json_range(%nt, %pt1, %nt_tlen) : (buffer, i64, i64) -> (buffer)
+  %nt_parsed = func.call @parse_tools(%exp_ping, %nt_tail, %z64) : (buffer, buffer, i64) -> (buffer)
+  %ok5a = func.call @equal(%nt_parsed, %exp_ping) : (buffer, buffer) -> (i1)
+  %ok5v1 = func.call @equal(%vt1, %empty) : (buffer, buffer) -> (i1)
+  %ok5b = scalar.cmpi eq, %srt1, %z32 : i32
+  %vt2, %rt2, %pt2, %st2, %srt2 = func.call @drain_output(%dt, %z64, %st_none, %final) : (buffer, i64, i64, i32) -> (buffer, buffer, i64, i64, i32)
+  %dt_len_o = buffer.length %dt
+  %dt_len = index.cast %dt_len_o : offset to i64
+  %dt_tlen = scalar.subi %dt_len, %pt2 : i64
+  %dt_tail = func.call @json_range(%dt, %pt2, %dt_tlen) : (buffer, i64, i64) -> (buffer)
+  %dt_parsed = func.call @parse_tools(%exp_ping, %dt_tail, %z64) : (buffer, buffer, i64) -> (buffer)
+  %ok5c = func.call @equal(%dt_parsed, %exp_ping) : (buffer, buffer) -> (i1)
+  %ok5v2 = func.call @equal(%vt2, %empty) : (buffer, buffer) -> (i1)
+  %ok5d = scalar.cmpi eq, %st2, %c3 : i64
+  %ok5e = scalar.cmpi eq, %srt2, %z32 : i32
+  %ok5_0 = scalar.andi %ok5a, %ok5b : i1
+  %ok5_1 = scalar.andi %ok5c, %ok5d : i1
+  %ok5_v = scalar.andi %ok5v1, %ok5v2 : i1
+  %ok5_2 = scalar.andi %ok5_0, %ok5_1 : i1
+  %ok5_3 = scalar.andi %ok5_2, %ok5e : i1
+  %ok5 = scalar.andi %ok5_3, %ok5_v : i1
+
+  // 6. Control under low: final + split-marker streaming of [THINK]secret[/THINK]answer emit reasoning="secret" & visible="answer"; [/THINK]answer stays visible.
+  %vl, %rl, %pl, %stl, %srl = func.call @drain_output(%ta, %z64, %st_low, %final) : (buffer, i64, i64, i32) -> (buffer, buffer, i64, i64, i32)
+  %ok6a = func.call @equal(%vl, %exp_ans) : (buffer, buffer) -> (i1)
+  %ok6b = func.call @equal(%rl, %exp_sec) : (buffer, buffer) -> (i1)
+  %ok6c = scalar.cmpi ne, %srl, %z32 : i32
+  %vls1, %rls1, %pls1, %sls1, %srls1 = func.call @drain_output(%tp1, %z64, %st_low, %stream) : (buffer, i64, i64, i32) -> (buffer, buffer, i64, i64, i32)
+  %vls2, %rls2, %pls2, %sls2, %srls2 = func.call @drain_output(%tp2, %pls1, %sls1, %stream) : (buffer, i64, i64, i32) -> (buffer, buffer, i64, i64, i32)
+  %vls3, %rls3, %pls3, %sls3, %srls3 = func.call @drain_output(%tp3, %pls2, %sls2, %stream) : (buffer, i64, i64, i32) -> (buffer, buffer, i64, i64, i32)
+  %vls4, %rls4, %pls4, %sls4, %srls4 = func.call @drain_output(%ta, %pls3, %sls3, %final) : (buffer, i64, i64, i32) -> (buffer, buffer, i64, i64, i32)
+  %vl_cat = func.call @join4(%vls1, %vls2, %vls3, %vls4) : (buffer, buffer, buffer, buffer) -> (buffer)
+  %rl_cat = func.call @join4(%rls1, %rls2, %rls3, %rls4) : (buffer, buffer, buffer, buffer) -> (buffer)
+  %ok6d = func.call @equal(%vl_cat, %exp_ans) : (buffer, buffer) -> (i1)
+  %ok6e = func.call @equal(%rl_cat, %exp_sec) : (buffer, buffer) -> (i1)
+  %vlc, %rlc, %plc, %stlc, %srlc = func.call @drain_output(%ca, %z64, %st_low, %final) : (buffer, i64, i64, i32) -> (buffer, buffer, i64, i64, i32)
+  %ok6f = func.call @equal(%vlc, %ca) : (buffer, buffer) -> (i1)
+  %ok6_0 = scalar.andi %ok6a, %ok6b : i1
+  %ok6_1 = scalar.andi %ok6c, %ok6d : i1
+  %ok6_2 = scalar.andi %ok6e, %ok6f : i1
+  %ok6_3 = scalar.andi %ok6_0, %ok6_1 : i1
+  %ok6 = scalar.andi %ok6_3, %ok6_2 : i1
+
+  %r1_i = scalar.extui %ok1 : i1 to i32
+  %r2_i = scalar.extui %ok2 : i1 to i32
+  %r3_i = scalar.extui %ok3 : i1 to i32
+  %r4_i = scalar.extui %ok4 : i1 to i32
+  %r5_i = scalar.extui %ok5 : i1 to i32
+  %r6_i = scalar.extui %ok6 : i1 to i32
+  func.return %r1_i, %r2_i, %r3_i, %r4_i, %r5_i, %r6_i : i32, i32, i32, i32, i32, i32
+}
+
+check.case public @reasoning_none_policy {
+  %sup, %eff, %def, %ok, %snb, %slb = func.call @test_reasoning_none() : () -> (i32, i32, i32, i32, i32, i32)
+  %e85 = check.literal value(85) : i32
+  %d4 = check.literal value(4) : i32
+  %one = check.literal value(1) : i32
+  %two = check.literal value(2) : i32
+  %zero = check.literal value(0) : i32
+  check.expect.equal actual(%sup) expected(%one) : i32
+  check.expect.equal actual(%eff) expected(%e85) : i32
+  check.expect.equal actual(%def) expected(%d4) : i32
+  check.expect.equal actual(%ok) expected(%one) : i32
+  check.expect.equal actual(%snb) expected(%two) : i32
+  check.expect.equal actual(%slb) expected(%zero) : i32
+  %o1, %o2, %o3, %o4, %o5, %o6 = func.call @test_reasoning_none_output() : () -> (i32, i32, i32, i32, i32, i32)
+  check.expect.equal actual(%o1) expected(%one) : i32
+  check.expect.equal actual(%o2) expected(%one) : i32
+  check.expect.equal actual(%o3) expected(%one) : i32
+  check.expect.equal actual(%o4) expected(%one) : i32
+  check.expect.equal actual(%o5) expected(%one) : i32
+  check.expect.equal actual(%o6) expected(%one) : i32
   check.return
 }
 """

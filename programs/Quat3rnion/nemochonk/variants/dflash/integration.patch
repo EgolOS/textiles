@@ -1,5 +1,5 @@
 diff --git a/program/control.loom b/program/control.loom
-index f0ff790..e64e700 100644
+index 86d5e3a..0e902fa 100644
 --- a/program/control.loom
 +++ b/program/control.loom
 @@ -360,6 +360,13 @@ func.def public @bind_request(%state: buffer, %row: i32, %options: buffer) {
@@ -16,7 +16,7 @@ index f0ff790..e64e700 100644
    func.return
  }
  
-@@ -3352,7 +3359,16 @@ func.def public @encode_epoch(%control_state: buffer, %plan: buffer, %inputs: bu
+@@ -3495,7 +3502,16 @@ func.def public @encode_epoch(%control_state: buffer, %plan: buffer, %inputs: bu
      %plain_flags = view.load %device[%s, 6] : view<[%spans]x9xi32> -> i32
      %c32_i32 = scalar.constant 32 : i32
      %penalty_bit = scalar.andi %plain_flags, %c32_i32 : i32
@@ -34,7 +34,7 @@ index f0ff790..e64e700 100644
      view.store %cursor, %device[%s, 4] : i32, view<[%spans]x9xi32>
      view.store %device_flags, %device[%s, 6] : i32, view<[%spans]x9xi32>
      %next = scalar.addi %cursor, %length : i32
-@@ -3653,7 +3669,7 @@ func.def public @epoch(%control_state: buffer, %shape: i32, %proposes: i32, %ver
+@@ -3796,7 +3812,7 @@ func.def public @epoch(%control_state: buffer, %shape: i32, %proposes: i32, %ver
      %last = scalar.subi %levels, %c1 : i32
      %chosen = scalar.minui %level, %last : i32
      %pstage = scalar.addi %propose_first, %chosen : i32

@@ -9,6 +9,7 @@
     "think_end": "[/THINK]",
     "call_marker": "[TOOL_CALLS]",
     "reasoning_efforts": [
+      "none",
       "low",
       "high",
       "max"
@@ -16,6 +17,7 @@
     "reasoning_default": "high",
     "thinking": "always",
     "reasoning_instructions": {
+      "none": "[MODEL_SETTINGS]{\"reasoning_effort\": \"none\"}[/MODEL_SETTINGS]",
       "low": "[MODEL_SETTINGS]{\"reasoning_effort\": \"low\"}[/MODEL_SETTINGS]",
       "high": "[MODEL_SETTINGS]{\"reasoning_effort\": \"high\"}[/MODEL_SETTINGS]",
       "max": "[MODEL_SETTINGS]{\"reasoning_effort\": \"max\"}[/MODEL_SETTINGS]"
