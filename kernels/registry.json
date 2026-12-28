@@ -180,6 +180,136 @@
         "@random.normal_pair"
       ],
       "summary": "Counter-based Philox4x32-10 PRNG and Box-Muller Gaussian normal pair generator."
+    },
+    "linear/bf16_wmma": {
+      "family": "linear",
+      "status": "ready",
+      "source": "kernels/linear/bf16_wmma.loom",
+      "dest": "motif/bf16_wmma.loom",
+      "license": "Apache-2.0",
+      "targets": [
+        "gfx11-generic:wave32",
+        "gfx12-generic:wave32"
+      ],
+      "requires": [
+        "motif/linear_tiled"
+      ],
+      "packer": "kernels/packers/bf16_n16.py",
+      "templates": [
+        "@linear.bf16_wmma_64x128_k64"
+      ],
+      "summary": "Cooperative 27 KB LDS BF16 WMMA 64x128 K64 projection (4 wave32 -> 2 WGs/CU, optional bias & GELU, RDNA3+RDNA4)."
+    },
+    "linear/q4_0": {
+      "family": "linear",
+      "status": "ready",
+      "source": "kernels/linear/q4_0.loom",
+      "dest": "motif/q4_0.loom",
+      "license": "Apache-2.0",
+      "targets": [
+        "device:wave32"
+      ],
+      "requires": [],
+      "packer": "kernels/packers/q4_0.py",
+      "templates": [
+        "@linear.q4_0_gemv_mt1"
+      ],
+      "summary": "Zero-LDS wave32 aligned group-32 Q4_0 decode GEMV (4 waves/WG, split-half nibble layout)."
+    },
+    "linear/q4_k": {
+      "family": "linear",
+      "status": "ready",
+      "source": "kernels/linear/q4_k.loom",
+      "dest": "motif/q4_k.loom",
+      "license": "Apache-2.0",
+      "targets": [
+        "device:wave32"
+      ],
+      "requires": [],
+      "packer": "kernels/packers/q4_k.py",
+      "templates": [
+        "@linear.q4_k_gemv_ks4_2r",
+        "@linear.q4_k_gemv_p160_4r"
+      ],
+      "summary": "GGML Q4_K wave32 decode GEMV: intra-WG Split-K (32 B LDS, ks4_2r) and persistent 160-WG lm_head (p160_4r)."
+    },
+    "linear/lds12_ht5": {
+      "family": "linear",
+      "status": "ready",
+      "source": "kernels/linear/lds12_ht5.loom",
+      "dest": "motif/lds12_ht5.loom",
+      "license": "Apache-2.0",
+      "targets": [
+        "device:wave32"
+      ],
+      "requires": [],
+      "packer": "kernels/packers/lds12_ht5.py",
+      "templates": [
+        "@linear.lds12_ht5_gemv_mt1"
+      ],
+      "summary": "LDS12-HT5 (5 bpw, 16 KB LDS 12-bit Viterbi Gaussian codebook) wave32 decode GEMV."
+    },
+    "norm_rope/wht": {
+      "family": "norm_rope",
+      "status": "ready",
+      "source": "kernels/norm_rope/wht.loom",
+      "dest": "motif/wht.loom",
+      "license": "Apache-2.0",
+      "targets": [
+        "device:wave32"
+      ],
+      "requires": [],
+      "packer": "kernels/packers/lds12_ht5.py",
+      "templates": [
+        "@transform.wht128_value",
+        "@transform.wht128_sign"
+      ],
+      "summary": "128-point signed Walsh-Hadamard Transform (wave32 XOR shuffle + 512 B LDS + register-level brick)."
+    },
+    "norm_rope/mhc4": {
+      "family": "norm_rope",
+      "status": "ready",
+      "source": "kernels/norm_rope/mhc4.loom",
+      "dest": "motif/mhc4.loom",
+      "license": "Apache-2.0",
+      "targets": [
+        "device:wave32"
+      ],
+      "requires": [],
+      "templates": [
+        "@mhc4.split_sinkhorn"
+      ],
+      "summary": "Zero-LDS wave32 4-stream Manifold Hyper-Connections (mHC4) Sinkhorn-Knopp gate projection."
+    },
+    "runtime/recurrent_fork": {
+      "family": "runtime",
+      "status": "ready",
+      "source": "kernels/runtime/recurrent_fork.loom",
+      "dest": "motif/recurrent_fork.loom",
+      "license": "Apache-2.0",
+      "targets": [
+        "device"
+      ],
+      "requires": [],
+      "templates": [
+        "@runtime.recurrent_fork"
+      ],
+      "summary": "Prefix-cache recurrent arena fork (reader -> writer) with non-speculative pre-stage skip range."
+    },
+    "moe/route_sort": {
+      "family": "moe",
+      "status": "ready",
+      "source": "kernels/moe/route_sort.loom",
+      "dest": "motif/moe_route_sort.loom",
+      "license": "Apache-2.0",
+      "targets": [
+        "device"
+      ],
+      "requires": [],
+      "templates": [
+        "@moe.route_sort_tiled"
+      ],
+      "summary": "Format-agnostic MoE expert histogram, prefix-scan, tiled group packing, and route-list scatter (<=512 experts, 4 KB LDS)."
     }
   }
 }

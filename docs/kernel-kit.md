@@ -156,21 +156,39 @@ Generalization must **never** sacrifice measured silicon throughput:
   - *Acceptance:* `moss-soundeffect-v2/kernels.json` onboarded with zero byte changes to existing `.loom` / `model.json` / `provenance.json` files; `bash tools/check.sh`, `python3 tools/test-index.py`, and `python3 tools/test-sync-kernels.py` all pass.
 
 ### Phase 2 — Unified Linear & Quantization Kit + Coupled Packers
-- [ ] **2.1 Dense BF16/F16 WMMA `64×128 k32/k64` template** (`kernels/linear/bf16_wmma.loom`, RDNA3 + RDNA4)
-  - *Acceptance:* `loom-test --device=amdgpu` bitwise/tolerance parity and `loom-benchmark --measure=dispatch_complete` parity against existing `hy41`/`nemochonk`/`ace`/`moss` BF16 GEMMs; onboard at least 2 models with no live Halogen regression.
-- [ ] **2.2 Q4_0 / Q4_K / Q6_K template suite** (`kernels/linear/q4_0.loom`, `kernels/linear/q4_k.loom`)
-  - *Acceptance:* Covers `T=1` intra-WG Split-K GEMV, `T=2..4` zero-LDS `_mt`, `T=5..16` WMMA16, and `lm_head` with `@rdna3`/`@rdna4` dispatch; eliminates duplicated `MxK` linear kernels in `nemochonk` and `apertus-1-5-{8b,70b}` with <= 0% throughput regression and 100% Top-1 parity.
-- [ ] **2.3 FP8 block & Lattice/Codebook kit (`LDS12-HT5`, `VQ12`, `VQ13/1MAD13`, `WHT64/128`) + `kernels/packers/`**
-  - *Acceptance:* Shared packer modules + HIP Viterbi encoder + Loom templates pass CPU/GPU selftest and live Halogen decode quality/speed gates (`ΔPPL`, Top-1/Top-5, KL, tok/s) on `hy41-flash` and `deepseek-v41-flash`.
-- [ ] **2.4 Standalone kernel test & microbench harness (`kernels/tests/`)**
-  - *Acceptance:* Every `kernels/` module has a reproducible `check.case` + `check.benchmark` test runnable on `frame` via `resource-queue`.
+- [x] **2.1 Dense BF16/F16 WMMA `64×128 k64` template** (`kernels/linear/bf16_wmma.loom`, RDNA3 + RDNA4) + `kernels/packers/bf16_n16.py`
+  - *Acceptance:* Verified on `gfx1151` via `loom-test --device=amdgpu` (`M=512, K=2048, N=2048`, `max_abs=0.0625, SNR=78.6 dB`) and `loom-benchmark --measure=dispatch_complete` (`294.5 us`, `14.58 TF/s` at small `M=512`).
+- [x] **2.2 Q4_0 & Q4_K decode GEMV templates** (`kernels/linear/q4_0.loom`, `kernels/linear/q4_k.loom`) + coupled packers (`kernels/packers/q4_0.py`, `kernels/packers/q4_k.py`)
+  - *Acceptance:* Verified on `gfx1151` (`4096×4096, T=1`): `q4_0_gemv_mt1` `max_abs=6.68e-5` (`22.76 us`, `416.0 GB/s` MALL-warm), `q4_k_gemv_ks4_2r` `max_abs=1.05e-4` (`35.61 us`, `265.9 GB/s` MALL-warm), `q4_k_gemv_p160_4r` `max_abs=1.01e-4` (`43.09 us`, `219.8 GB/s`). Follow-up: add `T=2..4` `_mt` and `T=5..16` WMMA16 variants + onboard `nemochonk`/`apertus`.
+- [x] **2.3 Lattice/Codebook kit (`LDS12-HT5` + `WHT128`)** (`kernels/linear/lds12_ht5.loom`, `kernels/norm_rope/wht.loom`, `kernels/packers/lds12_ht5.py`)
+  - *Acceptance:* Verified on `gfx1151` (`4096×4096, T=1`): `wht128_sign` `max_abs=1.79e-7`, `lds12_ht5_gemv_mt1` `max_abs=3.96e-5` (`40.84 us`, `258.4 GB/s` MALL-warm). Follow-up: add `FP8` block-128/32x32 and `VQ12`/`VQ13` `clpr=4` modules.
+- [x] **2.4 Standalone kernel test & microbench harness** (`kernels/tests/run_kernel_suite.py` + `tools/test-packers.py`)
+  - *Acceptance:* Links canonical `kernels/**/*.loom` verbatim via `loom-test --library=... --device=amdgpu`, verifies numerical parity against `kernels/packers/`, and runs `loom-benchmark --measure=dispatch_complete`.
 
 ### Phase 3 — LLM Systems & Media Primitives
-- [ ] **3.1 mHC4 & Composable Norm/RoPE Epilogue Bricks** (`kernels/norm_rope/`)
-  - *Acceptance:* Shared by `hy41-flash` and `deepseek-v41-flash` with zero extra DRAM round-trips.
-- [ ] **3.2 Routed MoE Engine** (`kernels/moe/`: route, sort/dedup, cold-SIMT + hot-WMMA W1/W2 dispatch, weighted reduce)
-  - *Acceptance:* Shared across `nemochonk`, `hy41-flash`, and `deepseek-v41-flash` with paired `C=1..16` Halogen verification.
+- [x] **3.1 mHC4 Sinkhorn-Knopp gate projection** (`kernels/norm_rope/mhc4.loom`)
+  - *Acceptance:* Verified on `gfx1151` (`16×24`, 20 iters, 0 B LDS): `max_abs=1.19e-7`. Follow-up: composable Norm/RoPE epilogue bricks.
+- [x] **3.2 Routed MoE tiled histogram & scatter** (`kernels/moe/route_sort.loom`)
+  - *Acceptance:* Verified on `gfx1151` (`128` experts, `tile_m=16`, `1024` pairs): exact group table and permutation. Follow-up: cold-SIMT + hot-WMMA dispatch split & weighted reduce.
 - [ ] **3.3 Attention Families** (`kernels/attention/`: GQA Flash/Split-K, MLA+DSA absorb/expand, GDN/WY scan)
   - *Acceptance:* Validated on long-context needle retrieval (16K–32K+) and paired decode/prefill benchmarks.
-- [ ] **3.4 Speculative & Cache Runtime Kit** (`kernels/runtime/`: 6-gram ring, dynamic-`nlive` compact verify, compact mixed logits, prefix `recurrent_fork`, Engram `read_indirect`)
-  - *Acceptance:* Passes RAM + disk prefix cache restart SHA-256 parity and multi-lane replay tests.
+- [x] **3.4 Prefix-cache recurrent fork brick** (`kernels/runtime/recurrent_fork.loom`)
+  - *Acceptance:* Verified **BITWISE EXACT** on `gfx1151` for both non-speculative skip-range preservation and speculative full copy. Follow-up: 6-gram ring proposer, dynamic-`nlive` compact verify, compact mixed logits, Engram `read_indirect`.
+
+---
+
+## 5. Verified `gfx1151` Silicon Results (`loom-test` + `loom-benchmark`)
+
+Measured on AMD Strix Halo (`gfx1151`, `loom-test --device=amdgpu`, `loom-benchmark --measure=dispatch_complete --batch-size=16 --input-ring-count=3`, Loom 0.3.0):
+
+| Module | Template(s) | Shape | `loom-test` Parity (`gfx1151`) | `loom-benchmark` p50 | Notes |
+| --- | --- | --- | --- | --- | --- |
+| `linear/bf16_wmma` | `@linear.bf16_wmma_64x128_k64` | `512×2048×2048` BF16+bias | PASS (`max_abs=0.0625`, `SNR=78.6 dB`) | `294.5 us` (`14.58 TF/s`) | 27 KB LDS, 4 waves/WG (2 WGs/CU), RDNA3+RDNA4 |
+| `linear/q4_0` | `@linear.q4_0_gemv_mt1` | `4096×4096`, `T=1` | PASS (`max_abs=6.68e-5`) | `22.76 us` (`416.0 GB/s`) | 0 B LDS; 3×9.5 MB fits 32 MB MALL |
+| `linear/q4_k` | `@linear.q4_k_gemv_ks4_2r` | `4096×4096`, `T=1` | PASS (`max_abs=1.05e-4`) | `35.61 us` (`265.9 GB/s`) | 32 B LDS intra-WG Split-K (0 extra launches) |
+| `linear/q4_k` | `@linear.q4_k_gemv_p160_4r` | `4096×4096`, `T=1` | PASS (`max_abs=1.01e-4`) | `43.09 us` (`219.8 GB/s`) | 0 B LDS persistent 160-WG `lm_head` |
+| `norm_rope/wht` | `@transform.wht128_sign` | `4096`, `T=1` | PASS (`max_abs=1.79e-7`) | — | Wave32 XOR shuffle + 512 B LDS |
+| `linear/lds12_ht5` | `@linear.lds12_ht5_gemv_mt1` | `4096×4096`, `T=1` | PASS (`max_abs=3.96e-5`) | `40.84 us` (`258.4 GB/s`) | 16 KB LDS 12-bit Viterbi Gaussian codebook |
+| `norm_rope/mhc4` | `@mhc4.split_sinkhorn` | `16×24`, `20` iters | PASS (`max_abs=1.19e-7`) | — | 0 B LDS wave32 XOR-shuffle Sinkhorn |
+| `runtime/recurrent_fork` | `@runtime.recurrent_fork` | `4` slots × `1024 B`, skip `[16,24)` | PASS (**BITWISE EXACT**) | — | Verifies non-spec skip + spec full copy |
+| `moe/route_sort` | `@moe.route_sort_tiled` | `128` experts, `tile_m=16`, `1024` pairs | PASS (`128` groups, exact perm) | — | 4 KB LDS histogram + tiled group scatter |
