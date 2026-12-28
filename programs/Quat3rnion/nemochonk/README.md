@@ -3,7 +3,7 @@
 <!-- progression:start -->
 ![NemoChonk aggregate decode went from 131.3 to 247.67 tokens per second, Dec 22–26, 2026.](../../../docs/progression/Quat3rnion/nemochonk-decode.svg)
 
-![NemoChonk prefill at 32k went from 1,032.37 to 2,607.7 tokens per second, Dec 18–26, 2026.](../../../docs/progression/Quat3rnion/nemochonk-prefill.svg)
+![NemoChonk prefill at 32k went from 1,032.37 to 2,761.65 tokens per second, Dec 18–27, 2026.](../../../docs/progression/Quat3rnion/nemochonk-prefill.svg)
 <!-- progression:end -->
 
 This Loom 0.3.0 package for AMD Strix Halo (gfx1151) uses an
