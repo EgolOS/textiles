@@ -1,0 +1,47 @@
+{
+  "exact_shape_cold_ring3_us": {
+    "bm_lmhead_q4k": 1815.78,
+    "bm_lmhead_e8w4": 1724.1,
+    "bm_lmhead_e8w3": 1272.2,
+    "bm_qb_q4k": 166.61,
+    "bm_qb_e8w4": 144.63,
+    "bm_qb_e8w3": 108.45,
+    "bm_ob_q4k": 115.33,
+    "bm_ob_e8w4": 237.87,
+    "bm_ob_e8w3": 86.13,
+    "bm_shgu_q4k": 53.24,
+    "bm_shgu_e8w3": 40.95,
+    "bm_moe_gu_vq13": 155.39,
+    "bm_moe_gu_vq12": 139.38,
+    "bm_moe_gu_sprig15": 529.88,
+    "bm_moe_gu_sprig125": 497.87,
+    "bm_moe_gu_sprig125f": 439.11,
+    "bm_moe_dn_vq13": 67.67,
+    "bm_moe_dn_vq12": 55.68,
+    "bm_moe_dn_sprig15": 322.81,
+    "bm_moe_dn_sprig125": 281.36,
+    "bm_moe_dn_sprig125f": 255.29
+  },
+  "sprig_lds_vs_vq_us": {
+    "cold_ring3": {
+      "bm_gu_vq13": 171.55,
+      "bm_gu_vq12": 157.98,
+      "bm_gu_sprig15_lds": 216.84,
+      "bm_gu_sprig125_lds": 152.18,
+      "bm_dn_vq13": 76.27,
+      "bm_dn_vq12": 59.34,
+      "bm_dn_sprig15_lds": 76.38,
+      "bm_dn_sprig125_lds": 53.61
+    },
+    "warm_ring1": {
+      "bm_gu_vq13": 125.6,
+      "bm_gu_vq12": 77.73,
+      "bm_gu_sprig15_lds": 160.32,
+      "bm_gu_sprig125_lds": 129.51,
+      "bm_dn_vq13": 55.83,
+      "bm_dn_vq12": 43.76,
+      "bm_dn_sprig15_lds": 71.75,
+      "bm_dn_sprig125_lds": 52.8
+    }
+  }
+}

@@ -1,0 +1,122 @@
+[
+  {
+    "name": "RTN Smooth+WHT + SP-RIG-Poly5 2.0b",
+    "bpw": 2.0625,
+    "ppl": 78.396,
+    "delta_ppl_pct": 198.666,
+    "top1": 49.229,
+    "top5": 76.131,
+    "kl_med": 0.823,
+    "kl_mean": 1.19746,
+    "kl_p95": 3.66623,
+    "quant_s": 7.8
+  },
+  {
+    "name": "RTN Smooth+WHT + SP-RIG-Poly5 2.5b",
+    "bpw": 2.5625,
+    "ppl": 46.708,
+    "delta_ppl_pct": 77.944,
+    "top1": 62.665,
+    "top5": 89.64,
+    "kl_med": 0.34965,
+    "kl_mean": 0.55374,
+    "kl_p95": 1.80601,
+    "quant_s": 9.0
+  },
+  {
+    "name": "GPTQ Smooth+WHT + E8-Warp-4 (4.125b)",
+    "bpw": 4.125,
+    "ppl": 27.4056,
+    "delta_ppl_pct": 4.407,
+    "top1": 86.583,
+    "top5": 99.388,
+    "kl_med": 0.0274,
+    "kl_mean": 0.05904,
+    "kl_p95": 0.19946,
+    "quant_s": 9.1
+  },
+  {
+    "name": "GPTQ Smooth+WHT + E8-Warp-3 (3.125b)",
+    "bpw": 3.125,
+    "ppl": 30.0136,
+    "delta_ppl_pct": 14.343,
+    "top1": 77.446,
+    "top5": 96.838,
+    "kl_med": 0.10655,
+    "kl_mean": 0.20842,
+    "kl_p95": 0.73003,
+    "quant_s": 8.9
+  },
+  {
+    "name": "GPTQ Smooth+WHT + 1MAD-Warp 3b (3.06b)",
+    "bpw": 3.0625,
+    "ppl": 28.7114,
+    "delta_ppl_pct": 9.382,
+    "top1": 80.119,
+    "top5": 97.86,
+    "kl_med": 0.07733,
+    "kl_mean": 0.15118,
+    "kl_p95": 0.50366,
+    "quant_s": 18.6
+  },
+  {
+    "name": "GPTQ Smooth+WHT + SP-RIG-Poly5 2.5b",
+    "bpw": 2.5625,
+    "ppl": 32.73,
+    "delta_ppl_pct": 24.692,
+    "top1": 72.847,
+    "top5": 94.808,
+    "kl_med": 0.16043,
+    "kl_mean": 0.3056,
+    "kl_p95": 1.08684,
+    "quant_s": 13.9
+  },
+  {
+    "name": "GPTQ Smooth+WHT + SP-RIG-Poly5 2.0b",
+    "bpw": 2.0625,
+    "ppl": 40.8636,
+    "delta_ppl_pct": 55.679,
+    "top1": 62.745,
+    "top5": 88.693,
+    "kl_med": 0.34879,
+    "kl_mean": 0.60988,
+    "kl_p95": 2.13024,
+    "quant_s": 13.0
+  },
+  {
+    "name": "GPTQ Smooth+WHT + SP-RIG-Poly5 1.5b",
+    "bpw": 1.5625,
+    "ppl": 123.2661,
+    "delta_ppl_pct": 369.608,
+    "top1": 43.628,
+    "top5": 69.435,
+    "kl_med": 1.06046,
+    "kl_mean": 1.79119,
+    "kl_p95": 6.26103,
+    "quant_s": 13.2
+  },
+  {
+    "name": "GPTQ Hybrid (Attn E8-4b + MLP E8-3b)",
+    "bpw": 3.525,
+    "ppl": 29.5064,
+    "delta_ppl_pct": 12.411,
+    "top1": 80.186,
+    "top5": 97.805,
+    "kl_med": 0.07018,
+    "kl_mean": 0.15319,
+    "kl_p95": 0.54971,
+    "quant_s": 9.0
+  },
+  {
+    "name": "GPTQ Hybrid (Attn E8-3b + MLP SP-Poly5 2.0b)",
+    "bpw": 2.4875,
+    "ppl": 35.9769,
+    "delta_ppl_pct": 37.062,
+    "top1": 67.778,
+    "top5": 91.879,
+    "kl_med": 0.24472,
+    "kl_mean": 0.45217,
+    "kl_p95": 1.6254,
+    "quant_s": 11.7
+  }
+]

@@ -1,0 +1,162 @@
+{
+  "M": 8192,
+  "K": 8192,
+  "gemv": [
+    {
+      "kernel": "v2_bf16_gemv",
+      "label": "Baseline BF16/FP16 (w128)",
+      "bpw": 16.0,
+      "size_mb": 134.22,
+      "cold_us": 882.47,
+      "warm_us": 890.47,
+      "cold_gbs": 152.17,
+      "speedup_vs_q4_0": null,
+      "speedup_vs_bf16": 1.0
+    },
+    {
+      "kernel": "v2_q4_0_gemv",
+      "label": "Baseline Q4_0 (w128 b128)",
+      "bpw": 4.5,
+      "size_mb": 37.75,
+      "cold_us": 436.74,
+      "warm_us": 296.13,
+      "cold_gbs": 86.58,
+      "speedup_vs_q4_0": 1.0,
+      "speedup_vs_bf16": 2.021
+    },
+    {
+      "kernel": "v2_e8_warp4_gemv",
+      "label": "NOVEL E8-Warp-4 (w128 b128)",
+      "bpw": 4.125,
+      "size_mb": 34.6,
+      "cold_us": 351.06,
+      "warm_us": 141.93,
+      "cold_gbs": 98.75,
+      "speedup_vs_q4_0": 1.244,
+      "speedup_vs_bf16": 2.514
+    },
+    {
+      "kernel": "v2_e8_warp3_gemv",
+      "label": "NOVEL E8-Warp-3 (w128)",
+      "bpw": 3.125,
+      "size_mb": 26.21,
+      "cold_us": 191.25,
+      "warm_us": 120.89,
+      "cold_gbs": 137.41,
+      "speedup_vs_q4_0": 2.284,
+      "speedup_vs_bf16": 4.614
+    },
+    {
+      "kernel": "v2_1mad_warp_3b_gemv",
+      "label": "NOVEL 1MAD-Warp 3b (w128)",
+      "bpw": 3.0625,
+      "size_mb": 25.69,
+      "cold_us": 227.56,
+      "warm_us": 201.77,
+      "cold_gbs": 113.18,
+      "speedup_vs_q4_0": 1.919,
+      "speedup_vs_bf16": 3.878
+    },
+    {
+      "kernel": "v2_1mad_2b_gemv",
+      "label": "Baseline QTIP-1MAD 2b (w128)",
+      "bpw": 2.0625,
+      "size_mb": 17.3,
+      "cold_us": 227.88,
+      "warm_us": 157.22,
+      "cold_gbs": 76.21,
+      "speedup_vs_q4_0": 1.917,
+      "speedup_vs_bf16": 3.872
+    },
+    {
+      "kernel": "v2_sp_rig_poly5_2b_gemv",
+      "label": "NOVEL SP-RIG-Poly5 2.0b (w128)",
+      "bpw": 2.0625,
+      "size_mb": 17.3,
+      "cold_us": 324.22,
+      "warm_us": 234.9,
+      "cold_gbs": 53.57,
+      "speedup_vs_q4_0": 1.347,
+      "speedup_vs_bf16": 2.722
+    },
+    {
+      "kernel": "v2_triwarp_2b_gemv",
+      "label": "NOVEL TriWarp-2D 2.0b (w128)",
+      "bpw": 2.0625,
+      "size_mb": 17.3,
+      "cold_us": 282.52,
+      "warm_us": 228.27,
+      "cold_gbs": 61.47,
+      "speedup_vs_q4_0": 1.546,
+      "speedup_vs_bf16": 3.124
+    },
+    {
+      "kernel": "v2_sp_rig_poly5_1p5b_gemv",
+      "label": "NOVEL SP-RIG-Poly5 1.5b (w128)",
+      "bpw": 1.5625,
+      "size_mb": 13.11,
+      "cold_us": 279.6,
+      "warm_us": 268.69,
+      "cold_gbs": 47.11,
+      "speedup_vs_q4_0": 1.562,
+      "speedup_vs_bf16": 3.156
+    }
+  ],
+  "wmma16": [
+    {
+      "kernel": "v2_bf16_wmma16",
+      "label": "Baseline BF16/FP16 WMMA16",
+      "bpw": 16.0,
+      "cold_us": 1618.58,
+      "warm_us": 1630.74,
+      "cold_gbs": 83.41,
+      "tflops": 1.33,
+      "speedup_vs_q4_0": null,
+      "speedup_vs_bf16": 1.0
+    },
+    {
+      "kernel": "v2_q4_0_wmma16",
+      "label": "Baseline Q4_0 WMMA16",
+      "bpw": 4.5,
+      "cold_us": 2330.87,
+      "warm_us": 1338.17,
+      "cold_gbs": 16.53,
+      "tflops": 0.92,
+      "speedup_vs_q4_0": 1.0,
+      "speedup_vs_bf16": 0.694
+    },
+    {
+      "kernel": "v2_e8_warp4_wmma16",
+      "label": "NOVEL E8-Warp-4 WMMA16",
+      "bpw": 4.125,
+      "cold_us": 1741.56,
+      "warm_us": 841.38,
+      "cold_gbs": 20.32,
+      "tflops": 1.23,
+      "speedup_vs_q4_0": 1.338,
+      "speedup_vs_bf16": 0.929
+    },
+    {
+      "kernel": "v2_e8_warp3_wmma16",
+      "label": "NOVEL E8-Warp-3 WMMA16",
+      "bpw": 3.125,
+      "cold_us": 575.33,
+      "warm_us": 523.17,
+      "cold_gbs": 46.93,
+      "tflops": 3.73,
+      "speedup_vs_q4_0": 4.051,
+      "speedup_vs_bf16": 2.813
+    },
+    {
+      "kernel": "v2_sp_rig_poly5_wmma16",
+      "label": "NOVEL SP-RIG-Poly5 2.0b WMMA16",
+      "bpw": 2.0625,
+      "cold_us": 730.31,
+      "warm_us": 650.19,
+      "cold_gbs": 24.77,
+      "tflops": 2.94,
+      "speedup_vs_q4_0": 3.192,
+      "speedup_vs_bf16": 2.216
+    }
+  ]
+}

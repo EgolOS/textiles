@@ -1,0 +1,819 @@
+{
+  "arms": {
+    "stock": {
+      "d0": {
+        "mean_decode_tok_s": 26.11,
+        "mean_decode_ms_tok": 38.35,
+        "mean_wall_tok_s": 23.88,
+        "speedup_vs_stock": 1.0,
+        "ms_delta_vs_stock": 0.0,
+        "prefill_tok_s": 756.1,
+        "speed_runs": [
+          {
+            "prompt_tokens": 62,
+            "completion_tokens": 128,
+            "ttft_s": 0.578,
+            "gen_s": 5.148,
+            "wall_s": 5.726,
+            "decode_tok_s": 24.67,
+            "decode_ms_tok": 40.53,
+            "wall_tok_s": 22.35,
+            "prefill_tok_s": 107.2,
+            "label": "coding",
+            "preview": "The user wants a clean LRU cache implementation. Let me write it well-commented with doubly linked list and hash map.\n\nI'll use sentinel nodes for the doubly linked list to simplif"
+          },
+          {
+            "prompt_tokens": 60,
+            "completion_tokens": 128,
+            "ttft_s": 0.503,
+            "gen_s": 4.751,
+            "wall_s": 5.254,
+            "decode_tok_s": 26.73,
+            "decode_ms_tok": 37.41,
+            "wall_tok_s": 24.36,
+            "prefill_tok_s": 119.3,
+            "label": "reasoning",
+            "preview": "We need answer. Need explain step by step halting problem undecidable diagonalization proof clear. Discuss two practical implications compiler static analysis. Need be accurate. Ne"
+          },
+          {
+            "prompt_tokens": 63,
+            "completion_tokens": 128,
+            "ttft_s": 0.42,
+            "gen_s": 4.713,
+            "wall_s": 5.133,
+            "decode_tok_s": 26.94,
+            "decode_ms_tok": 37.11,
+            "wall_tok_s": 24.94,
+            "prefill_tok_s": 150.1,
+            "label": "prose",
+            "preview": "We need answer concise technical overview. Need cover MoE LLMs balance active parameter count, memory bandwidth, routing load balancing on unified-memory GPUs. Need technical. Unif"
+          }
+        ],
+        "quality_score": "6/6",
+        "quality_tasks": [
+          {
+            "id": "gsm8k_1",
+            "expected": "168",
+            "passed": true,
+            "content": "1. Total croissants: \\(48 + 36 = 84\\).\n2. Number of boxes packed: \\(84 \\div 6 = 14\\) boxes.\n3. Boxes sold: \\(14 - 2 = 12\\) boxes.\n4. Money made: \\(12 \\times 14 = 168\\).\n\nFINAL: 168",
+            "reasoning_tail": "oissants 48+36=84. Boxes of 6 => 84/6=14 boxes. 2 unsold => sold 12 boxes. Each $14 => 12*14=168. Need step by step and end FINAL: <number>. Could mention money. Final number 168. Ensure exact ending."
+          },
+          {
+            "id": "gsm8k_2",
+            "expected": "4",
+            "passed": true,
+            "content": "1. The first train travels for 2 hours before the faster train departs:  \n   \\(60 \\times 2 = 120\\) miles ahead.\n\n2. The faster train gains on the first train at a relative speed of:  \n   \\(90 - 60 = 30\\) mph.\n\n3. Time needed to close the 120-mile gap:  \n   \\(120 \\div 30 = 4\\) hours.\n\nFINAL: 4",
+            "reasoning_tail": " departure, first train has traveled 120 miles. Relative speed 30 mph. Catch time = 120/30 = 4 hours after faster departs. Need step by step and end FINAL: 4. Could mention hours. Ensure exact format."
+          },
+          {
+            "id": "gsm8k_3",
+            "expected": "152",
+            "passed": true,
+            "content": "Let the width be \\(w\\) cm.  \nThe length is \\(3\\) cm more than twice the width, so:\n\n\\[\nl = 2w + 3\n\\]\n\nThe perimeter is \\(54\\) cm:\n\n\\[\n2(l+w)=54\n\\]\n\nDivide by 2:\n\n\\[\nl+w=27\n\\]\n\nSubstitute \\(l=2w+3\\):\n\n\\[\n(2w+3)+w=27\n\\]\n\n\\[\n3w+3=27\n\\]\n\n\\[\n3w=24\n\\]\n\n\\[\nw=8\n\\]\n\nThen the length is:\n\n\\[\nl=2(8)+3=19\n\\]\n\nThe area is:\n\n\\[\n\\text{Area}=w \\times l = 8 \\times 19 = 152\n\\]\n\nFINAL: 152",
+            "reasoning_tail": " = 2w+3. Perimeter 2(l+w)=54 => l+w=27. Substitute 2w+3+w=27 =>3w+3=27 =>3w=24 => w=8. l=19. Area=8*19=152. Need end FINAL: 152. Ensure number only? \"FINAL: <number>\" yes. Could include steps concise."
+          },
+          {
+            "id": "logic_1",
+            "expected": "Mixed",
+            "passed": true,
+            "content": "Pick from the box labeled **Mixed**, since it cannot actually be mixed. The fruit you draw reveals whether it contains apples or oranges, allowing you to deduce the other two boxes.\n\nFINAL: Mixed",
+            "reasoning_tail": "label O wrong => O not oranges; remaining apples/mixed. Label A wrong => A not apples => A=mixed, O=apples. Yes. Answer: labeled Mixed. End FINAL: Mixed. Need concise. Ensure final word maybe \"Mixed\"."
+          },
+          {
+            "id": "code_1",
+            "expected": "41",
+            "passed": true,
+            "content": "41\nFINAL: 41",
+            "reasoning_tail": "=3+14=17.\niter4 old a=7,b=17 => new a=17, new b=7+34=41.\niter5 old a=17,b=41 => new a=41, new b=17+82=99.\nReturn a=41. Print 41. Need end FINAL: 41. Could include concise. Ensure exact integer output."
+          },
+          {
+            "id": "science_1",
+            "expected": "4096",
+            "passed": true,
+            "content": "",
+            "reasoning_tail": " weights per step using 5 bits per step\" means each step quantizes 4 weights, each weight? 5 bits per step total? 12-bit quantizer? Hmm.\n\nMaybe \"12-bit trellis quantizer\" means quantizer resolution 12"
+          }
+        ]
+      },
+      "d5": {
+        "mean_decode_tok_s": 24.85,
+        "mean_decode_ms_tok": 40.58,
+        "mean_wall_tok_s": 23.48,
+        "speedup_vs_stock": 1.0,
+        "ms_delta_vs_stock": 0.0,
+        "prefill_tok_s": 674.4,
+        "speed_runs": [
+          {
+            "prompt_tokens": 62,
+            "completion_tokens": 256,
+            "ttft_s": 0.785,
+            "gen_s": 9.193,
+            "wall_s": 9.978,
+            "decode_tok_s": 27.74,
+            "decode_ms_tok": 36.05,
+            "wall_tok_s": 25.66,
+            "prefill_tok_s": 78.9,
+            "label": "coding",
+            "preview": "The user wants a clean LRU cache implementation in Python using doubly linked list and hash map with O(1) operations. Let me write this carefully.\n\nKey design:\n- Doubly linked list"
+          },
+          {
+            "prompt_tokens": 60,
+            "completion_tokens": 256,
+            "ttft_s": 0.537,
+            "gen_s": 11.453,
+            "wall_s": 11.99,
+            "decode_tok_s": 22.26,
+            "decode_ms_tok": 44.92,
+            "wall_tok_s": 21.35,
+            "prefill_tok_s": 111.8,
+            "label": "reasoning",
+            "preview": "We need answer. Need explain step by step halting problem undecidable diagonalization proof clear. Discuss two practical implications compiler static analysis. Need be accurate. Ne"
+          },
+          {
+            "prompt_tokens": 63,
+            "completion_tokens": 256,
+            "ttft_s": 0.54,
+            "gen_s": 10.393,
+            "wall_s": 10.933,
+            "decode_tok_s": 24.54,
+            "decode_ms_tok": 40.76,
+            "wall_tok_s": 23.42,
+            "prefill_tok_s": 116.7,
+            "label": "prose",
+            "preview": "We need answer concise technical overview. Need cover MoE LLMs balance active parameter count, memory bandwidth, routing load balancing on unified-memory GPUs. Need technical. Unif"
+          }
+        ]
+      },
+      "logits_vs_stock": {
+        "logprobs_mode": null,
+        "n_steps": 80,
+        "top1_agree_pct": 100.0,
+        "top5_agree_pct": 100.0,
+        "kl_median": 0.0,
+        "kl_mean": 0.0,
+        "kl_p95": 0.0,
+        "kl_ppl_mult_pct": 0.0,
+        "gt_matched_steps": 68,
+        "gt_ref_ppl": 6.5408,
+        "gt_arm_ppl": 6.5408,
+        "gt_delta_ppl": 0.0,
+        "gt_delta_ppl_pct": 0.0,
+        "ref_top1_ce": 0.8644,
+        "arm_on_ref_top1_ce": 0.8644,
+        "delta_ce_on_ref_top1": 0.0
+      }
+    },
+    "e8w4": {
+      "d0": {
+        "mean_decode_tok_s": 25.38,
+        "mean_decode_ms_tok": 39.43,
+        "mean_wall_tok_s": 22.32,
+        "speedup_vs_stock": 0.972,
+        "ms_delta_vs_stock": 1.08,
+        "prefill_tok_s": 281.3,
+        "speed_runs": [
+          {
+            "prompt_tokens": 62,
+            "completion_tokens": 128,
+            "ttft_s": 0.748,
+            "gen_s": 5.215,
+            "wall_s": 5.963,
+            "decode_tok_s": 24.35,
+            "decode_ms_tok": 41.07,
+            "wall_tok_s": 21.47,
+            "prefill_tok_s": 82.9,
+            "label": "coding",
+            "preview": "The user wants a clean, well-commented Python implementation of an LRU cache using doubly linked list and hash map with O(1) operations. Let me write this properly.\n\nI'll create a "
+          },
+          {
+            "prompt_tokens": 60,
+            "completion_tokens": 128,
+            "ttft_s": 0.74,
+            "gen_s": 4.912,
+            "wall_s": 5.652,
+            "decode_tok_s": 25.85,
+            "decode_ms_tok": 38.68,
+            "wall_tok_s": 22.65,
+            "prefill_tok_s": 81.1,
+            "label": "reasoning",
+            "preview": "We need answer. Need explain step by step halting problem undecidable diagonalization proof clear. Discuss two practical implications for compiler static analysis. Need be accurate"
+          },
+          {
+            "prompt_tokens": 63,
+            "completion_tokens": 128,
+            "ttft_s": 0.708,
+            "gen_s": 4.895,
+            "wall_s": 5.603,
+            "decode_tok_s": 25.94,
+            "decode_ms_tok": 38.55,
+            "wall_tok_s": 22.84,
+            "prefill_tok_s": 89.0,
+            "label": "prose",
+            "preview": "We need answer concise technical overview. Need discuss MoE LLMs balance active parameter count, memory bandwidth, routing load balancing on unified-memory GPUs. Need be technical "
+          }
+        ],
+        "quality_score": "6/6",
+        "quality_tasks": [
+          {
+            "id": "gsm8k_1",
+            "expected": "168",
+            "passed": true,
+            "content": "1. Total croissants: \\(48 + 36 = 84\\).\n2. Number of boxes packed: \\(84 \\div 6 = 14\\) boxes.\n3. Boxes sold: \\(14 - 2 = 12\\) boxes.\n4. Money made: \\(12 \\times 14 = 168\\) dollars.\n\nFINAL: 168",
+            "reasoning_tail": " Total croissants 48+36=84. Boxes of 6 => 84/6=14 boxes. 2 unsold => sold 12 boxes. Each $14 => 12*14=168. Need step by step and end FINAL: 168. Ensure maybe \"money made\" sold revenue. Answer concise."
+          },
+          {
+            "id": "gsm8k_2",
+            "expected": "4",
+            "passed": true,
+            "content": "The first train travels for 2 hours before the faster train departs:\n\n\\[\n60 \\times 2 = 120 \\text{ miles}\n\\]\n\nSo when the faster train starts, it is 120 miles behind the first train. The faster train gains on the first train at a relative speed of:\n\n\\[\n90 - 60 = 30 \\text{ mph}\n\\]\n\nTime needed to close the 120-mile gap:\n\n\\[\n\\frac{120}{30} = 4 \\text{ hours}\n\\]\n\nFINAL: 4",
+            "reasoning_tail": "t 60 mph. Two hours later faster leaves 90. At departure of faster, first has traveled 120 miles. Relative speed 30 mph. Catch time = 120/30 = 4 hours after faster departs. Need end FINAL: 4. Explain."
+          },
+          {
+            "id": "gsm8k_3",
+            "expected": "152",
+            "passed": true,
+            "content": "Let the width be \\(w\\) cm. The length is \\(3\\) cm more than twice the width, so:\n\n\\[\n\\text{length}=2w+3\n\\]\n\nThe perimeter is \\(54\\) cm:\n\n\\[\n2(w+\\text{length})=54\n\\]\n\nDivide by 2:\n\n\\[\nw+(2w+3)=27\n\\]\n\n\\[\n3w+3=27\n\\]\n\n\\[\n3w=24\n\\]\n\n\\[\nw=8\n\\]\n\nThen the length is:\n\n\\[\n2(8)+3=19\n\\]\n\nThe area is:\n\n\\[\n8 \\times 19=152\n\\]\n\nFINAL: 152",
+            "reasoning_tail": "We need solve. Need step by step end FINAL number. Let width w, length = 2w+3. Perimeter 2(l+w)=54 => l+w=27 => 2w+3+w=27 =>3w+3=27 =>3w=24 => w=8. length=19. Area=8*19=152. Need final exact format."
+          },
+          {
+            "id": "logic_1",
+            "expected": "Mixed",
+            "passed": true,
+            "content": "Pick from the box labeled **Mixed**. Since every label is wrong, it contains only apples or oranges; that reveals the other two boxes\u2019 contents.\n\nFINAL: Mixed",
+            "reasoning_tail": "ed Apples, Oranges, Mixed. Pick from box labeled Mixed because it cannot be mixed, so contains either apples or oranges; then infer others. Need answer maybe \"Mixed\". End FINAL: Mixed. Ensure concise."
+          },
+          {
+            "id": "code_1",
+            "expected": "41",
+            "passed": true,
+            "content": "41\nFINAL: 41",
+            "reasoning_tail": "17, new b=7+34=41. (17,41)\n5: old a=17,b=41 -> new a=41, new b=17+82=99. (41,99)\nReturn a=41. Need output exact integer and end FINAL: 41. Could just say 41 FINAL: 41. Ensure end with FINAL: <number>."
+          },
+          {
+            "id": "science_1",
+            "expected": "4096",
+            "passed": true,
+            "content": "",
+            "reasoning_tail": "5 bits per step. Total number trellis states (2^L)? Maybe L is number of trellis states exponent. In trellis quantization, state count often 2^L where L is number of bits? If quantizer is 12-bit, L=12"
+          }
+        ]
+      },
+      "d5": {
+        "mean_decode_tok_s": 18.42,
+        "mean_decode_ms_tok": 54.31,
+        "mean_wall_tok_s": 17.3,
+        "speedup_vs_stock": 0.7412,
+        "ms_delta_vs_stock": 13.73,
+        "prefill_tok_s": 257.9,
+        "speed_runs": [
+          {
+            "prompt_tokens": 62,
+            "completion_tokens": 256,
+            "ttft_s": 0.996,
+            "gen_s": 13.425,
+            "wall_s": 14.421,
+            "decode_tok_s": 18.99,
+            "decode_ms_tok": 52.65,
+            "wall_tok_s": 17.75,
+            "prefill_tok_s": 62.2,
+            "label": "coding",
+            "preview": "The user wants a clean, well-commented Python implementation of an LRU cache using doubly linked list and hash map with O(1) operations. Let me write this properly.\n\nI'll create a "
+          },
+          {
+            "prompt_tokens": 60,
+            "completion_tokens": 256,
+            "ttft_s": 0.953,
+            "gen_s": 14.3,
+            "wall_s": 15.253,
+            "decode_tok_s": 17.83,
+            "decode_ms_tok": 56.08,
+            "wall_tok_s": 16.78,
+            "prefill_tok_s": 63.0,
+            "label": "reasoning",
+            "preview": "We need answer. Need explain step by step halting problem undecidable diagonalization proof clear. Discuss two practical implications for compiler static analysis. Need be accurate"
+          },
+          {
+            "prompt_tokens": 63,
+            "completion_tokens": 256,
+            "ttft_s": 0.923,
+            "gen_s": 13.825,
+            "wall_s": 14.748,
+            "decode_tok_s": 18.45,
+            "decode_ms_tok": 54.21,
+            "wall_tok_s": 17.36,
+            "prefill_tok_s": 68.2,
+            "label": "prose",
+            "preview": "We need answer concise technical overview. Need discuss MoE LLMs balance active parameter count, memory bandwidth, routing load balancing on unified-memory GPUs. Need be technical "
+          }
+        ]
+      },
+      "logits_vs_stock": {
+        "logprobs_mode": null,
+        "n_steps": 80,
+        "top1_agree_pct": 88.75,
+        "top5_agree_pct": 100.0,
+        "kl_median": 0.06529,
+        "kl_mean": 0.08491,
+        "kl_p95": 0.26626,
+        "kl_ppl_mult_pct": 8.86,
+        "gt_matched_steps": 67,
+        "gt_ref_ppl": 6.2208,
+        "gt_arm_ppl": 6.5823,
+        "gt_delta_ppl": 0.3615,
+        "gt_delta_ppl_pct": 5.81,
+        "ref_top1_ce": 0.8644,
+        "arm_on_ref_top1_ce": 0.8764,
+        "delta_ce_on_ref_top1": 0.012
+      }
+    },
+    "e8w3": {
+      "d0": {
+        "mean_decode_tok_s": 27.78,
+        "mean_decode_ms_tok": 36.0,
+        "mean_wall_tok_s": 24.21,
+        "speedup_vs_stock": 1.064,
+        "ms_delta_vs_stock": -2.35,
+        "prefill_tok_s": 299.8,
+        "speed_runs": [
+          {
+            "prompt_tokens": 62,
+            "completion_tokens": 128,
+            "ttft_s": 0.757,
+            "gen_s": 4.605,
+            "wall_s": 5.362,
+            "decode_tok_s": 27.58,
+            "decode_ms_tok": 36.26,
+            "wall_tok_s": 23.87,
+            "prefill_tok_s": 81.9,
+            "label": "coding",
+            "preview": "The user wants a clean, well-commented Python implementation of an LRU cache using doubly linked list and hash map with O(1) operations. Let me write this properly.\n\nI'll create a "
+          },
+          {
+            "prompt_tokens": 60,
+            "completion_tokens": 128,
+            "ttft_s": 0.689,
+            "gen_s": 4.549,
+            "wall_s": 5.238,
+            "decode_tok_s": 27.92,
+            "decode_ms_tok": 35.82,
+            "wall_tok_s": 24.44,
+            "prefill_tok_s": 87.1,
+            "label": "reasoning",
+            "preview": "We need answer. Need explain step by step halting problem undecidable using clear diagonalization proof, discuss two practical implications for compiler static analysis. Need be ac"
+          },
+          {
+            "prompt_tokens": 63,
+            "completion_tokens": 128,
+            "ttft_s": 0.702,
+            "gen_s": 4.561,
+            "wall_s": 5.262,
+            "decode_tok_s": 27.85,
+            "decode_ms_tok": 35.91,
+            "wall_tok_s": 24.32,
+            "prefill_tok_s": 89.8,
+            "label": "prose",
+            "preview": "We need answer concise technical overview. Need address MoE LLMs balance active parameter count, memory bandwidth, routing load balancing on unified-memory GPUs. Need likely discus"
+          }
+        ],
+        "quality_score": "6/6",
+        "quality_tasks": [
+          {
+            "id": "gsm8k_1",
+            "expected": "168",
+            "passed": true,
+            "content": "Total croissants: \\(48 + 36 = 84\\).\n\nNumber of boxes: \\(84 \\div 6 = 14\\).\n\nBoxes sold: \\(14 - 2 = 12\\).\n\nMoney made: \\(12 \\times 14 = 168\\).\n\nFINAL: 168",
+            "reasoning_tail": " of 6 => 84/6=14 boxes. 2 unsold => sold 12 boxes. Each $14 => 12*14=168. Need step by step and end FINAL: <number>. Ensure final exact. Could mention money. End FINAL: 168. Need maybe no extra after."
+          },
+          {
+            "id": "gsm8k_2",
+            "expected": "4",
+            "passed": true,
+            "content": "The first train travels for 2 hours before the faster train departs:\n\n\\[\n60 \\times 2 = 120 \\text{ miles}\n\\]\n\nSo when the faster train starts, it is 120 miles behind the first train. The faster train gains on it at a relative speed of:\n\n\\[\n90 - 60 = 30 \\text{ mph}\n\\]\n\nTime needed to close the 120-mile gap:\n\n\\[\n\\frac{120}{30} = 4 \\text{ hours}\n\\]\n\nFINAL: 4",
+            "reasoning_tail": "first train has traveled 120 miles. Relative speed 30 mph. Catch-up time = 120/30 = 4 hours after faster departs. Need step by step and end FINAL: <number>. Could mention distance. Ensure final exact."
+          },
+          {
+            "id": "gsm8k_3",
+            "expected": "152",
+            "passed": true,
+            "content": "Let the width be \\(w\\) cm. The length is \\(2w+3\\) cm.\n\nPerimeter:\n\\[\n2(w + (2w+3)) = 54\n\\]\n\\[\n2(3w+3)=54\n\\]\n\\[\n3w+3=27\n\\]\n\\[\n3w=24\n\\]\n\\[\nw=8\n\\]\n\nLength:\n\\[\n2(8)+3=19\n\\]\n\nArea:\n\\[\n8 \\times 19 = 152\n\\]\n\nFINAL: 152",
+            "reasoning_tail": "2(l+w)=54 => l+w=27. Substitute 2w+3+w=27 =>3w+3=27 =>3w=24 => w=8. Length=19. Area=8*19=152. Need end FINAL: 152. Ensure maybe number only? \"FINAL: <number>\" final. Could include steps. Need concise."
+          },
+          {
+            "id": "logic_1",
+            "expected": "Mixed",
+            "passed": true,
+            "content": "Pick from the box labeled **Mixed**, since it cannot actually be mixed. The fruit you draw tells you its true contents, and the other two wrong labels then determine the remaining boxes.\n\nFINAL: Mixed",
+            "reasoning_tail": "ncise and end FINAL: <word>. They ask \"From which labeled box should you pick...\" Answer likely \"Mixed\". Need end FINAL: Mixed. Could include brief explanation. Ensure final ends exactly FINAL: Mixed."
+          },
+          {
+            "id": "code_1",
+            "expected": "41",
+            "passed": true,
+            "content": "41\n\nFINAL: 41",
+            "reasoning_tail": " a=7,b=3+14=17.\niter4 old a=7,b=17 -> a=17,b=7+34=41.\niter5 old a=17,b=41 -> a=41,b=17+82=99.\nReturn a=41. Need output exact integer and end FINAL: <number>. Could just say 41 FINAL: 41. Ensure exact."
+          },
+          {
+            "id": "science_1",
+            "expected": "4096",
+            "passed": true,
+            "content": "",
+            "reasoning_tail": "hts using 5 bits. Total bits? 12-bit? Hmm.\n\nMaybe L = 12? Total states 2^L = 4096. But mention 4 weights and 5 bits per step maybe irrelevant? Or L = 5? 2^5=32? Need determine.\n\nLet's unpack phrase: \""
+          }
+        ]
+      },
+      "d5": {
+        "mean_decode_tok_s": 19.45,
+        "mean_decode_ms_tok": 52.01,
+        "mean_wall_tok_s": 18.18,
+        "speedup_vs_stock": 0.7827,
+        "ms_delta_vs_stock": 11.43,
+        "prefill_tok_s": 249.7,
+        "speed_runs": [
+          {
+            "prompt_tokens": 62,
+            "completion_tokens": 256,
+            "ttft_s": 1.016,
+            "gen_s": 11.347,
+            "wall_s": 12.363,
+            "decode_tok_s": 22.47,
+            "decode_ms_tok": 44.5,
+            "wall_tok_s": 20.71,
+            "prefill_tok_s": 61.0,
+            "label": "coding",
+            "preview": "The user wants a clean, well-commented Python implementation of an LRU cache using doubly linked list and hash map with O(1) operations. Let me write this properly.\n\nI'll create a "
+          },
+          {
+            "prompt_tokens": 60,
+            "completion_tokens": 256,
+            "ttft_s": 0.873,
+            "gen_s": 14.36,
+            "wall_s": 15.234,
+            "decode_tok_s": 17.76,
+            "decode_ms_tok": 56.32,
+            "wall_tok_s": 16.8,
+            "prefill_tok_s": 68.7,
+            "label": "reasoning",
+            "preview": "We need answer. Need explain step by step halting problem undecidable using clear diagonalization proof, discuss two practical implications for compiler static analysis. Need be ac"
+          },
+          {
+            "prompt_tokens": 63,
+            "completion_tokens": 256,
+            "ttft_s": 0.961,
+            "gen_s": 14.082,
+            "wall_s": 15.043,
+            "decode_tok_s": 18.11,
+            "decode_ms_tok": 55.22,
+            "wall_tok_s": 17.02,
+            "prefill_tok_s": 65.5,
+            "label": "prose",
+            "preview": "We need answer concise technical overview. Need address MoE LLMs balance active parameter count, memory bandwidth, routing load balancing on unified-memory GPUs. Need likely discus"
+          }
+        ]
+      },
+      "logits_vs_stock": {
+        "logprobs_mode": null,
+        "n_steps": 80,
+        "top1_agree_pct": 81.25,
+        "top5_agree_pct": 98.75,
+        "kl_median": 0.17212,
+        "kl_mean": 0.2187,
+        "kl_p95": 0.6234,
+        "kl_ppl_mult_pct": 24.45,
+        "gt_matched_steps": 66,
+        "gt_ref_ppl": 5.9004,
+        "gt_arm_ppl": 7.1694,
+        "gt_delta_ppl": 1.269,
+        "gt_delta_ppl_pct": 21.51,
+        "ref_top1_ce": 0.8644,
+        "arm_on_ref_top1_ce": 0.9986,
+        "delta_ce_on_ref_top1": 0.1342
+      }
+    },
+    "sprig125": {
+      "d0": {
+        "mean_decode_tok_s": 25.87,
+        "mean_decode_ms_tok": 38.71,
+        "mean_wall_tok_s": 23.34,
+        "speedup_vs_stock": 0.9908,
+        "ms_delta_vs_stock": 0.36,
+        "prefill_tok_s": 579.2,
+        "speed_runs": [
+          {
+            "prompt_tokens": 62,
+            "completion_tokens": 128,
+            "ttft_s": 0.657,
+            "gen_s": 5.165,
+            "wall_s": 5.823,
+            "decode_tok_s": 24.59,
+            "decode_ms_tok": 40.67,
+            "wall_tok_s": 21.98,
+            "prefill_tok_s": 94.3,
+            "label": "coding",
+            "preview": "The user wants a clean LRU cache implementation in Python using doubly linked list + hash map with O(1) operations. Let me write this properly.\n\nI'll use sentinel nodes for the dou"
+          },
+          {
+            "prompt_tokens": 60,
+            "completion_tokens": 128,
+            "ttft_s": 0.582,
+            "gen_s": 4.818,
+            "wall_s": 5.4,
+            "decode_tok_s": 26.36,
+            "decode_ms_tok": 37.94,
+            "wall_tok_s": 23.7,
+            "prefill_tok_s": 103.1,
+            "label": "reasoning",
+            "preview": "We need answer. Need explain step by step halting problem undecidable diagonalization proof clear. Discuss two practical implications compiler static analysis. Need be accurate. Ne"
+          },
+          {
+            "prompt_tokens": 63,
+            "completion_tokens": 128,
+            "ttft_s": 0.494,
+            "gen_s": 4.765,
+            "wall_s": 5.259,
+            "decode_tok_s": 26.65,
+            "decode_ms_tok": 37.52,
+            "wall_tok_s": 24.34,
+            "prefill_tok_s": 127.5,
+            "label": "prose",
+            "preview": "We need answer concise technical overview. Need cover MoE LLMs balance active parameter count, memory bandwidth, routing load balancing on unified-memory GPUs. Need likely discuss "
+          }
+        ],
+        "quality_score": "6/6",
+        "quality_tasks": [
+          {
+            "id": "gsm8k_1",
+            "expected": "168",
+            "passed": true,
+            "content": "Total croissants: 48 + 36 = 84  \nBoxes packed: 84 \u00f7 6 = 14 boxes  \nBoxes sold: 14 \u2212 2 = 12 boxes  \nMoney made: 12 \u00d7 $14 = $168  \n\nFINAL: 168",
+            "reasoning_tail": " step by step. Need be careful. Total croissants 48+36=84. Boxes of 6 => 84/6=14 boxes. 2 unsold => sold 12 boxes. Each $14 => 12*14=168. End FINAL: 168. Need maybe concise. Ensure exact final format."
+          },
+          {
+            "id": "gsm8k_2",
+            "expected": "4",
+            "passed": true,
+            "content": "The first train travels for 2 hours before the faster train departs:\n\n\\[\n60 \\times 2 = 120 \\text{ miles}\n\\]\n\nThe faster train gains on the first train at a relative speed of:\n\n\\[\n90 - 60 = 30 \\text{ mph}\n\\]\n\nTime needed to close the 120-mile gap:\n\n\\[\n\\frac{120}{30} = 4 \\text{ hours}\n\\]\n\nFINAL: 4",
+            "reasoning_tail": "90 mph. At faster departure, first train has traveled 120 miles. Relative speed 30 mph. Catch time = 120/30 = 4 hours after faster departs. Need end FINAL: 4. Could mention hours. Ensure exact format."
+          },
+          {
+            "id": "gsm8k_3",
+            "expected": "152",
+            "passed": true,
+            "content": "Let the width be \\(w\\) cm.  \nThe length is \\(3\\) cm more than twice the width, so:\n\n\\[\nl = 2w + 3\n\\]\n\nThe perimeter is \\(54\\) cm:\n\n\\[\n2(l+w)=54\n\\]\n\nDivide by 2:\n\n\\[\nl+w=27\n\\]\n\nSubstitute \\(l=2w+3\\):\n\n\\[\n(2w+3)+w=27\n\\]\n\n\\[\n3w+3=27\n\\]\n\n\\[\n3w=24\n\\]\n\n\\[\nw=8\n\\]\n\nThen the length is:\n\n\\[\nl=2(8)+3=19\n\\]\n\nThe area is:\n\n\\[\n\\text{Area}=w \\times l = 8 \\times 19 = 152\n\\]\n\nFINAL: 152",
+            "reasoning_tail": "y step and final number. Let width w, length l = 2w+3. Perimeter 2(l+w)=54 => l+w=27. Substitute 2w+3+w=27 =>3w+3=27 =>3w=24 => w=8. l=19. Area=8*19=152. Need end FINAL: 152. Ensure maybe number only."
+          },
+          {
+            "id": "logic_1",
+            "expected": "Mixed",
+            "passed": true,
+            "content": "Pick from the box labeled **Mixed**. FINAL: Mixed",
+            "reasoning_tail": ". Need maybe phrase. Ensure final word exactly. \"Pick from the box labeled 'Mixed'. FINAL: Mixed\" They ask end with FINAL: <word>. Could say \"Pick from the box labeled 'Mixed'. FINAL: Mixed\". Concise."
+          },
+          {
+            "id": "code_1",
+            "expected": "41",
+            "passed": true,
+            "content": "41\nFINAL: 41",
+            "reasoning_tail": ".\nReturn a=41. Need end FINAL: 41. Could include concise. Ensure exact integer output. They ask \"Give exact integer output ... end with FINAL\". Answer maybe 41 FINAL: 41. Need no extra? Let's provide."
+          },
+          {
+            "id": "science_1",
+            "expected": "4096",
+            "passed": true,
+            "content": "",
+            "reasoning_tail": ", quantize a group of weights? \"maps 4 weights per step using 5 bits per step.\" If 4 weights per step and 5 bits per step, maybe each step has 2^5 possible outputs. Trellis states maybe 2^L where L is"
+          }
+        ]
+      },
+      "d5": {
+        "mean_decode_tok_s": 23.25,
+        "mean_decode_ms_tok": 43.19,
+        "mean_wall_tok_s": 21.72,
+        "speedup_vs_stock": 0.9356,
+        "ms_delta_vs_stock": 2.61,
+        "prefill_tok_s": 467.6,
+        "speed_runs": [
+          {
+            "prompt_tokens": 62,
+            "completion_tokens": 256,
+            "ttft_s": 0.88,
+            "gen_s": 10.043,
+            "wall_s": 10.923,
+            "decode_tok_s": 25.39,
+            "decode_ms_tok": 39.38,
+            "wall_tok_s": 23.44,
+            "prefill_tok_s": 70.5,
+            "label": "coding",
+            "preview": "The user wants a clean LRU cache implementation in Python using doubly linked list + hash map with O(1) operations. Let me write this well.\n\nI'll use sentinel nodes for the doubly "
+          },
+          {
+            "prompt_tokens": 60,
+            "completion_tokens": 256,
+            "ttft_s": 0.784,
+            "gen_s": 11.534,
+            "wall_s": 12.317,
+            "decode_tok_s": 22.11,
+            "decode_ms_tok": 45.23,
+            "wall_tok_s": 20.78,
+            "prefill_tok_s": 76.6,
+            "label": "reasoning",
+            "preview": "We need answer. Need explain step by step halting problem undecidable diagonalization proof clear. Discuss two practical implications compiler static analysis. Need be accurate. Ne"
+          },
+          {
+            "prompt_tokens": 63,
+            "completion_tokens": 256,
+            "ttft_s": 0.76,
+            "gen_s": 11.462,
+            "wall_s": 12.222,
+            "decode_tok_s": 22.25,
+            "decode_ms_tok": 44.95,
+            "wall_tok_s": 20.95,
+            "prefill_tok_s": 82.9,
+            "label": "prose",
+            "preview": "We need answer concise technical overview. Need cover MoE LLMs balance active parameter count, memory bandwidth, routing load balancing on unified-memory GPUs. Need likely discuss "
+          }
+        ]
+      },
+      "logits_vs_stock": {
+        "logprobs_mode": null,
+        "n_steps": 80,
+        "top1_agree_pct": 93.75,
+        "top5_agree_pct": 100.0,
+        "kl_median": 0.02907,
+        "kl_mean": 0.04471,
+        "kl_p95": 0.15785,
+        "kl_ppl_mult_pct": 4.57,
+        "gt_matched_steps": 67,
+        "gt_ref_ppl": 6.2208,
+        "gt_arm_ppl": 6.13,
+        "gt_delta_ppl": -0.0908,
+        "gt_delta_ppl_pct": -1.46,
+        "ref_top1_ce": 0.8644,
+        "arm_on_ref_top1_ce": 0.8647,
+        "delta_ce_on_ref_top1": 0.0003
+      }
+    },
+    "combo": {
+      "d0": {
+        "mean_decode_tok_s": 27.3,
+        "mean_decode_ms_tok": 36.69,
+        "mean_wall_tok_s": 22.98,
+        "speedup_vs_stock": 1.0456,
+        "ms_delta_vs_stock": -1.66,
+        "prefill_tok_s": 259.4,
+        "speed_runs": [
+          {
+            "prompt_tokens": 62,
+            "completion_tokens": 128,
+            "ttft_s": 0.814,
+            "gen_s": 4.906,
+            "wall_s": 5.719,
+            "decode_tok_s": 25.89,
+            "decode_ms_tok": 38.63,
+            "wall_tok_s": 22.38,
+            "prefill_tok_s": 76.2,
+            "label": "coding",
+            "preview": "The user wants a clean, well-commented Python implementation of an LRU cache using doubly linked list and hash map with O(1) operations. Let me write this properly.\n\nI'll create a "
+          },
+          {
+            "prompt_tokens": 60,
+            "completion_tokens": 128,
+            "ttft_s": 1.201,
+            "gen_s": 4.547,
+            "wall_s": 5.748,
+            "decode_tok_s": 27.93,
+            "decode_ms_tok": 35.8,
+            "wall_tok_s": 22.27,
+            "prefill_tok_s": 50.0,
+            "label": "reasoning",
+            "preview": "We need answer. Need explain step by step halting problem undecidable using clear diagonalization proof, discuss two practical implications for compiler static analysis. Need be ac"
+          },
+          {
+            "prompt_tokens": 63,
+            "completion_tokens": 128,
+            "ttft_s": 0.745,
+            "gen_s": 4.525,
+            "wall_s": 5.27,
+            "decode_tok_s": 28.07,
+            "decode_ms_tok": 35.63,
+            "wall_tok_s": 24.29,
+            "prefill_tok_s": 84.6,
+            "label": "prose",
+            "preview": "We need answer concise technical overview. Need address MoE LLMs balance active parameter count, memory bandwidth, routing load balancing on unified-memory GPUs. Need likely discus"
+          }
+        ],
+        "quality_score": "6/6",
+        "quality_tasks": [
+          {
+            "id": "gsm8k_1",
+            "expected": "168",
+            "passed": true,
+            "content": "Total croissants: \\(48 + 36 = 84\\)\n\nNumber of boxes: \\(84 \\div 6 = 14\\)\n\nBoxes sold: \\(14 - 2 = 12\\)\n\nMoney made: \\(12 \\times 14 = 168\\)\n\nFINAL: 168",
+            "reasoning_tail": "p by step. Need parse. Total croissants 48+36=84. Boxes of 6 => 84/6=14 boxes. 2 unsold => sold 12 boxes. Each $14 => 12*14=168. Need end FINAL: <number>. Could mention money made. Ensure final exact."
+          },
+          {
+            "id": "gsm8k_2",
+            "expected": "4",
+            "passed": true,
+            "content": "The first train travels for 2 hours before the faster train departs:\n\n\\[\n60 \\times 2 = 120 \\text{ miles}\n\\]\n\nSo when the faster train starts, it is 120 miles behind the first train. The faster train gains on it at a relative speed of:\n\n\\[\n90 - 60 = 30 \\text{ mph}\n\\]\n\nTime needed to close the 120-mile gap:\n\n\\[\n\\frac{120}{30} = 4 \\text{ hours}\n\\]\n\nFINAL: 4",
+            "reasoning_tail": ". Catch-up time = 120/30 = 4 hours after faster departs. Need step by step and end FINAL: <number>. Could mention distance. Ensure final number maybe 4. Need end exactly FINAL: 4. Let's craft concise."
+          },
+          {
+            "id": "gsm8k_3",
+            "expected": "152",
+            "passed": true,
+            "content": "Let the width be \\(w\\) cm.  \nThe length is \\(2w+3\\) cm.\n\nPerimeter:\n\\[\n2(w + (2w+3)) = 54\n\\]\n\\[\n2(3w+3)=54\n\\]\n\\[\n3w+3=27\n\\]\n\\[\n3w=24\n\\]\n\\[\nw=8\n\\]\n\nLength:\n\\[\n2(8)+3=19\n\\]\n\nArea:\n\\[\n8 \\times 19 = 152\n\\]\n\nFINAL: 152",
+            "reasoning_tail": "h = 2w+3. Perimeter 2(l+w)=54 => l+w=27. 2w+3+w=27 =>3w+3=27 =>3w=24 => w=8. l=19. Area=8*19=152. Need end FINAL: 152. Ensure maybe number only? \"FINAL: <number>\" so FINAL: 152. Provide steps concise."
+          },
+          {
+            "id": "logic_1",
+            "expected": "Mixed",
+            "passed": true,
+            "content": "Pick from the box labeled **Mixed**, since it cannot actually be mixed.  \nFINAL: Mixed",
+            "reasoning_tail": " which labeled box should you pick...\" Answer maybe \"Mixed\". Need concise and end FINAL: Mixed. Ensure final word. Could say \"Pick from the box labeled 'Mixed'.\" Then FINAL: Mixed. Need maybe exactly."
+          },
+          {
+            "id": "code_1",
+            "expected": "41",
+            "passed": true,
+            "content": "41\n\nFINAL: 41",
+            "reasoning_tail": " -> new a=17, b=7+34=41.\n5: prev a=17,b=41 -> new a=41, b=17+82=99.\nReturn a=41. Need end FINAL: 41. Could just answer. Ensure exact integer output. Maybe mention print outputs 41. End with FINAL: 41."
+          },
+          {
+            "id": "science_1",
+            "expected": "4096",
+            "passed": true,
+            "content": "",
+            "reasoning_tail": "aybe there is a known formula: Trellis quantizer state count = 2^L where L = number of weights? If maps 4 weights per step using 5 bits per step, maybe L = 4*5? =20? Then 2^20 = 1,048,576. But \"12-bit"
+          }
+        ]
+      },
+      "d5": {
+        "mean_decode_tok_s": 18.98,
+        "mean_decode_ms_tok": 53.75,
+        "mean_wall_tok_s": 17.66,
+        "speedup_vs_stock": 0.7638,
+        "ms_delta_vs_stock": 13.17,
+        "prefill_tok_s": 233.4,
+        "speed_runs": [
+          {
+            "prompt_tokens": 62,
+            "completion_tokens": 256,
+            "ttft_s": 1.139,
+            "gen_s": 11.12,
+            "wall_s": 12.259,
+            "decode_tok_s": 22.93,
+            "decode_ms_tok": 43.61,
+            "wall_tok_s": 20.88,
+            "prefill_tok_s": 54.4,
+            "label": "coding",
+            "preview": "The user wants a clean, well-commented Python implementation of an LRU cache using doubly linked list and hash map with O(1) operations. Let me write this properly.\n\nI'll create a "
+          },
+          {
+            "prompt_tokens": 60,
+            "completion_tokens": 256,
+            "ttft_s": 0.97,
+            "gen_s": 15.084,
+            "wall_s": 16.054,
+            "decode_tok_s": 16.91,
+            "decode_ms_tok": 59.15,
+            "wall_tok_s": 15.95,
+            "prefill_tok_s": 61.9,
+            "label": "reasoning",
+            "preview": "We need answer. Need explain step by step halting problem undecidable using clear diagonalization proof, discuss two practical implications for compiler static analysis. Need be ac"
+          },
+          {
+            "prompt_tokens": 63,
+            "completion_tokens": 256,
+            "ttft_s": 0.928,
+            "gen_s": 14.915,
+            "wall_s": 15.843,
+            "decode_tok_s": 17.1,
+            "decode_ms_tok": 58.49,
+            "wall_tok_s": 16.16,
+            "prefill_tok_s": 67.9,
+            "label": "prose",
+            "preview": "We need answer concise technical overview. Need address MoE LLMs balance active parameter count, memory bandwidth, routing load balancing on unified-memory GPUs. Need likely discus"
+          }
+        ]
+      },
+      "logits_vs_stock": {
+        "logprobs_mode": null,
+        "n_steps": 80,
+        "top1_agree_pct": 80.0,
+        "top5_agree_pct": 100.0,
+        "kl_median": 0.16641,
+        "kl_mean": 0.21449,
+        "kl_p95": 0.65972,
+        "kl_ppl_mult_pct": 23.92,
+        "gt_matched_steps": 65,
+        "gt_ref_ppl": 5.71,
+        "gt_arm_ppl": 6.8304,
+        "gt_delta_ppl": 1.1203,
+        "gt_delta_ppl_pct": 19.62,
+        "ref_top1_ce": 0.8644,
+        "arm_on_ref_top1_ce": 0.9406,
+        "delta_ce_on_ref_top1": 0.0762
+      }
+    }
+  }
+}
