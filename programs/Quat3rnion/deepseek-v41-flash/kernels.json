@@ -1,0 +1,9 @@
+{
+  "schema": 1,
+  "program_key": "source",
+  "modules": [
+    "linear/q4_k",
+    "norm_rope/mhc4",
+    "moe/reduce"
+  ]
+}
