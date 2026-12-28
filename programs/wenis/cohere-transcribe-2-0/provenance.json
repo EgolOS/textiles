@@ -46,5 +46,5 @@
     }
   ],
   "loom_version": "0.3.0 (recognition v1)",
-  "tested_with": "loom-serve (recognition v1, 14 languages, verbatim and clean modes, 10s-41.7s audio clips, AMD Strix Halo gfx1151)"
+  "tested_with": "halogen-flash-server 0.25.0 (recognition v1, /v1/audio/transcriptions, verbatim/clean/auto-lang, 2x concurrent, AMD Strix Halo gfx1151)"
 }

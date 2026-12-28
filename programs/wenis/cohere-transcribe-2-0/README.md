@@ -12,7 +12,17 @@ Native Loom `recognition` v1 package for [`CohereLabs/cohere-transcribe-2.0`](ht
 - **Stage 1 & 2 (`program/decoder.loom`):** 8-layer GQA (`8Q/4KV, H=1024, I=3072, D=128`) autoregressive greedy decoder with tied `16384×1024` LM head (up to 512 tokens per chunk).
 - **Control (`program/control.loom`):** Buffers 16 kHz mono F32 PCM up to EOF (or 35 s energy-quiet split for clips >35 s up to 60 s), selects `language` (auto or any of the 14 supported languages) and `transcript_mode` (`verbatim` by default; `clean` when `prompt` starts with `"clean"`), and emits a finalized Loom `recognition` v1 transcript packet.
 
-## Prepare weights
+## Download the prepared package
+
+[peonist-ai/cohere-transcribe-2-0-loom](https://huggingface.co/peonist-ai/cohere-transcribe-2-0-loom) holds the program with its weights already prepared (Apache-2.0). It needs no PyTorch.
+
+```bash
+hf download peonist-ai/cohere-transcribe-2-0-loom --local-dir "$HOME/models/cohere-transcribe-pkg"
+```
+
+Then go to [Run on halogen](#run-on-halogen).
+
+## Prepare the weights yourself (optional)
 
 `prepare_weights.py` requires PyTorch (CPU is sufficient), `safetensors`, and `numpy`. It analytically folds encoder `BatchNorm1d` into depthwise convs in FP64 → BF16, embeds exact FP32 Slaney mel/Hann tables into `parameter/cohere_asr2_bf16.safetensors`, and copies `tokenizer.json`.
 
