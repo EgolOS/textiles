@@ -12,7 +12,7 @@ A randomized-sign Block Walsh-Hadamard Transform ($H_B$, $B = 64$) is orthogonal
 **However, applying WHT without activation equalization hurts real LLM accuracy:**
 - Real transformer activations contain outlier input channels whose RMS $h_j = \sqrt{\mathbb{E}[x_j^2]}$ is $10\times$–$100\times$ larger than typical channels.
 - Without equalization, rotating $W$ mixes high-importance and low-importance channels into the same block, smearing quantization noise from small-weight/huge-activation channels across all 64 coordinates.
-- Empirically on `Qwen/Qwen3-0.6B`: blind `WHT + MXFP4` *degraded* `ΔPPL` from `+34.26%` to `+37.14%`, and blind `WHT + 2-bit trellis` collapsed (`PPL > 2390`).
+- Empirically on `Qwen/Qwen3-0.6B`: blind `WHT + 2-bit trellis` collapsed (`PPL = 2391.4` for `QTIP-1MAD 2b` and `3463.0` for `SP-RIG-2D 2.0b`), and `WHT + E8-Warp-3` without equalization degraded to `+127.04% ΔPPL`.
 
 ### The Zero-Cost Fix: Curvature Equalization ($\gamma = 0.5$)
 Using a small calibration set (e.g., 24–32 sequences $\times$ 512 tokens), compute per-input-channel RMS:
@@ -27,11 +27,11 @@ where $s \in \{-1, +1\}^{K}$ is a deterministic per-layer sign vector. Because $
 ### Measured Impact of `Smooth+WHT` (RTN, `Qwen/Qwen3-0.6B`)
 | Format | Without `Smooth` (`ΔPPL%`) | With `Smooth+WHT` (`ΔPPL%`) | Reduction |
 |---|---:|---:|---:|
-| `MXFP4` (4.25 bpw) | `+34.26%` (raw) / `+37.14%` (WHT) | **`+14.16%`** | **-59% ΔPPL** |
+| `MXFP4` (4.25 bpw) | `+34.26%` (raw) | **`+14.16%`** | **-59% ΔPPL** |
 | `E8-Warp-4` (4.125 bpw) | `+13.55%` | **`+8.00%`** | **-41% ΔPPL** |
 | `E8-Warp-3` (3.125 bpw) | `+127.04%` | **`+40.55%`** | **-68% ΔPPL** |
 | `QTIP-1MAD 3b` (3.06 bpw) | `+57.72%` | **`+25.52%`** | **-56% ΔPPL** |
-| `SP-RIG-2D 2.0b` (2.06 bpw) | `+13093%` (collapse) | **`+166.71%`** | **50× lower PPL** |
+| `SP-RIG-2D 2.0b` (2.06 bpw) | `+13093.01%` (collapse) | **`+166.71%`** | **49.5× lower PPL** |
 
 ---
 
