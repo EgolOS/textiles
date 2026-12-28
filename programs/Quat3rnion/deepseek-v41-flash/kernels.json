@@ -6,6 +6,7 @@
     "linear/vq12",
     "linear/vq13",
     "norm_rope/mhc4",
-    "moe/reduce"
+    "moe/reduce",
+    "runtime/compact_logits"
   ]
 }

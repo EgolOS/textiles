@@ -3,6 +3,8 @@
   "program_key": "source",
   "modules": [
     "linear/q8_quant",
-    "norm_rope/xielu"
+    "norm_rope/xielu",
+    "linear/q4_k_wmma",
+    "linear/q6_k_wmma"
   ]
 }

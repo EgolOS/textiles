@@ -37,6 +37,7 @@
         "program/service.loom"
       ],
       "libraries": [
+        "motif/compact_logits.loom",
         "motif/vq13.loom",
         "motif/vq12.loom",
         "motif/q4_k.loom",
