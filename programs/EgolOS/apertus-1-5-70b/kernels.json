@@ -2,9 +2,12 @@
   "schema": 1,
   "program_key": "source",
   "modules": [
+    "attention/gqa_flash2",
     "linear/q8_quant",
-    "norm_rope/xielu",
+    "linear/q4_k_q8",
+    "linear/q6_k_q8",
     "linear/q4_k_wmma",
-    "linear/q6_k_wmma"
+    "linear/q6_k_wmma",
+    "norm_rope/xielu"
   ]
 }
