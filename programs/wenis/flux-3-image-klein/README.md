@@ -48,7 +48,17 @@ Measured as 3-run warm medians (after 1 warmup run) against PyTorch `2.11.0+rocm
 | FLUX.2 VAE Encoder (`512×512`, RGBA8 → BN latents) | Cosine similarity | `>= 0.999` | **`0.999996`** (`MAE = 0.00184`, `nans = 0`) |
 | Full I2I (`REFS = 1`, `512×512`, VAE-Enc + DiT16) | Latent cosine / E2E PNG PSNR | `>= 0.990` / `>= 40 dB` | **`0.999913`** / **`50.92 dB`** (`nans = 0`, `alpha = 255`) |
 
-## Weight Preparation
+## Download the prepared package
+
+[peonist-ai/flux-3-image-klein-loom](https://huggingface.co/peonist-ai/flux-3-image-klein-loom) holds the program with its weights already prepared under the **FLUX Kommunity License 1.0** (1-click auto-gated). Accept the license on the model page, log in with `hf auth login`, and download with no PyTorch required:
+
+```bash
+hf download peonist-ai/flux-3-image-klein-loom --local-dir "$HOME/models/flux3-klein-pkg"
+```
+
+Then go to [Run on halogen](#run-on-halogen).
+
+## Prepare the weights yourself (optional)
 
 1. Accept the **FLUX Kommunity License 1.0** on Hugging Face for [`black-forest-labs/flux-3-image-klein`](https://huggingface.co/black-forest-labs/flux-3-image-klein) and download the pinned revision `3b767ff9b5261d71645e2ec49d87d298d955238d` into `weights/` inside the package directory (~20.3 GB):
 
