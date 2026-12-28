@@ -19,7 +19,9 @@ jobs:
           fetch-depth: 0
       - run: bash tools/check.sh
       - run: python3 tools/test-sync-kernels.py
-      - run: python3 tools/test-packers.py
+      - run: |
+          python3 -c "import numpy" 2>/dev/null || python3 -m pip install --quiet --break-system-packages numpy
+          python3 tools/test-packers.py
       - run: python3 tools/test-index.py
       - run: python3 tools/test-progression.py
       # Reports bad chart data. progression.yml commits the result after the merge.
