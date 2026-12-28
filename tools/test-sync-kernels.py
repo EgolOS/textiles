@@ -508,6 +508,207 @@ class TestSyncKernels(unittest.TestCase):
                 "failed multi-program --sync modified another program",
             )
 
+    def test_sync_rejects_explicit_dest_colliding_with_string_program_input(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = make_fixture(Path(td))
+            prog = root / "programs" / "tester" / "demo"
+            service_path = prog / "program" / "service.loom"
+            service_path.write_text("// custom original service entrypoint\n", encoding="utf-8")
+
+            manifest = {
+                "schema": 1,
+                "program_key": "source",
+                "modules": [{"id": "linear/bf16", "dest": "program/service.loom"}],
+            }
+            (prog / "kernels.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+
+            before = snapshot_tree(root)
+            res_sync = run_sync("--sync", "tester/demo", "--root", str(root))
+            self.assertNotEqual(res_sync.returncode, 0, "expected --sync to reject dest overwriting program input")
+            self.assertEqual(snapshot_tree(root), before, "failed --sync overwrote program/service.loom or mutated fixture")
+
+            res_chk = run_sync("--check", str(root))
+            self.assertNotEqual(res_chk.returncode, 0, "expected --check to reject dest colliding with program input")
+
+            res_init = run_sync("--init", "tester/demo", "motif/rmsnorm", "--root", str(root))
+            self.assertNotEqual(res_init.returncode, 0, "expected --init to reject existing dest colliding with program input")
+            self.assertEqual(snapshot_tree(root), before, "failed --init mutated fixture")
+
+    def test_sync_rejects_dest_and_stale_cleanup_targeting_structured_input_and_data(self) -> None:
+        for target_path in ("program/service.loom", "program/weights.loom"):
+            with tempfile.TemporaryDirectory() as td:
+                root = make_fixture(Path(td))
+                prog = root / "programs" / "tester" / "demo"
+                (prog / "program" / "service.loom").write_text("// original structured service\n", encoding="utf-8")
+                (prog / "program" / "weights.loom").write_text("// original weights declaration\n", encoding="utf-8")
+
+                card_path = prog / "model.json"
+                card = json.loads(card_path.read_text(encoding="utf-8"))
+                card["programs"]["source"]["inputs"] = [
+                    {"path": "program/service.loom", "data": ["program/weights.loom"]}
+                ]
+                card_path.write_text(json.dumps(card, indent=2) + "\n", encoding="utf-8")
+
+                # Case A: explicit destination collides with structured input or its data dependency
+                manifest_dest = {
+                    "schema": 1,
+                    "program_key": "source",
+                    "modules": [{"id": "linear/bf16", "dest": target_path}],
+                }
+                (prog / "kernels.json").write_text(json.dumps(manifest_dest, indent=2) + "\n", encoding="utf-8")
+                before_dest = snapshot_tree(root)
+                res_dest = run_sync("--sync", "tester/demo", "--root", str(root))
+                self.assertNotEqual(res_dest.returncode, 0, f"expected --sync to reject dest {target_path!r}")
+                self.assertEqual(snapshot_tree(root), before_dest, f"failed --sync mutated fixture for dest {target_path!r}")
+                self.assertNotEqual(run_sync("--check", str(root)).returncode, 0)
+
+                # Case B: stale cleanup via synced_libraries targets structured input or its data dependency
+                manifest_stale = {
+                    "schema": 1,
+                    "program_key": "source",
+                    "modules": ["linear/bf16"],
+                    "synced_libraries": [target_path],
+                }
+                (prog / "kernels.json").write_text(json.dumps(manifest_stale, indent=2) + "\n", encoding="utf-8")
+                before_stale = snapshot_tree(root)
+                res_stale = run_sync("--sync", "tester/demo", "--root", str(root))
+                self.assertNotEqual(res_stale.returncode, 0, f"expected --sync to reject synced_libraries {target_path!r}")
+                self.assertTrue((prog / target_path).is_file(), f"protected file {target_path!r} was deleted")
+                self.assertEqual(snapshot_tree(root), before_stale, f"failed --sync mutated fixture for stale {target_path!r}")
+                self.assertNotEqual(run_sync("--check", str(root)).returncode, 0)
+
+                res_init = run_sync("--init", "tester/demo", "motif/rmsnorm", "--root", str(root))
+                self.assertNotEqual(res_init.returncode, 0, f"expected --init to reject synced_libraries {target_path!r}")
+                self.assertEqual(snapshot_tree(root), before_stale, f"failed --init mutated fixture for {target_path!r}")
+
+    def test_sync_and_init_reject_expanded_dependency_colliding_with_protected_path(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = make_fixture(Path(td))
+            prog = root / "programs" / "tester" / "demo"
+            (prog / "motif").mkdir(parents=True, exist_ok=True)
+            (prog / "motif" / "rmsnorm.loom").write_text("// protected package rmsnorm input\n", encoding="utf-8")
+
+            card_path = prog / "model.json"
+            card = json.loads(card_path.read_text(encoding="utf-8"))
+            card["programs"]["source"]["inputs"] = [
+                {"path": "program/service.loom", "data": ["motif/rmsnorm.loom"]}
+            ]
+            card_path.write_text(json.dumps(card, indent=2) + "\n", encoding="utf-8")
+
+            # --init motif/rotary expands motif/rmsnorm -> motif/rmsnorm.loom (protected!)
+            before_init = snapshot_tree(root)
+            res_init = run_sync("--init", "tester/demo", "motif/rotary", "--root", str(root))
+            self.assertNotEqual(res_init.returncode, 0, "expected --init to reject expanded dep colliding with protected data")
+            self.assertEqual(snapshot_tree(root), before_init, "failed --init mutated fixture")
+
+            # --sync on manifest omitting implicit motif/rmsnorm dependency must also reject before any writes
+            (prog / "kernels.json").write_text(
+                json.dumps({"schema": 1, "program_key": "source", "modules": ["motif/rotary"]}, indent=2) + "\n",
+                encoding="utf-8",
+            )
+            before_sync = snapshot_tree(root)
+            res_sync = run_sync("--sync", "tester/demo", "--root", str(root))
+            self.assertNotEqual(res_sync.returncode, 0, "expected --sync to reject expanded dep colliding with protected data")
+            self.assertEqual(snapshot_tree(root), before_sync, "failed --sync mutated fixture")
+
+    def test_sync_rejects_overlap_with_other_program_block_inputs_and_license_dest(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = make_fixture(Path(td))
+            prog = root / "programs" / "tester" / "demo"
+            (prog / "program" / "alt_entry.loom").write_text("// alt preset entrypoint\n", encoding="utf-8")
+            (prog / "program" / "alt_weights.loom").write_text("// alt preset weights\n", encoding="utf-8")
+            (prog / "MIT-LICENSE").write_text("// custom protected license data\n", encoding="utf-8")
+
+            card_path = prog / "model.json"
+            card = json.loads(card_path.read_text(encoding="utf-8"))
+            card["programs"]["alt"] = {
+                "inputs": [
+                    {"path": "program/alt_entry.loom", "data": ["program/alt_weights.loom", "MIT-LICENSE"]}
+                ],
+                "libraries": [],
+            }
+            card_path.write_text(json.dumps(card, indent=2) + "\n", encoding="utf-8")
+
+            # Overlap with another program block's structured input and data via dest and synced_libraries
+            for manifest in (
+                {"schema": 1, "program_key": "source", "modules": [{"id": "linear/bf16", "dest": "program/alt_entry.loom"}]},
+                {"schema": 1, "program_key": "source", "modules": [{"id": "linear/bf16", "dest": "program/alt_weights.loom"}]},
+                {"schema": 1, "program_key": "source", "modules": ["linear/bf16"], "synced_libraries": ["program/alt_weights.loom"]},
+                # License destination MIT-LICENSE collides with protected data in programs.alt
+                {"schema": 1, "program_key": "source", "modules": ["motif/rmsnorm"]},
+            ):
+                (prog / "kernels.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+                before = snapshot_tree(root)
+                res_sync = run_sync("--sync", "tester/demo", "--root", str(root))
+                self.assertNotEqual(res_sync.returncode, 0, f"expected --sync to reject conflict with programs.alt: {manifest}")
+                self.assertEqual(snapshot_tree(root), before, f"failed --sync mutated fixture for {manifest}")
+                self.assertNotEqual(run_sync("--check", str(root)).returncode, 0)
+
+    def test_multi_program_sync_rejects_when_later_program_conflicts_with_structured_input(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = make_fixture(Path(td))
+            # Create tester/a_good (sorts before tester/demo) and drift it
+            good = root / "programs" / "tester" / "a_good"
+            (good / "program").mkdir(parents=True)
+            (good / "program" / "llm.loom").write_text("// good llm\n", encoding="utf-8")
+            (good / "model.json").write_text(
+                json.dumps(
+                    {
+                        "schema_version": 1,
+                        "model": {"id": "tester/a_good", "name": "Good"},
+                        "programs": {"source": {"inputs": ["program/service.loom"], "libraries": ["program/llm.loom"]}},
+                        "presets": {"chat": {"execution": {"rows": 2, "max_sessions": 2}}},
+                    },
+                    indent=2,
+                ),
+                encoding="utf-8",
+            )
+            (good / "provenance.json").write_text(
+                json.dumps(
+                    {
+                        "schema": 1,
+                        "program": "tester/a_good",
+                        "authors": [{"github": "tester"}],
+                        "license": "Apache-2.0",
+                        "derived_from": [],
+                        "weights": [],
+                        "third_party_files": [],
+                        "loom_version": "0.3.0",
+                        "tested_with": "test",
+                    },
+                    indent=2,
+                ),
+                encoding="utf-8",
+            )
+            self.assertEqual(run_sync("--init", "tester/a_good", "linear/bf16", "--root", str(root)).returncode, 0)
+            (good / "motif" / "bf16.loom").write_text("// drifted good\n", encoding="utf-8")
+
+            # Later program tester/demo conflicts with a structured input data dependency
+            demo = root / "programs" / "tester" / "demo"
+            (demo / "program" / "service.loom").write_text("// demo service\n", encoding="utf-8")
+            (demo / "program" / "weights.loom").write_text("// demo weights\n", encoding="utf-8")
+            card = json.loads((demo / "model.json").read_text(encoding="utf-8"))
+            card["programs"]["source"]["inputs"] = [{"path": "program/service.loom", "data": ["program/weights.loom"]}]
+            (demo / "model.json").write_text(json.dumps(card, indent=2) + "\n", encoding="utf-8")
+            (demo / "kernels.json").write_text(
+                json.dumps(
+                    {
+                        "schema": 1,
+                        "program_key": "source",
+                        "modules": ["linear/bf16"],
+                        "synced_libraries": ["program/weights.loom"],
+                    },
+                    indent=2,
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+
+            before = snapshot_tree(root)
+            res = run_sync("--sync", "--root", str(root))
+            self.assertNotEqual(res.returncode, 0, "expected multi-program --sync to reject protected input conflict")
+            self.assertEqual(snapshot_tree(root), before, "failed multi-program --sync modified tester/a_good or tester/demo")
+
 
 if __name__ == "__main__":
     unittest.main()

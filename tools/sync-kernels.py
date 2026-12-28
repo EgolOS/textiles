@@ -236,40 +236,132 @@ def parse_manifest(manifest_path: Path, modules: dict) -> tuple[str, list[tuple[
     return parse_manifest_data(data, str(manifest_path), modules)
 
 
+PACKAGE_METADATA_FILES = ("model.json", "provenance.json", "kernels.json")
+
+
+def collect_protected_paths(card: dict, prog_id: str) -> tuple[dict[str, list[str]], list[str]]:
+    """Collect package-owned paths from model.json that kernel sync must never overwrite or delete."""
+    protected: dict[str, list[str]] = {name: ["package metadata"] for name in PACKAGE_METADATA_FILES}
+    errors: list[str] = []
+
+    programs = card.get("programs")
+    if programs is None:
+        return protected, errors
+    if not isinstance(programs, dict):
+        errors.append(f"programs/{prog_id}/model.json: programs must be an object")
+        return protected, errors
+
+    def add_protected(path: str, owner: str) -> None:
+        protected.setdefault(path, []).append(owner)
+
+    for blk_key in sorted(programs):
+        blk = programs[blk_key]
+        if not isinstance(blk, dict):
+            errors.append(f"programs/{prog_id}/model.json: programs.{blk_key} must be an object")
+            continue
+        if "inputs" not in blk:
+            continue
+        inputs = blk["inputs"]
+        if not isinstance(inputs, list):
+            errors.append(f"programs/{prog_id}/model.json: programs.{blk_key}.inputs must be an array")
+            continue
+        for item in inputs:
+            if isinstance(item, str):
+                if not is_safe_relpath(item):
+                    errors.append(
+                        f"programs/{prog_id}/model.json: invalid or noncanonical input path {item!r} in programs.{blk_key}.inputs"
+                    )
+                    continue
+                add_protected(item, f"programs.{blk_key}.inputs")
+            elif isinstance(item, dict):
+                path = item.get("path")
+                if not is_safe_relpath(path):
+                    errors.append(
+                        f"programs/{prog_id}/model.json: invalid or noncanonical input path {path!r} in programs.{blk_key}.inputs"
+                    )
+                    continue
+                add_protected(path, f"programs.{blk_key}.inputs")
+                if "data" in item:
+                    data_deps = item["data"]
+                    if not isinstance(data_deps, list):
+                        errors.append(
+                            f"programs/{prog_id}/model.json: programs.{blk_key}.inputs[{path}].data must be an array"
+                        )
+                        continue
+                    for dep in data_deps:
+                        if not is_safe_relpath(dep):
+                            errors.append(
+                                f"programs/{prog_id}/model.json: invalid or noncanonical data dependency {dep!r} in programs.{blk_key}.inputs[{path}].data"
+                            )
+                            continue
+                        add_protected(dep, f"programs.{blk_key}.inputs[{path}].data")
+            else:
+                errors.append(
+                    f"programs/{prog_id}/model.json: invalid input entry {item!r} in programs.{blk_key}.inputs"
+                )
+
+    return protected, errors
+
+
+def check_protected_conflicts(
+    prog_id: str,
+    protected: dict[str, list[str]],
+    resolved_entries: list[tuple[str, str]],
+    lic_owners: dict[str, tuple[str, str]],
+    prev_synced: list[str],
+) -> list[str]:
+    errors: list[str] = []
+    for mid, dest in resolved_entries:
+        if dest in protected:
+            owners = ", ".join(protected[dest])
+            errors.append(
+                f"programs/{prog_id}: module {mid!r} destination {dest!r} conflicts with protected path ({owners})"
+            )
+    for lic_dest, (_, mid) in sorted(lic_owners.items()):
+        if lic_dest in protected:
+            owners = ", ".join(protected[lic_dest])
+            errors.append(
+                f"programs/{prog_id}: license destination {lic_dest!r} for {mid!r} conflicts with protected path ({owners})"
+            )
+    for p in prev_synced:
+        if p in protected:
+            owners = ", ".join(protected[p])
+            errors.append(
+                f"programs/{prog_id}/kernels.json: synced_libraries entry {p!r} conflicts with protected path ({owners})"
+            )
+    return errors
+
+
 def validate_card_libraries(
     card: dict,
     prog_id: str,
     prog_key: str,
+    resolved_entries: list[tuple[str, str]],
+    lic_owners: dict[str, tuple[str, str]],
     prev_synced: list[str],
     require_program_block: bool,
-) -> tuple[list[str] | None, list[str]]:
-    errors: list[str] = []
-    prog_block = (card.get("programs") or {}).get(prog_key)
+) -> tuple[list[str] | None, dict[str, list[str]], list[str]]:
+    protected, errors = collect_protected_paths(card, prog_id)
+    errors.extend(check_protected_conflicts(prog_id, protected, resolved_entries, lic_owners, prev_synced))
+
+    programs = card.get("programs")
+    prog_block = programs.get(prog_key) if isinstance(programs, dict) else None
     if not isinstance(prog_block, dict):
         if require_program_block:
             errors.append(f"programs/{prog_id}/model.json: missing programs.{prog_key}")
-        return None, errors
-
-    inputs = prog_block.get("inputs", [])
-    if isinstance(inputs, list):
-        input_set = {p for p in inputs if isinstance(p, str)}
-        for p in prev_synced:
-            if p in input_set:
-                errors.append(
-                    f"programs/{prog_id}/kernels.json: synced_libraries entry {p!r} matches a program input in model.json"
-                )
+        return None, protected, errors
 
     libs = prog_block.get("libraries", [])
     if not isinstance(libs, list):
         errors.append(f"programs/{prog_id}/model.json: programs.{prog_key}.libraries must be an array")
-        return None, errors
+        return None, protected, errors
 
     for lib in libs:
         if not is_valid_loom_dest(lib):
             errors.append(
                 f"programs/{prog_id}/model.json: invalid or noncanonical library registration {lib!r}"
             )
-    return libs, errors
+    return libs, protected, errors
 
 
 def discover_manifests(root: Path, filter_programs: list[str] | None = None) -> list[tuple[str, Path]]:
@@ -318,7 +410,7 @@ def check_program(root: Path, prog_id: str, manifest_path: Path, modules: dict) 
             else:
                 lic_owners[lic_dest] = (lic_file, mid)
 
-    # Check model.json libraries registration
+    # Check model.json libraries registration and protected package paths
     card_path = prog_dir / "model.json"
     libraries: list[str] | None = None
     if not card_path.is_file():
@@ -326,8 +418,8 @@ def check_program(root: Path, prog_id: str, manifest_path: Path, modules: dict) 
     else:
         try:
             card = load_json(card_path)
-            libraries, card_errs = validate_card_libraries(
-                card, prog_id, prog_key, prev_synced, require_program_block=True
+            libraries, _, card_errs = validate_card_libraries(
+                card, prog_id, prog_key, entries, lic_owners, prev_synced, require_program_block=True
             )
             errors.extend(card_errs)
         except ValueError as exc:
@@ -453,16 +545,27 @@ def plan_sync_program(
 
     card_path = prog_dir / "model.json"
     card_data: dict | None = None
+    protected_paths: dict[str, list[str]] = {name: ["package metadata"] for name in PACKAGE_METADATA_FILES}
     if card_path.is_file():
         try:
             card_data = load_json(card_path)
         except ValueError as exc:
             plan_errors.append(str(exc))
         else:
-            _, card_errs = validate_card_libraries(
-                card_data, prog_id, prog_key, prev_synced, require_program_block=False
+            _, protected_paths, card_errs = validate_card_libraries(
+                card_data,
+                prog_id,
+                prog_key,
+                resolved_entries,
+                lic_owners,
+                prev_synced,
+                require_program_block=False,
             )
             plan_errors.extend(card_errs)
+    else:
+        plan_errors.extend(
+            check_protected_conflicts(prog_id, protected_paths, resolved_entries, lic_owners, prev_synced)
+        )
 
     if plan_errors:
         return None, plan_errors
@@ -482,6 +585,7 @@ def plan_sync_program(
         "manifest_data": manifest_data,
         "force_write_manifest": manifest_override is not None,
         "prev_synced": prev_synced,
+        "protected_paths": protected_paths,
         "resolved_entries": resolved_entries,
         "resolved_dests": resolved_dests,
         "new_mods": new_mods,
@@ -537,9 +641,12 @@ def apply_sync_plan(plan: dict, modules: dict) -> None:
             shutil.copyfile(src_lic, dst_lic)
             print(f"sync: {prog_id}: updated {lic_dest} <- {lic_file}")
 
-    # Restrict automatic cleanup strictly to paths previously managed by this manifest
+    # Restrict automatic cleanup strictly to non-protected paths previously managed by this manifest
+    protected_paths: dict[str, list[str]] = plan.get("protected_paths", {})
     stale_managed = set(prev_synced) - resolved_dest_set
     for stale in sorted(stale_managed):
+        if stale in protected_paths or not is_valid_loom_dest(stale):
+            raise RuntimeError(f"refusing to delete protected or invalid path {stale!r}")
         stale_path = prog_dir / stale
         if stale_path.is_file() or stale_path.is_symlink():
             stale_path.unlink()
