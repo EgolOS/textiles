@@ -303,6 +303,25 @@ def collect_protected_paths(card: dict, prog_id: str) -> tuple[dict[str, list[st
     return protected, errors
 
 
+def path_ancestors(rel: str) -> list[str]:
+    """Return strict ancestor directory paths of a canonical relative POSIX path."""
+    parts = rel.split("/")
+    return ["/".join(parts[:i]) for i in range(1, len(parts))]
+
+
+def paths_conflict(a: str, b: str) -> str | None:
+    """Return 'exact', 'descendant', or 'ancestor' if canonical paths a and b cannot coexist as files."""
+    if a == b:
+        return "exact"
+    ap = a.split("/")
+    bp = b.split("/")
+    if len(ap) > len(bp) and ap[: len(bp)] == bp:
+        return "descendant"
+    if len(bp) > len(ap) and bp[: len(ap)] == ap:
+        return "ancestor"
+    return None
+
+
 def check_protected_conflicts(
     prog_id: str,
     protected: dict[str, list[str]],
@@ -311,24 +330,98 @@ def check_protected_conflicts(
     prev_synced: list[str],
 ) -> list[str]:
     errors: list[str] = []
+    targets: list[tuple[str, str]] = []
     for mid, dest in resolved_entries:
-        if dest in protected:
-            owners = ", ".join(protected[dest])
-            errors.append(
-                f"programs/{prog_id}: module {mid!r} destination {dest!r} conflicts with protected path ({owners})"
-            )
+        targets.append((f"module {mid!r} destination", dest))
     for lic_dest, (_, mid) in sorted(lic_owners.items()):
-        if lic_dest in protected:
-            owners = ", ".join(protected[lic_dest])
-            errors.append(
-                f"programs/{prog_id}: license destination {lic_dest!r} for {mid!r} conflicts with protected path ({owners})"
-            )
+        targets.append((f"license destination for {mid!r}", lic_dest))
     for p in prev_synced:
-        if p in protected:
-            owners = ", ".join(protected[p])
+        targets.append(("kernels.json synced_libraries entry", p))
+
+    for label, path in targets:
+        for prot_path, owner_list in sorted(protected.items()):
+            kind = paths_conflict(path, prot_path)
+            if kind is None:
+                continue
+            owners = ", ".join(owner_list)
+            if kind == "exact":
+                errors.append(
+                    f"programs/{prog_id}: {label} {path!r} conflicts with protected path ({owners})"
+                )
+            elif kind == "descendant":
+                errors.append(
+                    f"programs/{prog_id}: {label} {path!r} lies beneath protected path {prot_path!r} ({owners})"
+                )
+            else:
+                errors.append(
+                    f"programs/{prog_id}: {label} {path!r} is an ancestor of protected path {prot_path!r} ({owners})"
+                )
+    return errors
+
+
+def check_filesystem_and_layout_conflicts(
+    prog_id: str,
+    prog_dir: Path,
+    resolved_entries: list[tuple[str, str]],
+    lic_owners: dict[str, tuple[str, str]],
+    prev_synced: list[str],
+) -> list[str]:
+    """Validate component-level ancestor/descendant and on-disk type conflicts before writes."""
+    errors: list[str] = []
+    planned_files: list[tuple[str, str]] = []
+    for mid, dest in resolved_entries:
+        planned_files.append((f"module {mid!r}", dest))
+    for lic_dest, (_, mid) in sorted(lic_owners.items()):
+        planned_files.append((f"license for {mid!r}", lic_dest))
+
+    # Pairwise ancestor/descendant conflicts between planned destinations (modules & licenses)
+    for i in range(len(planned_files)):
+        label_a, path_a = planned_files[i]
+        for j in range(i + 1, len(planned_files)):
+            label_b, path_b = planned_files[j]
+            kind = paths_conflict(path_a, path_b)
+            if kind in ("ancestor", "descendant"):
+                errors.append(
+                    f"programs/{prog_id}: path conflict between {label_a} ({path_a!r}) and "
+                    f"{label_b} ({path_b!r}) (cannot coexist as file and parent directory)"
+                )
+
+    # On-disk filesystem type conflicts for planned destination files and their required parent dirs
+    for label, target in planned_files:
+        for anc in path_ancestors(target):
+            anc_fs = prog_dir / anc
+            if anc_fs.is_symlink():
+                errors.append(
+                    f"programs/{prog_id}: parent path {anc!r} for {label} ({target!r}) is a symlink"
+                )
+                break
+            if anc_fs.exists() and not anc_fs.is_dir():
+                errors.append(
+                    f"programs/{prog_id}: parent path {anc!r} for {label} ({target!r}) is an existing file"
+                )
+                break
+        dst_fs = prog_dir / target
+        if dst_fs.is_dir() and not dst_fs.is_symlink():
             errors.append(
-                f"programs/{prog_id}/kernels.json: synced_libraries entry {p!r} conflicts with protected path ({owners})"
+                f"programs/{prog_id}: destination {target!r} for {label} is an existing directory"
             )
+
+    # On-disk type checks for proposed stale-file removals
+    resolved_dest_set = {dest for _, dest in resolved_entries}
+    for stale in sorted(set(prev_synced) - resolved_dest_set):
+        for anc in path_ancestors(stale):
+            anc_fs = prog_dir / anc
+            if anc_fs.is_symlink():
+                errors.append(
+                    f"programs/{prog_id}: parent path {anc!r} for stale synced_libraries entry {stale!r} is a symlink"
+                )
+                break
+        stale_fs = prog_dir / stale
+        if stale_fs.is_dir() and not stale_fs.is_symlink():
+            errors.append(
+                f"programs/{prog_id}: stale synced_libraries entry {stale!r} is an existing directory"
+            )
+
     return errors
 
 
@@ -424,6 +517,10 @@ def check_program(root: Path, prog_id: str, manifest_path: Path, modules: dict) 
             errors.extend(card_errs)
         except ValueError as exc:
             errors.append(str(exc))
+
+    errors.extend(
+        check_filesystem_and_layout_conflicts(prog_id, prog_dir, entries, lic_owners, prev_synced)
+    )
 
     # Load provenance.json third_party_files for non-Apache-2.0 attribution verification
     prov_path = prog_dir / "provenance.json"
@@ -566,6 +663,10 @@ def plan_sync_program(
         plan_errors.extend(
             check_protected_conflicts(prog_id, protected_paths, resolved_entries, lic_owners, prev_synced)
         )
+
+    plan_errors.extend(
+        check_filesystem_and_layout_conflicts(prog_id, prog_dir, resolved_entries, lic_owners, prev_synced)
+    )
 
     if plan_errors:
         return None, plan_errors

@@ -110,6 +110,8 @@ def snapshot_tree(root: Path) -> dict[str, bytes]:
         rel = path.relative_to(root).as_posix()
         if path.is_symlink():
             snap[rel] = b"SYMLINK:" + str(path.readlink()).encode("utf-8")
+        elif path.is_dir():
+            snap[rel] = b"DIR"
         elif path.is_file():
             snap[rel] = path.read_bytes()
     return snap
@@ -708,6 +710,248 @@ class TestSyncKernels(unittest.TestCase):
             res = run_sync("--sync", "--root", str(root))
             self.assertNotEqual(res.returncode, 0, "expected multi-program --sync to reject protected input conflict")
             self.assertEqual(snapshot_tree(root), before, "failed multi-program --sync modified tester/a_good or tester/demo")
+
+    def assert_rejected_cleanly(
+        self,
+        res: subprocess.CompletedProcess[str],
+        root: Path,
+        before: dict[str, bytes],
+        expected_substring: str,
+        context: str,
+    ) -> None:
+        self.assertNotEqual(res.returncode, 0, f"{context}: expected nonzero exit")
+        self.assertNotIn("Traceback", res.stderr + res.stdout, f"{context}: uncaught traceback in output")
+        self.assertIn(expected_substring, res.stderr, f"{context}: missing diagnostic {expected_substring!r} in {res.stderr!r}")
+        self.assertEqual(snapshot_tree(root), before, f"{context}: filesystem mutated on rejected operation")
+
+    def test_sync_rejects_dest_beneath_protected_program_input(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = make_fixture(Path(td))
+            prog = root / "programs" / "tester" / "demo"
+            (prog / "program" / "service.loom").write_text("// original service\n", encoding="utf-8")
+            manifest = {
+                "schema": 1,
+                "program_key": "source",
+                "modules": [{"id": "linear/bf16", "dest": "program/service.loom/kernel.loom"}],
+            }
+            (prog / "kernels.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+
+            before = snapshot_tree(root)
+            res_sync = run_sync("--sync", "tester/demo", "--root", str(root))
+            self.assert_rejected_cleanly(res_sync, root, before, "program/service.loom", "--sync dest beneath protected input")
+
+            res_chk = run_sync("--check", str(root))
+            self.assert_rejected_cleanly(res_chk, root, before, "program/service.loom", "--check dest beneath protected input")
+
+            res_init = run_sync("--init", "tester/demo", "motif/rmsnorm", "--root", str(root))
+            self.assert_rejected_cleanly(res_init, root, before, "program/service.loom", "--init dest beneath protected input")
+
+    def test_sync_rejects_dest_ancestor_of_protected_input(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = make_fixture(Path(td))
+            prog = root / "programs" / "tester" / "demo"
+            nested_dir = prog / "program" / "nested.loom"
+            nested_dir.mkdir(parents=True, exist_ok=True)
+            (nested_dir / "entry.loom").write_text("// nested protected entrypoint\n", encoding="utf-8")
+
+            card_path = prog / "model.json"
+            card = json.loads(card_path.read_text(encoding="utf-8"))
+            card["programs"]["source"]["inputs"] = ["program/nested.loom/entry.loom"]
+            card_path.write_text(json.dumps(card, indent=2) + "\n", encoding="utf-8")
+
+            manifest = {
+                "schema": 1,
+                "program_key": "source",
+                "modules": [{"id": "linear/bf16", "dest": "program/nested.loom"}],
+            }
+            (prog / "kernels.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+
+            before = snapshot_tree(root)
+            res_sync = run_sync("--sync", "tester/demo", "--root", str(root))
+            self.assert_rejected_cleanly(res_sync, root, before, "program/nested.loom", "--sync dest ancestor of protected input")
+
+            res_chk = run_sync("--check", str(root))
+            self.assert_rejected_cleanly(res_chk, root, before, "program/nested.loom", "--check dest ancestor of protected input")
+
+    def test_sync_rejects_ancestor_descendant_between_resolved_module_dests(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = make_fixture(Path(td))
+            prog = root / "programs" / "tester" / "demo"
+            manifest = {
+                "schema": 1,
+                "program_key": "source",
+                "modules": [
+                    {"id": "linear/bf16", "dest": "motif/shared.loom"},
+                    {"id": "motif/rmsnorm", "dest": "motif/shared.loom/child.loom"},
+                ],
+            }
+            (prog / "kernels.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+
+            before = snapshot_tree(root)
+            res_sync = run_sync("--sync", "tester/demo", "--root", str(root))
+            self.assert_rejected_cleanly(res_sync, root, before, "motif/shared.loom", "--sync module ancestor/descendant")
+
+            res_chk = run_sync("--check", str(root))
+            self.assert_rejected_cleanly(res_chk, root, before, "motif/shared.loom", "--check module ancestor/descendant")
+
+            res_init = run_sync("--init", "tester/demo", "motif/rotary", "--root", str(root))
+            self.assert_rejected_cleanly(res_init, root, before, "motif/shared.loom", "--init module ancestor/descendant")
+
+    def test_sync_and_init_reject_expanded_dependency_parent_path_conflict(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = make_fixture(Path(td))
+            prog = root / "programs" / "tester" / "demo"
+            # motif/rotary implicitly expands motif/rmsnorm -> motif/rmsnorm.loom, which is a parent of rotary's dest
+            manifest = {
+                "schema": 1,
+                "program_key": "source",
+                "modules": [
+                    {"id": "motif/rotary", "dest": "motif/rmsnorm.loom/rotary.loom"},
+                ],
+            }
+            (prog / "kernels.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+
+            before = snapshot_tree(root)
+            res_sync = run_sync("--sync", "tester/demo", "--root", str(root))
+            self.assert_rejected_cleanly(res_sync, root, before, "motif/rmsnorm.loom", "--sync expanded dep parent conflict")
+
+            res_init = run_sync("--init", "tester/demo", "linear/bf16", "--root", str(root))
+            self.assert_rejected_cleanly(res_init, root, before, "motif/rmsnorm.loom", "--init expanded dep parent conflict")
+
+    def test_sync_rejects_license_dest_beneath_existing_regular_file(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = make_fixture(Path(td))
+            reg_path = root / "kernels" / "registry.json"
+            reg = json.loads(reg_path.read_text(encoding="utf-8"))
+            reg["modules"]["motif/rmsnorm"]["license_dest"] = "program/llm.loom/MIT-LICENSE"
+            reg_path.write_text(json.dumps(reg, indent=2) + "\n", encoding="utf-8")
+
+            prog = root / "programs" / "tester" / "demo"
+            before_init = snapshot_tree(root)
+            res_init = run_sync("--init", "tester/demo", "motif/rmsnorm", "--root", str(root))
+            self.assert_rejected_cleanly(res_init, root, before_init, "program/llm.loom", "--init license beneath existing file")
+
+            (prog / "kernels.json").write_text(
+                json.dumps({"schema": 1, "program_key": "source", "modules": ["motif/rmsnorm"]}, indent=2) + "\n",
+                encoding="utf-8",
+            )
+            before_sync = snapshot_tree(root)
+            res_sync = run_sync("--sync", "tester/demo", "--root", str(root))
+            self.assert_rejected_cleanly(res_sync, root, before_sync, "program/llm.loom", "--sync license beneath existing file")
+
+            res_chk = run_sync("--check", str(root))
+            self.assert_rejected_cleanly(res_chk, root, before_sync, "program/llm.loom", "--check license beneath existing file")
+
+    def test_sync_rejects_existing_directory_at_destination(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = make_fixture(Path(td))
+            prog = root / "programs" / "tester" / "demo"
+            (prog / "motif" / "bf16.loom").mkdir(parents=True, exist_ok=True)
+            (prog / "motif" / "bf16.loom" / "keep.txt").write_text("keep\n", encoding="utf-8")
+
+            before_init = snapshot_tree(root)
+            res_init = run_sync("--init", "tester/demo", "linear/bf16", "--root", str(root))
+            self.assert_rejected_cleanly(res_init, root, before_init, "motif/bf16.loom", "--init existing dir at dest")
+
+            (prog / "kernels.json").write_text(
+                json.dumps({"schema": 1, "program_key": "source", "modules": ["linear/bf16"]}, indent=2) + "\n",
+                encoding="utf-8",
+            )
+            before_sync = snapshot_tree(root)
+            res_sync = run_sync("--sync", "tester/demo", "--root", str(root))
+            self.assert_rejected_cleanly(res_sync, root, before_sync, "motif/bf16.loom", "--sync existing dir at dest")
+
+            res_chk = run_sync("--check", str(root))
+            self.assert_rejected_cleanly(res_chk, root, before_sync, "motif/bf16.loom", "--check existing dir at dest")
+
+    def test_multi_program_sync_rejects_when_later_program_has_path_conflict(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = make_fixture(Path(td))
+            good = root / "programs" / "tester" / "a_good"
+            (good / "program").mkdir(parents=True)
+            (good / "program" / "llm.loom").write_text("// good llm\n", encoding="utf-8")
+            (good / "model.json").write_text(
+                json.dumps(
+                    {
+                        "schema_version": 1,
+                        "model": {"id": "tester/a_good", "name": "Good"},
+                        "programs": {"source": {"inputs": ["program/service.loom"], "libraries": ["program/llm.loom"]}},
+                        "presets": {"chat": {"execution": {"rows": 2, "max_sessions": 2}}},
+                    },
+                    indent=2,
+                ),
+                encoding="utf-8",
+            )
+            (good / "provenance.json").write_text(
+                json.dumps(
+                    {
+                        "schema": 1,
+                        "program": "tester/a_good",
+                        "authors": [{"github": "tester"}],
+                        "license": "Apache-2.0",
+                        "derived_from": [],
+                        "weights": [],
+                        "third_party_files": [],
+                        "loom_version": "0.3.0",
+                        "tested_with": "test",
+                    },
+                    indent=2,
+                ),
+                encoding="utf-8",
+            )
+            self.assertEqual(run_sync("--init", "tester/a_good", "linear/bf16", "--root", str(root)).returncode, 0)
+            (good / "motif" / "bf16.loom").write_text("// drifted good\n", encoding="utf-8")
+
+            demo = root / "programs" / "tester" / "demo"
+            (demo / "program" / "service.loom").write_text("// original service\n", encoding="utf-8")
+            (demo / "kernels.json").write_text(
+                json.dumps(
+                    {
+                        "schema": 1,
+                        "program_key": "source",
+                        "modules": [{"id": "linear/bf16", "dest": "program/service.loom/kernel.loom"}],
+                    },
+                    indent=2,
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+
+            before = snapshot_tree(root)
+            res = run_sync("--sync", "--root", str(root))
+            self.assert_rejected_cleanly(res, root, before, "program/service.loom", "multi-program --sync path conflict")
+
+    def test_sibling_paths_sharing_textual_prefix_are_accepted(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = make_fixture(Path(td))
+            prog = root / "programs" / "tester" / "demo"
+            (prog / "program" / "service.loom").write_text("// original service\n", encoding="utf-8")
+
+            prov_path = prog / "provenance.json"
+            prov = json.loads(prov_path.read_text(encoding="utf-8"))
+            prov["third_party_files"].append(
+                {"path": "motif/bf16.loom.extra.loom", "source": "https://example.org/rmsnorm.loom", "license": "MIT"}
+            )
+            prov_path.write_text(json.dumps(prov, indent=2) + "\n", encoding="utf-8")
+
+            manifest = {
+                "schema": 1,
+                "program_key": "source",
+                "modules": [
+                    {"id": "linear/bf16", "dest": "program/service.loom.extra.loom"},
+                    {"id": "motif/rmsnorm", "dest": "motif/bf16.loom.extra.loom"},
+                ],
+            }
+            (prog / "kernels.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+
+            res_sync = run_sync("--sync", "tester/demo", "--root", str(root))
+            self.assertEqual(res_sync.returncode, 0, res_sync.stderr + res_sync.stdout)
+            self.assertTrue((prog / "program" / "service.loom.extra.loom").is_file())
+            self.assertTrue((prog / "motif" / "bf16.loom.extra.loom").is_file())
+            self.assertEqual((prog / "program" / "service.loom").read_text(encoding="utf-8"), "// original service\n")
+
+            res_chk = run_sync("--check", str(root))
+            self.assertEqual(res_chk.returncode, 0, res_chk.stderr + res_chk.stdout)
 
 
 if __name__ == "__main__":
