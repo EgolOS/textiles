@@ -1,81 +1,97 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" role="img" aria-labelledby="t d">
-<title id="t">From 131 to 248 tokens per second</title>
-<desc id="d">NemoChonk aggregate decode went from 131.3 to 247.67 tokens per second, Dec 22–26, 2026.</desc>
+<title id="t">From 131 to 367 tokens per second</title>
+<desc id="d">NemoChonk aggregate decode went from 131.3 to 366.65 tokens per second, Dec 22–27, 2026.</desc>
 <style>.s{font-family:Arial, 'Liberation Sans', Helvetica, sans-serif}.m{font-family:Consolas, Menlo, 'DejaVu Sans Mono', 'Liberation Mono', monospace}.b{font-weight:700}</style>
 <defs>
 <linearGradient id="g0" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#4eecd8" stop-opacity=".2"/><stop offset="1" stop-color="#4eecd8" stop-opacity="0"/></linearGradient>
 <linearGradient id="g1" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#4eecd8" stop-opacity=".2"/><stop offset="1" stop-color="#4eecd8" stop-opacity="0"/></linearGradient>
 <linearGradient id="g2" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#4eecd8" stop-opacity=".2"/><stop offset="1" stop-color="#4eecd8" stop-opacity="0"/></linearGradient>
 <linearGradient id="g3" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#4eecd8" stop-opacity=".2"/><stop offset="1" stop-color="#4eecd8" stop-opacity="0"/></linearGradient>
-<linearGradient id="g4" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#ffcb66" stop-opacity=".2"/><stop offset="1" stop-color="#ffcb66" stop-opacity="0"/></linearGradient>
+<linearGradient id="g4" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#ff85b8" stop-opacity=".2"/><stop offset="1" stop-color="#ff85b8" stop-opacity="0"/></linearGradient>
+<linearGradient id="g5" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#ffcb66" stop-opacity=".2"/><stop offset="1" stop-color="#ffcb66" stop-opacity="0"/></linearGradient>
 </defs>
 <rect width="1920" height="1080" fill="#080e1f"/>
-<rect x="170.0" y="752.6" width="334.2" height="117.4" fill="url(#g0)"/>
-<rect x="504.2" y="628.1" width="334.2" height="241.9" fill="url(#g1)"/>
-<rect x="838.4" y="586.8" width="334.2" height="283.2" fill="url(#g2)"/>
-<rect x="1172.6" y="571.0" width="334.2" height="299.0" fill="url(#g3)"/>
-<rect x="1506.8" y="316.0" width="334.2" height="554.0" fill="url(#g4)"/>
+<rect x="170.0" y="727.8" width="271.5" height="142.2" fill="url(#g0)"/>
+<rect x="441.5" y="669.7" width="271.5" height="200.3" fill="url(#g1)"/>
+<rect x="713.0" y="650.4" width="271.5" height="219.6" fill="url(#g2)"/>
+<rect x="984.5" y="643.1" width="313.4" height="226.9" fill="url(#g3)"/>
+<rect x="1298.0" y="524.2" width="271.5" height="345.8" fill="url(#g4)"/>
+<rect x="1569.5" y="316.0" width="271.5" height="554.0" fill="url(#g5)"/>
 <path d="M132.0 870.0L1841.0 870.0" stroke="#26324d" stroke-width="2"/>
-<path d="M132.0 776.2L175.0 776.2" stroke="#26324d" stroke-width="2"/>
-<path d="M393.7 776.2L1841.0 776.2" stroke="#26324d" stroke-width="2"/>
-<path d="M132.0 682.4L509.2 682.4" stroke="#26324d" stroke-width="2"/>
-<path d="M705.3 682.4L1841.0 682.4" stroke="#26324d" stroke-width="2"/>
-<path d="M132.0 588.6L490.2 588.6" stroke="#26324d" stroke-width="2"/>
-<path d="M650.9 588.6L1841.0 588.6" stroke="#26324d" stroke-width="2"/>
-<path d="M132.0 494.8L1522.0 494.8" stroke="#26324d" stroke-width="2"/>
-<path d="M1744.9 494.8L1841.0 494.8" stroke="#26324d" stroke-width="2"/>
-<path d="M132.0 401.0L826.0 401.0" stroke="#26324d" stroke-width="2"/>
-<path d="M1259.5 401.0L1841.0 401.0" stroke="#26324d" stroke-width="2"/>
+<path d="M132.0 782.5L175.0 782.5" stroke="#26324d" stroke-width="2"/>
+<path d="M359.1 782.5L989.5 782.5" stroke="#26324d" stroke-width="2"/>
+<path d="M1181.7 782.5L1841.0 782.5" stroke="#26324d" stroke-width="2"/>
+<path d="M132.0 695.0L156.0 695.0" stroke="#26324d" stroke-width="2"/>
+<path d="M291.1 695.0L446.5 695.0" stroke="#26324d" stroke-width="2"/>
+<path d="M678.4 695.0L718.0 695.0" stroke="#26324d" stroke-width="2"/>
+<path d="M936.7 695.0L1841.0 695.0" stroke="#26324d" stroke-width="2"/>
+<path d="M132.0 607.6L699.0 607.6" stroke="#26324d" stroke-width="2"/>
+<path d="M859.7 607.6L970.5 607.6" stroke="#26324d" stroke-width="2"/>
+<path d="M1105.6 607.6L1841.0 607.6" stroke="#26324d" stroke-width="2"/>
+<path d="M132.0 520.1L706.0 520.1" stroke="#26324d" stroke-width="2"/>
+<path d="M1119.3 520.1L1841.0 520.1" stroke="#26324d" stroke-width="2"/>
+<path d="M132.0 432.6L1258.0 432.6" stroke="#26324d" stroke-width="2"/>
+<path d="M1480.9 432.6L1841.0 432.6" stroke="#26324d" stroke-width="2"/>
+<path d="M132.0 345.1L1258.0 345.1" stroke="#26324d" stroke-width="2"/>
+<path d="M1551.5 345.1L1574.5 345.1" stroke="#26324d" stroke-width="2"/>
+<path d="M1806.4 345.1L1841.0 345.1" stroke="#26324d" stroke-width="2"/>
 <path d="M85.0 958.0L1841.0 958.0" stroke="#26324d" stroke-width="2"/>
-<path d="M170.0 752.6H504.2" stroke="#4eecd8" stroke-width="7" fill="none" stroke-linejoin="round"/>
-<path d="M504.2 752.6V628.1H838.4" stroke="#4eecd8" stroke-width="7" fill="none" stroke-linejoin="round"/>
-<path d="M838.4 628.1V586.8H1172.6" stroke="#4eecd8" stroke-width="7" fill="none" stroke-linejoin="round"/>
-<path d="M1172.6 586.8V571.0H1506.8" stroke="#4eecd8" stroke-width="7" fill="none" stroke-linejoin="round"/>
-<path d="M1506.8 571.0V316.0H1841.0" stroke="#ffcb66" stroke-width="7" fill="none" stroke-linejoin="round"/>
-<circle cx="170.0" cy="752.6" r="20" fill="#4eecd8" opacity=".16"/><circle cx="170.0" cy="752.6" r="9" fill="#f5f5ff" stroke="#4eecd8" stroke-width="4"/>
-<circle cx="504.2" cy="628.1" r="20" fill="#4eecd8" opacity=".16"/><circle cx="504.2" cy="628.1" r="9" fill="#f5f5ff" stroke="#4eecd8" stroke-width="4"/>
-<circle cx="838.4" cy="586.8" r="20" fill="#4eecd8" opacity=".16"/><circle cx="838.4" cy="586.8" r="9" fill="#f5f5ff" stroke="#4eecd8" stroke-width="4"/>
-<circle cx="1172.6" cy="571.0" r="20" fill="#4eecd8" opacity=".16"/><circle cx="1172.6" cy="571.0" r="9" fill="#f5f5ff" stroke="#4eecd8" stroke-width="4"/>
-<circle cx="1506.8" cy="316.0" r="20" fill="#ffcb66" opacity=".16"/><circle cx="1506.8" cy="316.0" r="9" fill="#f5f5ff" stroke="#ffcb66" stroke-width="4"/>
-<text x="85.0" y="72.0" class="m b" font-size="24" fill="#4eecd8">NEMOCHONK    /    DEC 22–26, 2026</text>
+<path d="M170.0 727.8H441.5" stroke="#4eecd8" stroke-width="7" fill="none" stroke-linejoin="round"/>
+<path d="M441.5 727.8V669.7H713.0" stroke="#4eecd8" stroke-width="7" fill="none" stroke-linejoin="round"/>
+<path d="M713.0 669.7V650.4H984.5" stroke="#4eecd8" stroke-width="7" fill="none" stroke-linejoin="round"/>
+<path d="M984.5 650.4V643.1H1298.0" stroke="#4eecd8" stroke-width="7" fill="none" stroke-linejoin="round"/>
+<path d="M1298.0 643.1V524.2H1569.5" stroke="#ff85b8" stroke-width="7" fill="none" stroke-linejoin="round"/>
+<path d="M1569.5 524.2V316.0H1841.0" stroke="#ffcb66" stroke-width="7" fill="none" stroke-linejoin="round"/>
+<circle cx="170.0" cy="727.8" r="20" fill="#4eecd8" opacity=".16"/><circle cx="170.0" cy="727.8" r="9" fill="#f5f5ff" stroke="#4eecd8" stroke-width="4"/>
+<circle cx="441.5" cy="669.7" r="20" fill="#4eecd8" opacity=".16"/><circle cx="441.5" cy="669.7" r="9" fill="#f5f5ff" stroke="#4eecd8" stroke-width="4"/>
+<circle cx="713.0" cy="650.4" r="20" fill="#4eecd8" opacity=".16"/><circle cx="713.0" cy="650.4" r="9" fill="#f5f5ff" stroke="#4eecd8" stroke-width="4"/>
+<circle cx="984.5" cy="643.1" r="20" fill="#4eecd8" opacity=".16"/><circle cx="984.5" cy="643.1" r="9" fill="#f5f5ff" stroke="#4eecd8" stroke-width="4"/>
+<circle cx="1298.0" cy="524.2" r="20" fill="#ff85b8" opacity=".16"/><circle cx="1298.0" cy="524.2" r="9" fill="#f5f5ff" stroke="#ff85b8" stroke-width="4"/>
+<circle cx="1569.5" cy="316.0" r="20" fill="#ffcb66" opacity=".16"/><circle cx="1569.5" cy="316.0" r="9" fill="#f5f5ff" stroke="#ffcb66" stroke-width="4"/>
+<text x="85.0" y="72.0" class="m b" font-size="24" fill="#4eecd8">NEMOCHONK    /    DEC 22–27, 2026</text>
 <text x="1841.0" y="72.0" class="m b" font-size="24" fill="#4eecd8" text-anchor="end">AMD STRIX HALO    •    GFX1151</text>
-<text x="81.0" y="184.0" class="s b" font-size="92" fill="#f5f5ff">From 131 to 248 tokens per second</text>
-<text x="85.0" y="246.0" class="s" font-size="33" fill="#a3aed0">Four sessions took NemoChonk to the edge of 180. Eight sessions took it to 248.</text>
+<text x="81.0" y="184.0" class="s b" font-size="92" fill="#f5f5ff">From 131 to 367 tokens per second</text>
+<text x="85.0" y="246.0" class="s" font-size="31.3" fill="#a3aed0">Four sessions reached 180, eight reached 248, and sixteen sessions with hot-WMMA MoE W1 reached 367.</text>
 <text x="154.0" y="306.0" class="m b" font-size="20" fill="#a3aed0">AGGREGATE DECODE  /  TOKENS PER SECOND</text>
-<text x="166.0" y="730.6" class="s b" font-size="46" fill="#4eecd8">131.3</text>
-<text x="185.0" y="794.6" class="m b" font-size="22" fill="#4eecd8">#9  OffsiteGuru</text>
-<text x="185.0" y="826.6" class="s b" font-size="24" fill="#f5f5ff">Decode replay</text>
+<text x="166.0" y="705.8" class="s b" font-size="46" fill="#4eecd8">131.3</text>
+<text x="185.0" y="769.8" class="m b" font-size="22" fill="#4eecd8">#9  OffsiteGuru</text>
+<text x="185.0" y="801.8" class="s b" font-size="24" fill="#f5f5ff">Decode replay</text>
 <text x="185.0" y="909.0" class="m b" font-size="22" fill="#a3aed0">DEC 22</text>
-<text x="500.2" y="606.1" class="s b" font-size="46" fill="#4eecd8">164.48</text>
-<text x="519.2" y="670.1" class="m b" font-size="22" fill="#4eecd8">#15  OffsiteGuru</text>
-<text x="519.2" y="702.1" class="s b" font-size="24" fill="#f5f5ff">Parallel decode</text>
-<text x="519.2" y="909.0" class="m b" font-size="22" fill="#a3aed0">DEC 23</text>
-<text x="834.4" y="564.8" class="s b" font-size="46" fill="#4eecd8">175.49</text>
-<text x="853.4" y="628.8" class="m b" font-size="22" fill="#4eecd8">#17  Quat3rnion</text>
-<text x="853.4" y="660.8" class="s b" font-size="24" fill="#f5f5ff">WMMA decode</text>
-<text x="853.4" y="909.0" class="m b" font-size="22" fill="#a3aed0">DEC 23</text>
-<text x="1168.6" y="549.0" class="s b" font-size="46" fill="#4eecd8">179.7</text>
-<text x="1187.6" y="613.0" class="m b" font-size="22" fill="#4eecd8">#23  OffsiteGuru</text>
-<text x="1187.6" y="645.0" class="s b" font-size="24" fill="#f5f5ff">Faster draft head</text>
-<text x="1187.6" y="707.0" class="m b" font-size="22" fill="#c4a7ff">#28  jaberrio</text>
-<text x="1187.6" y="739.0" class="s b" font-size="24" fill="#f5f5ff">DFlash2 gained 3% solo.</text>
-<text x="1187.6" y="909.0" class="m b" font-size="22" fill="#a3aed0">DEC 25</text>
-<text x="1841.0" y="294.0" class="s b" font-size="66" fill="#ffcb66" text-anchor="end">247.67</text>
-<text x="1521.8" y="358.0" class="m b" font-size="22" fill="#ffcb66">#29  OffsiteGuru</text>
-<text x="1521.8" y="390.0" class="s b" font-size="24" fill="#f5f5ff">Eight sessions</text>
-<text x="1521.8" y="909.0" class="m b" font-size="22" fill="#a3aed0">DEC 26</text>
-<text x="836.0" y="405.0" class="s b" font-size="30" fill="#f5f5ff">Four sessions, one last push</text>
-<text x="836.0" y="441.0" class="s" font-size="25" fill="#a3aed0">From #17 to #23, the reported peak</text>
-<text x="836.0" y="475.0" class="s" font-size="25" fill="#a3aed0">rose by just 4.21 tokens/s.</text>
-<text x="1532.0" y="447.0" class="s b" font-size="30" fill="#f5f5ff">Twice the sessions</text>
-<text x="1532.0" y="483.0" class="s" font-size="25" fill="#a3aed0">The reported peak rose</text>
-<text x="1532.0" y="517.0" class="s" font-size="25" fill="#a3aed0">by 67.97 tokens/s.</text>
-<text x="105.0" y="877.0" class="m b" font-size="22" fill="#a3aed0" text-anchor="end">100</text>
-<text x="105.0" y="783.2" class="m b" font-size="22" fill="#a3aed0" text-anchor="end">125</text>
-<text x="105.0" y="689.4" class="m b" font-size="22" fill="#a3aed0" text-anchor="end">150</text>
-<text x="105.0" y="595.6" class="m b" font-size="22" fill="#a3aed0" text-anchor="end">175</text>
-<text x="105.0" y="501.8" class="m b" font-size="22" fill="#a3aed0" text-anchor="end">200</text>
-<text x="105.0" y="408.0" class="m b" font-size="22" fill="#a3aed0" text-anchor="end">225</text>
-<text x="85.0" y="1001.0" class="s" font-size="24" fill="#a3aed0">Selected PR benchmarks  •  4 sessions through #23, 8 at #29. Workloads differ. The steps show milestones, not controlled speedups.</text>
-<text x="85.0" y="1040.0" class="m" font-size="21" fill="#a3aed0">github.com/peonist-ai/textiles   /   247.67 tok/s with 8 sessions, default drafting</text>
+<text x="437.5" y="647.7" class="s b" font-size="46" fill="#4eecd8">164.48</text>
+<text x="456.5" y="711.7" class="m b" font-size="22" fill="#4eecd8">#15  OffsiteGuru</text>
+<text x="456.5" y="743.7" class="s b" font-size="24" fill="#f5f5ff">Parallel decode</text>
+<text x="456.5" y="909.0" class="m b" font-size="22" fill="#a3aed0">DEC 23</text>
+<text x="709.0" y="628.4" class="s b" font-size="46" fill="#4eecd8">175.49</text>
+<text x="728.0" y="692.4" class="m b" font-size="22" fill="#4eecd8">#17  Quat3rnion</text>
+<text x="728.0" y="724.4" class="s b" font-size="24" fill="#f5f5ff">WMMA decode</text>
+<text x="728.0" y="909.0" class="m b" font-size="22" fill="#a3aed0">DEC 23</text>
+<text x="980.5" y="621.1" class="s b" font-size="46" fill="#4eecd8">179.7</text>
+<text x="999.5" y="685.1" class="m b" font-size="22" fill="#4eecd8">#23  OffsiteGuru</text>
+<text x="999.5" y="717.1" class="s b" font-size="24" fill="#f5f5ff">Faster draft head</text>
+<text x="999.5" y="779.1" class="m b" font-size="22" fill="#c4a7ff">#28  jaberrio</text>
+<text x="999.5" y="811.1" class="s b" font-size="24" fill="#f5f5ff">DFlash2 gained 3% solo.</text>
+<text x="999.5" y="909.0" class="m b" font-size="22" fill="#a3aed0">DEC 25</text>
+<text x="1294.0" y="502.2" class="s b" font-size="46" fill="#ff85b8">247.67</text>
+<text x="1313.0" y="566.2" class="m b" font-size="22" fill="#ff85b8">#29  OffsiteGuru</text>
+<text x="1313.0" y="598.2" class="s b" font-size="24" fill="#f5f5ff">Eight sessions</text>
+<text x="1313.0" y="909.0" class="m b" font-size="22" fill="#a3aed0">DEC 26</text>
+<text x="1841.0" y="294.0" class="s b" font-size="66" fill="#ffcb66" text-anchor="end">366.65</text>
+<text x="1584.5" y="358.0" class="m b" font-size="22" fill="#ffcb66">#43  OffsiteGuru</text>
+<text x="1584.5" y="390.0" class="s b" font-size="24" fill="#f5f5ff">Hot-WMMA W1</text>
+<text x="1584.5" y="909.0" class="m b" font-size="22" fill="#a3aed0">DEC 27</text>
+<text x="716.0" y="477.0" class="s b" font-size="30" fill="#f5f5ff">Four sessions, one last push</text>
+<text x="716.0" y="513.0" class="s" font-size="25" fill="#a3aed0">From #17 to #23, the reported peak</text>
+<text x="716.0" y="547.0" class="s" font-size="25" fill="#a3aed0">rose by just 4.21 tokens/s.</text>
+<text x="1268.0" y="357.0" class="s b" font-size="30" fill="#f5f5ff">Twice the sessions</text>
+<text x="1268.0" y="393.0" class="s" font-size="25" fill="#a3aed0">The reported peak rose</text>
+<text x="1268.0" y="427.0" class="s" font-size="25" fill="#a3aed0">by 67.97 tokens/s.</text>
+<text x="105.0" y="877.0" class="m b" font-size="22" fill="#a3aed0" text-anchor="end">50</text>
+<text x="105.0" y="789.5" class="m b" font-size="22" fill="#a3aed0" text-anchor="end">100</text>
+<text x="105.0" y="702.0" class="m b" font-size="22" fill="#a3aed0" text-anchor="end">150</text>
+<text x="105.0" y="614.6" class="m b" font-size="22" fill="#a3aed0" text-anchor="end">200</text>
+<text x="105.0" y="527.1" class="m b" font-size="22" fill="#a3aed0" text-anchor="end">250</text>
+<text x="105.0" y="439.6" class="m b" font-size="22" fill="#a3aed0" text-anchor="end">300</text>
+<text x="105.0" y="352.1" class="m b" font-size="22" fill="#a3aed0" text-anchor="end">350</text>
+<text x="85.0" y="1001.0" class="s" font-size="24" fill="#a3aed0">Selected PR benchmarks  •  4 sessions through #23, 8 at #29, 16 at #43. Workloads differ. The steps show milestones, not controlled speedups.</text>
+<text x="85.0" y="1040.0" class="m" font-size="20.3" fill="#a3aed0">github.com/peonist-ai/textiles   /   #43: 366.65 tok/s mean of 16-session prose (352.03) and code (381.26) batches, DFlash2 on 120 W Strix Halo</text>
 </svg>
