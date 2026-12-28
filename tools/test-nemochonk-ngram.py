@@ -62,14 +62,18 @@ def check_mixed(kv, code, lanes, cursor, hit):
     np.testing.assert_array_equal(tokens, expected)
     assert need[last] == (0 if hit else 1)
     if not hit:
-        # Only the anchor has a nonzero embedding. Sample its first tile.
+        # Sample the anchor's first tile and the workgroup that sets the MTP mask.
         table = np.zeros((11, 3072), "<u2")
         table[10] = 0x3f80  # BF16 1.0
         out = np.zeros((lanes, 3072), "<f4")
         args.update(embedding=table, e_out=out, h_out=np.zeros_like(out),
-                    pos_out=np.zeros(lanes, "<i4"), row_out=np.zeros(lanes, "<i4"),
+                    pos_out=np.zeros(lanes, "<i4"), row_out=np.zeros(16, "<i4"),
                     go_mask_out=np.zeros(1, "<i4"), pm_out=np.zeros(32, "<i4"))
-        launch("mtp_prep", groups=[(0, last, 0)])
+        launch("mtp_prep", groups=[(0, 0, 0), (0, last, 0)])
+        assert args["go_mask_out"][0] == 1 << last
+        assert args["row_out"][last] == last
+        if lanes == 8:  # This width pads its row map to 16 entries.
+            np.testing.assert_array_equal(args["row_out"][8:], -1)
         np.testing.assert_array_equal(out[last, :128], 1.0)
 
 
