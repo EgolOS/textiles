@@ -157,8 +157,8 @@ class Group:
         return []
 
     def reduce(self, value, how, on, size):
-        fill = dict(addf=0.0, maxnumf=-np.inf, maxsi=-2**31, minsi=2**31 - 1)[how]
-        f = dict(addf=np.sum, maxnumf=np.max, maxsi=np.max, minsi=np.min)[how]
+        fill = dict(addi=0, addf=0.0, maxnumf=-np.inf, maxsi=-2**31, minsi=2**31 - 1)[how]
+        f = dict(addi=np.sum, addf=np.sum, maxnumf=np.max, maxsi=np.max, minsi=np.min)[how]
         v = np.where(on, value, np.array(fill, value.dtype)).reshape(-1, size)
         return np.repeat(f(v, axis=1), size).astype(value.dtype)
 
@@ -306,7 +306,8 @@ def sample_grid(name, sizes, count):
 
 # ---- fixtures
 
-DSA_BOUNDARIES = (0, 15, 16, 63, 64, 2047, 2048)
+DSA_SHORT = (0, 15, 16, 63, 64, 2047)
+DSA_BOUNDARIES = (*DSA_SHORT, 2048, 2048)
 
 
 def short_selection(code):
@@ -315,7 +316,7 @@ def short_selection(code):
            "dsa256_select_k" if "dsa256_select_k" in code else "dsa128_select_k")
     width = 512 if sel == "dsa512_select_k" else 256 if sel == "dsa256_select_k" else 128
     pos = np.full(width, -1, "<i4")
-    pos[:len(DSA_BOUNDARIES) - 1] = DSA_BOUNDARIES[:-1]
+    pos[:len(DSA_SHORT)] = DSA_SHORT
     ids = np.full((width, 2048), -2, "<i4")
     run(code, sel, {"%pos": Buffer(pos.view("u1")), "%scores": Buffer(np.empty(0, "u1")),
                     "%indices": Buffer(ids.ravel().view("u1"))}, 40 if width == 512 else 32 if width == 256 else 128)
@@ -609,6 +610,8 @@ def check(name):
                 short_rows = (0 <= pos) & (pos < 2048)
                 ids = np.arange(2048)
                 data[short_rows] = np.where(ids <= pos[short_rows, None], ids, -1)
+                # At the first indexed position, test both a masked and an all-valid list.
+                data[len(DSA_BOUNDARIES) - 1] = ids
         elif kind == "i32":
             raise AssertionError((name, parameter))
         elif size > 1 << 24:  # Outputs.
