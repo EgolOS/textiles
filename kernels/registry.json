@@ -4,9 +4,12 @@
   "description": "Canonical catalog of reusable Loom kernel modules vendored into textiles programs via tools/sync-kernels.py.",
   "presets": {
     "dense-gguf": {
-      "description": "Dense GGUF Q4_K/Q6_K LLM with dual-target RDNA3+RDNA4 WMMA prefill and Q8_1 activation quantizer",
+      "description": "Dense GGUF Q4_K/Q6_K LLM with dual-target RDNA3+RDNA4 GQA FlashAttention-2, WMMA prefill, dot4i Q8_1 GEMV/LM-head, and xIELU",
       "modules": [
+        "attention/gqa_flash2",
         "linear/q8_quant",
+        "linear/q4_k_q8",
+        "linear/q6_k_q8",
         "linear/q4_k_wmma",
         "linear/q6_k_wmma",
         "norm_rope/xielu"
@@ -566,6 +569,65 @@
         "@attention.gdn_step_d128_bf16"
       ],
       "summary": "Gated DeltaNet (GDN) single-token recurrent state update and query readout (head_dim=128, 1 KB LDS)."
+    },
+    "attention/gqa_flash2": {
+      "family": "attention",
+      "status": "ready",
+      "source": "kernels/attention/gqa_flash2.loom",
+      "dest": "motif/gqa_flash2.loom",
+      "license": "Apache-2.0",
+      "targets": [
+        "amdgpu:gfx11-generic",
+        "amdgpu:gfx12-generic"
+      ],
+      "requires": [],
+      "templates": [
+        "@attention.gqa_flash2_d128",
+        "@attention.gqa_flash2_deep_d128",
+        "@attention.gqa_flash2_partial_d128"
+      ],
+      "summary": "Dual-target RDNA3 (gfx11-generic) + RDNA4 (gfx12-generic) Paged-KV GQA FlashAttention-2 (D=128, full, deep 2x16, and partial tiles; gqa in {1,2,4,8})."
+    },
+    "linear/q4_k_q8": {
+      "family": "linear",
+      "status": "ready",
+      "source": "kernels/linear/q4_k_q8.loom",
+      "dest": "motif/q4_k_q8.loom",
+      "license": "Apache-2.0",
+      "targets": [
+        "device"
+      ],
+      "requires": [],
+      "packer": "kernels/packers/q4_k.py",
+      "templates": [
+        "@linear.q4_k_q8_gemv_t1",
+        "@linear.q4_k_q8_gemv_t4",
+        "@linear.q4_k_q8_gemv_t8",
+        "@linear.q4_k_q8_gemv_t16"
+      ],
+      "summary": "Universal vector.dot4i<s8s8> GGUF Q4_K x Q8_1 decode/verify GEMV (t1, t4, t8, t16; arbitrary K/R/N with caller-allocated exact LDS)."
+    },
+    "linear/q6_k_q8": {
+      "family": "linear",
+      "status": "ready",
+      "source": "kernels/linear/q6_k_q8.loom",
+      "dest": "motif/q6_k_q8.loom",
+      "license": "Apache-2.0",
+      "targets": [
+        "device"
+      ],
+      "requires": [],
+      "templates": [
+        "@linear.q6_k_q8_gemv_t1",
+        "@linear.q6_k_q8_gemv_t4",
+        "@linear.q6_k_q8_gemv_t8",
+        "@linear.q6_k_q8_gemv_t16",
+        "@linear.q6_k_q8_head_t1",
+        "@linear.q6_k_q8_head_t4",
+        "@linear.q6_k_q8_head_t8",
+        "@linear.q6_k_q8_head_t16"
+      ],
+      "summary": "Universal vector.dot4i<s8s8> GGUF Q6_K x Q8_1 decode/verify GEMV and fused LM-head + per-128-chunk argmax (t1, t4, t8, t16)."
     }
   }
 }

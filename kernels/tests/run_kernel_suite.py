@@ -2021,6 +2021,469 @@ check.case public @test_wave6_parity {{
     }
 
 
+def gen_wave7_case(work: Path) -> dict:
+    rng = np.random.default_rng(701)
+
+    def make_q6k(N: int, K: int) -> tuple[np.ndarray, np.ndarray]:
+        n_blk = K // 256
+        q6_raw = np.zeros((N, n_blk, 210), dtype=np.uint8)
+        ql = rng.integers(0, 256, size=(N, n_blk, 128), dtype=np.uint8)
+        qh = rng.integers(0, 256, size=(N, n_blk, 64), dtype=np.uint8)
+        q6_sc = rng.integers(-16, 17, size=(N, n_blk, 16), dtype=np.int8)
+        q6_d = rng.uniform(0.005, 0.02, size=(N, n_blk)).astype(np.float16)
+        q6_raw[:, :, 0:128] = ql
+        q6_raw[:, :, 128:192] = qh
+        q6_raw[:, :, 192:208] = q6_sc.view(np.uint8)
+        q6_raw[:, :, 208:210] = q6_d.view(np.uint8).reshape(N, n_blk, 2)
+        w_deq = np.zeros((N, n_blk, 256), dtype=np.float32)
+        for half in range(2):
+            ql_h = ql[:, :, half * 64 : half * 64 + 64]
+            qh_h = qh[:, :, half * 32 : half * 32 + 32]
+            sc_h = q6_sc[:, :, half * 8 : half * 8 + 8].astype(np.float32)
+            d_f = q6_d.astype(np.float32)[:, :, None]
+            for l in range(32):
+                is_ = l // 16
+                q1 = ((ql_h[:, :, l] & 0xF) | (((qh_h[:, :, l] >> 0) & 3) << 4)).astype(np.int32) - 32
+                q2 = ((ql_h[:, :, l + 32] & 0xF) | (((qh_h[:, :, l] >> 2) & 3) << 4)).astype(np.int32) - 32
+                q3 = ((ql_h[:, :, l] >> 4) | (((qh_h[:, :, l] >> 4) & 3) << 4)).astype(np.int32) - 32
+                q4 = ((ql_h[:, :, l + 32] >> 4) | (((qh_h[:, :, l] >> 6) & 3) << 4)).astype(np.int32) - 32
+                base = half * 128
+                w_deq[:, :, base + l + 0] = d_f[:, :, 0] * sc_h[:, :, is_ + 0] * q1
+                w_deq[:, :, base + l + 32] = d_f[:, :, 0] * sc_h[:, :, is_ + 2] * q2
+                w_deq[:, :, base + l + 64] = d_f[:, :, 0] * sc_h[:, :, is_ + 4] * q3
+                w_deq[:, :, base + l + 96] = d_f[:, :, 0] * sc_h[:, :, is_ + 6] * q4
+        return q6_raw, w_deq.reshape(N, K)
+
+    def make_paged_kv(n_heads: int, n_kv: int, tokens: int, seq_len: int, pos_offset: int = 0):
+        pool = 64
+        page_map = np.array([2, 0, 3, 1], dtype=np.int32)
+        origins = np.zeros(80, dtype=np.uint8)
+        origins[:40].view(np.int64)[4] = 64
+        origins[64:80].view(np.int32)[:] = page_map
+        k_log = rng.normal(0.0, 0.4, size=(seq_len, n_kv, 128)).astype(np.float16)
+        v_log = rng.normal(0.0, 0.4, size=(seq_len, n_kv, 128)).astype(np.float16)
+        arena = np.zeros((2, pool, n_kv, 128), dtype=np.float16)
+        for pos in range(seq_len):
+            slot = int(page_map[pos // 16]) * 16 + (pos % 16)
+            arena[0, slot] = k_log[pos]
+            arena[1, slot] = v_log[pos]
+        q = rng.normal(0.0, 0.4, size=(tokens, n_heads, 128)).astype(np.float32)
+        info = np.zeros((tokens, 4), dtype=np.int32)
+        for t in range(tokens):
+            info[t] = [0, pos_offset + t, 1, 0]
+        gqa = n_heads // n_kv
+        scale = 1.0 / np.sqrt(128.0)
+        kf, vf = k_log.astype(np.float32), v_log.astype(np.float32)
+        ref = np.zeros((tokens, n_heads, 128), dtype=np.float32)
+        for t in range(tokens):
+            p = pos_offset + t
+            for h in range(n_heads):
+                kv = h // gqa
+                scores = (q[t, h] @ kf[: p + 1, kv].T) * scale
+                scores = scores - np.max(scores)
+                probs = np.exp(scores)
+                probs /= np.sum(probs)
+                ref[t, h] = probs @ vf[: p + 1, kv]
+        return q, info, origins, arena, ref.reshape(tokens, n_heads * 128)
+
+    # 1. Dual-target GQA FlashAttention-2 (gqa=4 8B, gqa=8 70B, and partial tile)
+    q4, info4, orig4, arena4, ref4 = make_paged_kv(32, 8, tokens=32, seq_len=32, pos_offset=0)
+    tiles4 = np.zeros(32, dtype=np.int32)
+    tiles4[0], tiles4[1], tiles4[2] = 2, 0, 16
+
+    q8, info8, orig8, arena8, ref8 = make_paged_kv(64, 8, tokens=32, seq_len=32, pos_offset=0)
+    tiles8 = tiles4.copy()
+
+    qp, infop, origp, arenap, refp_all = make_paged_kv(32, 8, tokens=32, seq_len=32, pos_offset=5)
+    infop[9:] = 0
+    tilesp = np.zeros(32, dtype=np.int32)
+    tilesp[16], tilesp[17] = 1, 0
+
+    for sfx, qq, ii, tt, oo, aa in [
+        ("4", q4, info4, tiles4, orig4, arena4),
+        ("8", q8, info8, tiles8, orig8, arena8),
+        ("p", qp, infop, tilesp, origp, arenap),
+    ]:
+        np.save(work / f"w7_q{sfx}.npy", qq.reshape(-1))
+        np.save(work / f"w7_i{sfx}.npy", ii.reshape(-1))
+        np.save(work / f"w7_t{sfx}.npy", tt)
+        np.save(work / f"w7_o{sfx}.npy", oo.view(np.int8))
+        np.save(work / f"w7_a{sfx}.npy", aa.view(np.int8).reshape(-1))
+
+    # 2. Universal dot4i Q4_K x Q8_1 & Q6_K x Q8_1 GEMV + LM-head (K=4096)
+    K = 4096
+    G = K // 32
+    T4 = 4
+    N_gemv = 64
+    x_f32 = rng.normal(0.0, 0.35, size=(T4, K)).astype(np.float32)
+    x_g = x_f32.reshape(T4, G, 32)
+    x_max = np.max(np.abs(x_g), axis=-1, keepdims=True)
+    x_d = np.where(x_max > 0, x_max / 127.0, 0.0).astype(np.float16).astype(np.float32)
+    x_q = np.where(x_max > 0, np.clip(np.rint(x_g / np.where(x_max > 0, x_max / 127.0, 1.0)), -127, 127), 0.0)
+    x_deq = (x_q * x_d).reshape(T4, K).astype(np.float32)
+
+    w4_f32 = rng.normal(0.0, 0.25, size=(N_gemv, K)).astype(np.float32)
+    w4_raw = q4k_encode_matrix(w4_f32)
+    w4_deq = q4k_decode_matrix(w4_raw, N_gemv, K)
+    ref_q4_t4 = (x_deq @ w4_deq.T).astype(np.float32)
+
+    w6_raw, w6_deq = make_q6k(N_gemv, K)
+    ref_q6_t4 = (x_deq @ w6_deq.T).astype(np.float32)
+
+    V_head, C_head = 250, 2
+    wh_raw, wh_deq = make_q6k(V_head, K)
+    wh_pad = np.zeros((C_head * 128, K // 256, 210), dtype=np.uint8)
+    wh_pad[:V_head] = wh_raw
+    meta_h = np.zeros(4 + 2 * 9, dtype=np.int32)
+    meta_h[0] = 2
+    recs_h = meta_h[4:].reshape(2, 9)
+    recs_h[0, 0], recs_h[0, 4], recs_h[0, 6] = 2, 0, 1
+    recs_h[1, 0], recs_h[1, 4], recs_h[1, 6] = 2, 2, 1
+    ref_h_logits = np.full((2, C_head * 128), -np.inf, dtype=np.float32)
+    ref_h_logits[0, :V_head] = x_deq[1] @ wh_deq.T
+    ref_h_logits[1, :V_head] = x_deq[3] @ wh_deq.T
+    ref_h_best_id = np.array([
+        [int(np.argmax(ref_h_logits[0, 0:128])), 128 + int(np.argmax(ref_h_logits[0, 128:250]))],
+        [int(np.argmax(ref_h_logits[1, 0:128])), 128 + int(np.argmax(ref_h_logits[1, 128:250]))],
+    ], dtype=np.int32)
+
+    N_bench = 4096
+    w4_bench_raw = np.broadcast_to(w4_raw, (N_bench // N_gemv, N_gemv, w4_raw.shape[1])).reshape(N_bench, -1).copy()
+
+    np.save(work / "w7_x.npy", x_f32.reshape(-1))
+    np.save(work / "w7_x1.npy", x_f32[0].reshape(-1))
+    np.save(work / "w7_w4.npy", w4_raw.view(np.int8).reshape(-1))
+    np.save(work / "w7_w6.npy", w6_raw.view(np.int8).reshape(-1))
+    np.save(work / "w7_wh.npy", wh_pad.view(np.int8).reshape(-1))
+    np.save(work / "w7_meta_h.npy", meta_h)
+    np.save(work / "w7_w4_bench.npy", w4_bench_raw.view(np.int8).reshape(-1))
+
+    xq_bytes = T4 * (K + G * 8)
+    xq1_bytes = K + G * 8
+
+    loom = f"""
+amdgpu.target<gfx11-generic> @test_w7_rdna3
+
+template.decl @attention.gqa_flash2_d128(%n_heads: index, %n_kv: index, %gqa: index, %tokens: index, %layer: index, %sliding: i32, %context: index, %pool: index, %q: buffer, %info: buffer, %tiles: buffer, %origins: buffer, %arena: buffer, %out: buffer)
+template.decl @attention.gqa_flash2_partial_d128(%n_heads: index, %n_kv: index, %gqa: index, %tokens: index, %layer: index, %sliding: i32, %context: index, %pool: index, %q: buffer, %info: buffer, %tiles: buffer, %origins: buffer, %arena: buffer, %out: buffer)
+template.decl @quant.f32_to_q8_1(%rows: index, %width: index, %x: buffer, %xq: buffer)
+template.decl @linear.q4_k_q8_gemv_t1(%n: index, %tokens: index, %rows_per: index, %cW: index, %groups: index, %accumulate: i32, %x: buffer, %w: buffer, %y: buffer, %parts: buffer)
+template.decl @linear.q4_k_q8_gemv_t4(%n: index, %tokens: index, %rows_per: index, %cW: index, %groups: index, %accumulate: i32, %x: buffer, %w: buffer, %y: buffer, %parts: buffer)
+template.decl @linear.q6_k_q8_gemv_t1(%n: index, %tokens: index, %rows_per: index, %cW: index, %groups: index, %accumulate: i32, %x: buffer, %w: buffer, %y: buffer, %parts: buffer)
+template.decl @linear.q6_k_q8_gemv_t4(%n: index, %tokens: index, %rows_per: index, %cW: index, %groups: index, %accumulate: i32, %x: buffer, %w: buffer, %y: buffer, %parts: buffer)
+template.decl @linear.q6_k_q8_head_t1(%spans: index, %tokens: index, %cW: index, %groups: index, %vocab: index, %chunks: index, %metadata: buffer, %h: buffer, %w: buffer, %partials: buffer, %logits: buffer, %parts: buffer)
+
+kernel.def target(@test_w7_rdna3) @k_w7_f2_gqa4() {{
+  %gx = index.constant 2 : index
+  %gy = index.constant 8 : index
+  %c1 = index.constant 1 : index
+  %th = index.constant 128 : index
+  kernel.launch.config workgroups(%gx, %gy, %c1) workgroup_size(%th, %c1, %c1) : index
+}} launch(%q: buffer, %info: buffer, %tiles: buffer, %orig: buffer, %arena: buffer, %out: buffer) {{
+  %nh = index.constant 32 : index
+  %nkv = index.constant 8 : index
+  %gqa = index.constant 4 : index
+  %tok = index.constant 32 : index
+  %lay = index.constant 0 : index
+  %sl = scalar.constant 0 : i32
+  %ctx = index.constant 64 : index
+  %pool = index.constant 64 : index
+  template.apply<@attention.gqa_flash2_d128>(%nh, %nkv, %gqa, %tok, %lay, %sl, %ctx, %pool, %q, %info, %tiles, %orig, %arena, %out) : (index, index, index, index, index, i32, index, index, buffer, buffer, buffer, buffer, buffer, buffer)
+  kernel.return
+}}
+
+kernel.def target(@test_w7_rdna3) @k_w7_f2_gqa8() {{
+  %gx = index.constant 2 : index
+  %gy = index.constant 8 : index
+  %c1 = index.constant 1 : index
+  %th = index.constant 256 : index
+  kernel.launch.config workgroups(%gx, %gy, %c1) workgroup_size(%th, %c1, %c1) : index
+}} launch(%q: buffer, %info: buffer, %tiles: buffer, %orig: buffer, %arena: buffer, %out: buffer) {{
+  %nh = index.constant 64 : index
+  %nkv = index.constant 8 : index
+  %gqa = index.constant 8 : index
+  %tok = index.constant 32 : index
+  %lay = index.constant 0 : index
+  %sl = scalar.constant 0 : i32
+  %ctx = index.constant 64 : index
+  %pool = index.constant 64 : index
+  template.apply<@attention.gqa_flash2_d128>(%nh, %nkv, %gqa, %tok, %lay, %sl, %ctx, %pool, %q, %info, %tiles, %orig, %arena, %out) : (index, index, index, index, index, i32, index, index, buffer, buffer, buffer, buffer, buffer, buffer)
+  kernel.return
+}}
+
+kernel.def target(@test_w7_rdna3) @k_w7_f2_partial() {{
+  %gx = index.constant 8 : index
+  %gy = index.constant 8 : index
+  %c1 = index.constant 1 : index
+  %th = index.constant 128 : index
+  kernel.launch.config workgroups(%gx, %gy, %c1) workgroup_size(%th, %c1, %c1) : index
+}} launch(%q: buffer, %info: buffer, %tiles: buffer, %orig: buffer, %arena: buffer, %out: buffer) {{
+  %nh = index.constant 32 : index
+  %nkv = index.constant 8 : index
+  %gqa = index.constant 4 : index
+  %tok = index.constant 32 : index
+  %lay = index.constant 0 : index
+  %sl = scalar.constant 0 : i32
+  %ctx = index.constant 64 : index
+  %pool = index.constant 64 : index
+  template.apply<@attention.gqa_flash2_partial_d128>(%nh, %nkv, %gqa, %tok, %lay, %sl, %ctx, %pool, %q, %info, %tiles, %orig, %arena, %out) : (index, index, index, index, index, i32, index, index, buffer, buffer, buffer, buffer, buffer, buffer)
+  kernel.return
+}}
+
+kernel.def @k_w7_quant_q8() {{
+  %gx = index.constant {G // 64} : index
+  %gy = index.constant {T4} : index
+  %c1 = index.constant 1 : index
+  %th = index.constant 64 : index
+  kernel.launch.config workgroups(%gx, %gy, %c1) workgroup_size(%th, %c1, %c1) : index
+}} launch(%x: buffer, %q: buffer) {{
+  %t = index.constant {T4} : index
+  %w = index.constant {K} : index
+  template.apply<@quant.f32_to_q8_1>(%t, %w, %x, %q) : (index, index, buffer, buffer)
+  kernel.return
+}}
+
+kernel.def @k_w7_quant_q8_1() {{
+  %gx = index.constant {G // 64} : index
+  %c1 = index.constant 1 : index
+  %th = index.constant 64 : index
+  kernel.launch.config workgroups(%gx, %c1, %c1) workgroup_size(%th, %c1, %c1) : index
+}} launch(%x: buffer, %q: buffer) {{
+  %t = index.constant 1 : index
+  %w = index.constant {K} : index
+  template.apply<@quant.f32_to_q8_1>(%t, %w, %x, %q) : (index, index, buffer, buffer)
+  kernel.return
+}}
+
+kernel.def @k_w7_q4_t1() {{
+  %gx = index.constant 1 : index
+  %gy = index.constant {N_gemv // 4} : index
+  %c1 = index.constant 1 : index
+  %th = index.constant 128 : index
+  kernel.launch.config workgroups(%gx, %gy, %c1) workgroup_size(%th, %c1, %c1) : index
+}} launch(%x: buffer, %w: buffer, %y: buffer) {{
+  %n = index.constant {N_gemv} : index
+  %t = index.constant 1 : index
+  %r = index.constant 4 : index
+  %cw = index.constant 4 : index
+  %g = index.constant {G} : index
+  %acc = scalar.constant 0 : i32
+  %pb = index.constant 64 : offset
+  %parts = buffer.alloca<workgroup> align(16) %pb : buffer
+  template.apply<@linear.q4_k_q8_gemv_t1>(%n, %t, %r, %cw, %g, %acc, %x, %w, %y, %parts) : (index, index, index, index, index, i32, buffer, buffer, buffer, buffer)
+  kernel.return
+}}
+
+kernel.def @k_w7_q4_t4() {{
+  %gx = index.constant 1 : index
+  %gy = index.constant {N_gemv // 4} : index
+  %c1 = index.constant 1 : index
+  %th = index.constant 128 : index
+  kernel.launch.config workgroups(%gx, %gy, %c1) workgroup_size(%th, %c1, %c1) : index
+}} launch(%x: buffer, %w: buffer, %y: buffer) {{
+  %n = index.constant {N_gemv} : index
+  %t = index.constant {T4} : index
+  %r = index.constant 4 : index
+  %cw = index.constant 4 : index
+  %g = index.constant {G} : index
+  %acc = scalar.constant 0 : i32
+  %pb = index.constant 256 : offset
+  %parts = buffer.alloca<workgroup> align(16) %pb : buffer
+  template.apply<@linear.q4_k_q8_gemv_t4>(%n, %t, %r, %cw, %g, %acc, %x, %w, %y, %parts) : (index, index, index, index, index, i32, buffer, buffer, buffer, buffer)
+  kernel.return
+}}
+
+kernel.def @k_w7_q6_t1() {{
+  %gx = index.constant 1 : index
+  %gy = index.constant {N_gemv // 4} : index
+  %c1 = index.constant 1 : index
+  %th = index.constant 128 : index
+  kernel.launch.config workgroups(%gx, %gy, %c1) workgroup_size(%th, %c1, %c1) : index
+}} launch(%x: buffer, %w: buffer, %y: buffer) {{
+  %n = index.constant {N_gemv} : index
+  %t = index.constant 1 : index
+  %r = index.constant 4 : index
+  %cw = index.constant 4 : index
+  %g = index.constant {G} : index
+  %acc = scalar.constant 0 : i32
+  %pb = index.constant 64 : offset
+  %parts = buffer.alloca<workgroup> align(16) %pb : buffer
+  template.apply<@linear.q6_k_q8_gemv_t1>(%n, %t, %r, %cw, %g, %acc, %x, %w, %y, %parts) : (index, index, index, index, index, i32, buffer, buffer, buffer, buffer)
+  kernel.return
+}}
+
+kernel.def @k_w7_q6_t4() {{
+  %gx = index.constant 1 : index
+  %gy = index.constant {N_gemv // 4} : index
+  %c1 = index.constant 1 : index
+  %th = index.constant 128 : index
+  kernel.launch.config workgroups(%gx, %gy, %c1) workgroup_size(%th, %c1, %c1) : index
+}} launch(%x: buffer, %w: buffer, %y: buffer) {{
+  %n = index.constant {N_gemv} : index
+  %t = index.constant {T4} : index
+  %r = index.constant 4 : index
+  %cw = index.constant 4 : index
+  %g = index.constant {G} : index
+  %acc = scalar.constant 0 : i32
+  %pb = index.constant 256 : offset
+  %parts = buffer.alloca<workgroup> align(16) %pb : buffer
+  template.apply<@linear.q6_k_q8_gemv_t4>(%n, %t, %r, %cw, %g, %acc, %x, %w, %y, %parts) : (index, index, index, index, index, i32, buffer, buffer, buffer, buffer)
+  kernel.return
+}}
+
+kernel.def @k_w7_q6_head_t1() {{
+  %gx = index.constant 2 : index
+  %gy = index.constant {C_head} : index
+  %c1 = index.constant 1 : index
+  %th = index.constant 128 : index
+  kernel.launch.config workgroups(%gx, %gy, %c1) workgroup_size(%th, %c1, %c1) : index
+}} launch(%meta: buffer, %h: buffer, %w: buffer, %partials: buffer, %logits: buffer) {{
+  %sp = index.constant 2 : index
+  %t = index.constant {T4} : index
+  %cw = index.constant 4 : index
+  %g = index.constant {G} : index
+  %v = index.constant {V_head} : index
+  %ch = index.constant {C_head} : index
+  %pb = index.constant 2048 : offset
+  %parts = buffer.alloca<workgroup> align(16) %pb : buffer
+  template.apply<@linear.q6_k_q8_head_t1>(%sp, %t, %cw, %g, %v, %ch, %meta, %h, %w, %partials, %logits, %parts) : (index, index, index, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer)
+  kernel.return
+}}
+
+kernel.def @k_w7_q4_bench_t1() {{
+  %gx = index.constant 1 : index
+  %gy = index.constant {N_bench // 4} : index
+  %c1 = index.constant 1 : index
+  %th = index.constant 128 : index
+  kernel.launch.config workgroups(%gx, %gy, %c1) workgroup_size(%th, %c1, %c1) : index
+}} launch(%x: buffer, %w: buffer, %y: buffer) {{
+  %n = index.constant {N_bench} : index
+  %t = index.constant 1 : index
+  %r = index.constant 4 : index
+  %cw = index.constant 4 : index
+  %g = index.constant {G} : index
+  %acc = scalar.constant 0 : i32
+  %pb = index.constant 64 : offset
+  %parts = buffer.alloca<workgroup> align(16) %pb : buffer
+  template.apply<@linear.q4_k_q8_gemv_t1>(%n, %t, %r, %cw, %g, %acc, %x, %w, %y, %parts) : (index, index, index, index, index, i32, buffer, buffer, buffer, buffer)
+  kernel.return
+}}
+
+check.case public @test_w7_flash2 {{
+  %q4 = check.file.read.npy path("{work / 'w7_q4.npy'}") : tensor<{q4.size}xf32>
+  %i4 = check.file.read.npy path("{work / 'w7_i4.npy'}") : tensor<{info4.size}xi32>
+  %t4 = check.file.read.npy path("{work / 'w7_t4.npy'}") : tensor<{tiles4.size}xi32>
+  %o4 = check.file.read.npy path("{work / 'w7_o4.npy'}") : tensor<{orig4.size}xi8>
+  %a4 = check.file.read.npy path("{work / 'w7_a4.npy'}") : tensor<{arena4.nbytes}xi8>
+  %y4 = check.generate.fill value(0.0) : tensor<{ref4.size}xf32>
+  kernel.launch @k_w7_f2_gqa4(%q4, %i4, %t4, %o4, %a4, %y4) : (tensor<{q4.size}xf32>, tensor<{info4.size}xi32>, tensor<{tiles4.size}xi32>, tensor<{orig4.size}xi8>, tensor<{arena4.nbytes}xi8>, tensor<{ref4.size}xf32>)
+  check.file.write.npy value(%y4) path("w7_f2_out4.npy") mode(always) : tensor<{ref4.size}xf32>
+
+  %q8 = check.file.read.npy path("{work / 'w7_q8.npy'}") : tensor<{q8.size}xf32>
+  %i8 = check.file.read.npy path("{work / 'w7_i8.npy'}") : tensor<{info8.size}xi32>
+  %t8 = check.file.read.npy path("{work / 'w7_t8.npy'}") : tensor<{tiles8.size}xi32>
+  %o8 = check.file.read.npy path("{work / 'w7_o8.npy'}") : tensor<{orig8.size}xi8>
+  %a8 = check.file.read.npy path("{work / 'w7_a8.npy'}") : tensor<{arena8.nbytes}xi8>
+  %y8 = check.generate.fill value(0.0) : tensor<{ref8.size}xf32>
+  kernel.launch @k_w7_f2_gqa8(%q8, %i8, %t8, %o8, %a8, %y8) : (tensor<{q8.size}xf32>, tensor<{info8.size}xi32>, tensor<{tiles8.size}xi32>, tensor<{orig8.size}xi8>, tensor<{arena8.nbytes}xi8>, tensor<{ref8.size}xf32>)
+  check.file.write.npy value(%y8) path("w7_f2_out8.npy") mode(always) : tensor<{ref8.size}xf32>
+
+  %qp = check.file.read.npy path("{work / 'w7_qp.npy'}") : tensor<{qp.size}xf32>
+  %ip = check.file.read.npy path("{work / 'w7_ip.npy'}") : tensor<{infop.size}xi32>
+  %tp = check.file.read.npy path("{work / 'w7_tp.npy'}") : tensor<{tilesp.size}xi32>
+  %op = check.file.read.npy path("{work / 'w7_op.npy'}") : tensor<{origp.size}xi8>
+  %ap = check.file.read.npy path("{work / 'w7_ap.npy'}") : tensor<{arenap.nbytes}xi8>
+  %yp = check.generate.fill value(0.0) : tensor<{refp_all.size}xf32>
+  kernel.launch @k_w7_f2_partial(%qp, %ip, %tp, %op, %ap, %yp) : (tensor<{qp.size}xf32>, tensor<{infop.size}xi32>, tensor<{tilesp.size}xi32>, tensor<{origp.size}xi8>, tensor<{arenap.nbytes}xi8>, tensor<{refp_all.size}xf32>)
+  check.file.write.npy value(%yp) path("w7_f2_outp.npy") mode(always) : tensor<{refp_all.size}xf32>
+  check.return
+}}
+
+check.case public @test_w7_dot4i {{
+  %x = check.file.read.npy path("{work / 'w7_x.npy'}") : tensor<{x_f32.size}xf32>
+  %xq = check.generate.fill value(0) : tensor<{xq_bytes}xi8>
+  kernel.launch @k_w7_quant_q8(%x, %xq) : (tensor<{x_f32.size}xf32>, tensor<{xq_bytes}xi8>)
+  %x1 = check.file.read.npy path("{work / 'w7_x1.npy'}") : tensor<{K}xf32>
+  %xq1 = check.generate.fill value(0) : tensor<{xq1_bytes}xi8>
+  kernel.launch @k_w7_quant_q8_1(%x1, %xq1) : (tensor<{K}xf32>, tensor<{xq1_bytes}xi8>)
+
+  %w4 = check.file.read.npy path("{work / 'w7_w4.npy'}") : tensor<{w4_raw.size}xi8>
+  %y4_1 = check.generate.fill value(0.0) : tensor<{N_gemv}xf32>
+  %y4_4 = check.generate.fill value(0.0) : tensor<{T4 * N_gemv}xf32>
+  kernel.launch @k_w7_q4_t1(%xq1, %w4, %y4_1) : (tensor<{xq1_bytes}xi8>, tensor<{w4_raw.size}xi8>, tensor<{N_gemv}xf32>)
+  kernel.launch @k_w7_q4_t4(%xq, %w4, %y4_4) : (tensor<{xq_bytes}xi8>, tensor<{w4_raw.size}xi8>, tensor<{T4 * N_gemv}xf32>)
+  check.file.write.npy value(%y4_1) path("w7_y4_1.npy") mode(always) : tensor<{N_gemv}xf32>
+  check.file.write.npy value(%y4_4) path("w7_y4_4.npy") mode(always) : tensor<{T4 * N_gemv}xf32>
+
+  %w6 = check.file.read.npy path("{work / 'w7_w6.npy'}") : tensor<{w6_raw.size}xi8>
+  %y6_1 = check.generate.fill value(0.0) : tensor<{N_gemv}xf32>
+  %y6_4 = check.generate.fill value(0.0) : tensor<{T4 * N_gemv}xf32>
+  kernel.launch @k_w7_q6_t1(%xq1, %w6, %y6_1) : (tensor<{xq1_bytes}xi8>, tensor<{w6_raw.size}xi8>, tensor<{N_gemv}xf32>)
+  kernel.launch @k_w7_q6_t4(%xq, %w6, %y6_4) : (tensor<{xq_bytes}xi8>, tensor<{w6_raw.size}xi8>, tensor<{T4 * N_gemv}xf32>)
+  check.file.write.npy value(%y6_1) path("w7_y6_1.npy") mode(always) : tensor<{N_gemv}xf32>
+  check.file.write.npy value(%y6_4) path("w7_y6_4.npy") mode(always) : tensor<{T4 * N_gemv}xf32>
+
+  %mh = check.file.read.npy path("{work / 'w7_meta_h.npy'}") : tensor<{meta_h.size}xi32>
+  %wh = check.file.read.npy path("{work / 'w7_wh.npy'}") : tensor<{wh_pad.size}xi8>
+  %hp = check.generate.fill value(0) : tensor<{2 * C_head * 2}xi32>
+  %hl = check.generate.fill value(0.0) : tensor<{2 * C_head * 128}xf32>
+  kernel.launch @k_w7_q6_head_t1(%mh, %xq, %wh, %hp, %hl) : (tensor<{meta_h.size}xi32>, tensor<{xq_bytes}xi8>, tensor<{wh_pad.size}xi8>, tensor<{2 * C_head * 2}xi32>, tensor<{2 * C_head * 128}xf32>)
+  check.file.write.npy value(%hp) path("w7_hp.npy") mode(always) : tensor<{2 * C_head * 2}xi32>
+  check.file.write.npy value(%hl) path("w7_hl.npy") mode(always) : tensor<{2 * C_head * 128}xf32>
+  check.return
+}}
+
+check.case public @bench_w7_q4_q8_case {{
+  %xq = check.generate.fill value(1) : tensor<{xq1_bytes}xi8>
+  %w4 = check.file.read.npy path("{work / 'w7_w4_bench.npy'}") : tensor<{w4_bench_raw.size}xi8>
+  %y = check.generate.fill value(0.0) : tensor<{N_bench}xf32>
+  kernel.launch @k_w7_q4_bench_t1(%xq, %w4, %y) : (tensor<{xq1_bytes}xi8>, tensor<{w4_bench_raw.size}xi8>, tensor<{N_bench}xf32>)
+  check.return
+}}
+
+check.benchmark<@bench_w7_q4_q8_case> @bench_w7_q4_q8 {{}}
+"""
+    p = work / "test_wave7.loom"
+    p.write_text(loom, encoding="utf-8")
+
+    def verify() -> str:
+        e_f4 = float(np.max(np.abs(np.load(work / "w7_f2_out4.npy").reshape(ref4.shape) - ref4)))
+        e_f8 = float(np.max(np.abs(np.load(work / "w7_f2_out8.npy").reshape(ref8.shape) - ref8)))
+        e_fp = float(np.max(np.abs(np.load(work / "w7_f2_outp.npy").reshape(refp_all.shape)[:9] - refp_all[:9])))
+        e_q4_1 = float(np.max(np.abs(np.load(work / "w7_y4_1.npy") - ref_q4_t4[0])))
+        e_q4_4 = float(np.max(np.abs(np.load(work / "w7_y4_4.npy").reshape(T4, N_gemv) - ref_q4_t4)))
+        e_q6_1 = float(np.max(np.abs(np.load(work / "w7_y6_1.npy") - ref_q6_t4[0])))
+        e_q6_4 = float(np.max(np.abs(np.load(work / "w7_y6_4.npy").reshape(T4, N_gemv) - ref_q6_t4)))
+        hl = np.load(work / "w7_hl.npy").reshape(2, C_head * 128)
+        hp = np.load(work / "w7_hp.npy").reshape(2, C_head, 2)
+        e_hl = float(np.max(np.abs(hl[:, :V_head] - ref_h_logits[:, :V_head])))
+        assert np.all(hl[:, V_head:] == np.float32(-3.0e38)), f"LM-head tail padding mismatch: {hl[:, V_head:]}"
+        assert np.array_equal(hp[:, :, 1], ref_h_best_id), f"LM-head argmax mismatch: {hp[:,:,1]} vs {ref_h_best_id}"
+        assert e_f4 < 2e-3 and e_f8 < 2e-3 and e_fp < 2e-3, f"Flash2 mismatch: {e_f4}, {e_f8}, {e_fp}"
+        assert e_q4_1 < 2e-3 and e_q4_4 < 2e-3 and e_q6_1 < 2e-3 and e_q6_4 < 2e-3 and e_hl < 2e-3, (
+            f"dot4i mismatch: q4=({e_q4_1},{e_q4_4}), q6=({e_q6_1},{e_q6_4}), head={e_hl}"
+        )
+        return (
+            f"f2(gqa4={e_f4:.2e},gqa8={e_f8:.2e},part={e_fp:.2e}), "
+            f"q4_q8(t1={e_q4_1:.2e},t4={e_q4_4:.2e}), "
+            f"q6_q8(t1={e_q6_1:.2e},t4={e_q6_4:.2e},head={e_hl:.2e}+argmax_EXACT)"
+        )
+
+    return {
+        "name": "wave7 (gqa_flash2 + q4_k_q8 + q6_k_q8 dot4i + lm_head)",
+        "file": p,
+        "libraries": [
+            REPO_ROOT / "kernels/attention/gqa_flash2.loom",
+            REPO_ROOT / "kernels/linear/q4_k_q8.loom",
+            REPO_ROOT / "kernels/linear/q6_k_q8.loom",
+            REPO_ROOT / "kernels/linear/q8_quant.loom",
+        ],
+        "test_cases": ["@test_w7_flash2", "@test_w7_dot4i"],
+        "verify": verify,
+        "bytes": w4_bench_raw.nbytes + xq1_bytes + N_bench * 4,
+    }
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--loom-bin", default="/arboretum/zaya-loom.*", help="Path or glob to Loom bin dir")
@@ -2055,6 +2518,7 @@ def main() -> int:
             gen_wave4_case(work),
             gen_wave5_case(work),
             gen_wave6_case(work),
+            gen_wave7_case(work),
         ]
 
         for meta in cases:
