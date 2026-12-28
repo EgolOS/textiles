@@ -3,8 +3,8 @@
   "hardware": ["AMD Strix Halo", "gfx1151"],
   "charts": {
     "decode": {
-      "title": "From 131 to 267 tokens per second",
-      "subtitle": "NemoChonk reached 180 tokens/s at four sessions, 248 at eight and 267 at sixteen.",
+      "title": "From 131 to 248 tokens per second",
+      "subtitle": "Four sessions took NemoChonk to the edge of 180. Eight sessions took it to 248.",
       "metric": "Aggregate decode",
       "unit": "tokens per second",
       "milestones": [
@@ -13,20 +13,19 @@
         {"value": 175.49, "date": "2026-12-23", "pr": 17, "author": "Quat3rnion", "label": "WMMA decode", "stage": "4 sessions"},
         {"value": 179.7, "date": "2026-12-25", "pr": 23, "author": "OffsiteGuru", "label": "Faster draft head", "stage": "4 sessions",
          "also": [{"pr": 28, "author": "jaberrio", "label": "DFlash2 gained 3% solo."}]},
-        {"value": 247.67, "date": "2026-12-26", "pr": 29, "author": "OffsiteGuru", "label": "Eight sessions", "stage": "8 sessions"},
-        {"value": 266.96, "date": "2026-12-27", "pr": 44, "author": "jaberrio", "label": "16 sessions", "stage": "16 sessions"}
+        {"value": 247.67, "date": "2026-12-26", "pr": 29, "author": "OffsiteGuru", "label": "Eight sessions", "stage": "8 sessions"}
       ],
       "callouts": [
         {"near": 17, "title": "Four sessions, one last push", "text": "From #17 to #23, the reported peak rose by just 4.21 tokens/s."},
         {"near": 29, "title": "Twice the sessions", "text": "The reported peak rose by 67.97 tokens/s.", "width": 290}
       ],
       "footer": [
-        "Selected benchmarks  •  4 sessions through #23, 8 at #29 and 16 at #44. Workloads differ.",
-        "github.com/peonist-ai/textiles   /   #44 used DFlash2 on ZFlow at 70 W, including prefill and queueing."
+        "Selected PR benchmarks  •  4 sessions through #23, 8 at #29. Workloads differ. The steps show milestones, not controlled speedups.",
+        "github.com/peonist-ai/textiles   /   247.67 tok/s with 8 sessions, default drafting"
       ]
     },
     "prefill": {
-      "title": "From 1,032 to 2,774 prefill tokens per second",
+      "title": "From 1,032 to 2,762 prefill tokens per second",
       "subtitle": "WMMA brought the largest gain. Sharing expert work across two 4K panels raised throughput again.",
       "metric": "Prefill at 32K",
       "unit": "tokens per second",
@@ -37,7 +36,7 @@
         {"value": 2568, "date": "2026-12-21", "pr": 6, "author": "Quat3rnion", "label": "Leaner dense prefill", "stage": "wmma"},
         {"value": 2593, "date": "2026-12-24", "pr": 18, "author": "OffsiteGuru", "label": "Fused GDP recurrence", "stage": "wmma"},
         {"value": 2607.7, "date": "2026-12-26", "pr": 29, "author": "OffsiteGuru", "label": "More prefill overlap", "stage": "wmma"},
-        {"value": 2774.37, "date": "2026-12-27", "pr": 44, "author": "jaberrio", "label": "Two 4K panels", "stage": "8K chunks"}
+        {"value": 2761.65, "date": "2026-12-27", "pr": 44, "author": "jaberrio", "label": "Two 4K panels", "stage": "8K chunks"}
       ],
       "footer": [
         "One uncached prompt of about 32K tokens. Benchmark methods vary across submissions.",
