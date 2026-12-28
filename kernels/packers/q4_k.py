@@ -35,7 +35,10 @@ def q4k_encode_matrix(w_f32: np.ndarray, chunk_rows: int = 512) -> np.ndarray:
             sqx = (q * x).sum(axis=-1)
             det = 32.0 * sq2 - sq * sq
             safe_det = np.where(det > 1e-12, det, 1.0)
-            sc = np.maximum(np.where(det > 1e-12, (32.0 * sqx - sq * x_sum) / safe_det, 0.0), 0.0)
+            sc_ls = (32.0 * sqx - sq * x_sum) / safe_det
+            safe_sq = np.where(sq > 0.0, sq, 1.0)
+            sc_const = np.where((sq > 0.0) & (x_sum > 0.0), x_sum / safe_sq, 0.0)
+            sc = np.maximum(np.where(det > 1e-12, sc_ls, sc_const), 0.0)
             m = np.maximum((sc * sq - x_sum) / 32.0, 0.0)
             rec = sc[..., None] * q - m[..., None]
             err = ((rec - x) ** 2).sum(axis=-1)

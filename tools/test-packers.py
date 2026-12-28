@@ -49,6 +49,19 @@ class TestPackers(unittest.TestCase):
         snr = 10.0 * np.log10(np.mean(w ** 2) / np.mean((w - rec) ** 2))
         self.assertGreater(snr, 20.0)
 
+    def test_q4_k_constant_groups(self) -> None:
+        ones = np.ones((2, 256), dtype=np.float32)
+        rec_ones = q4k_decode_matrix(q4k_encode_matrix(ones), 2, 256)
+        np.testing.assert_allclose(rec_ones, 1.0, atol=1e-2)
+
+        negs = np.full((2, 256), -2.5, dtype=np.float32)
+        rec_negs = q4k_decode_matrix(q4k_encode_matrix(negs), 2, 256)
+        np.testing.assert_allclose(rec_negs, -2.5, atol=2e-2)
+
+        zeros = np.zeros((2, 256), dtype=np.float32)
+        rec_zeros = q4k_decode_matrix(q4k_encode_matrix(zeros), 2, 256)
+        np.testing.assert_array_equal(rec_zeros, 0.0)
+
     def test_lds12_ht5_wht_orthogonality_and_packing(self) -> None:
         cb_f32, cb_f16 = make_ht12_codebook()
         self.assertEqual(cb_f32.shape, (4096,))

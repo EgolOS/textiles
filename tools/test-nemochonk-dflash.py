@@ -270,6 +270,9 @@ def metadata(start, size=8, spans=1, owner=0, seed=4279, credit=8, fresh=False, 
 
 def gpu_checks(text, tmp):
     code = []
+    ngram_motif = SOURCE / "motif" / "ngram6.loom"
+    if ngram_motif.is_file():
+        code.append(ngram_motif.read_text(encoding="utf-8"))
     for name in ("packet_offset", "draft_history_length"):
         start = text.index(f"func.def inline @{name}(")
         code.append(text[start : text.index("\n}", start) + 2])

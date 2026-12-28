@@ -2053,7 +2053,7 @@ template.def<@linear.q6_k_q8_head_t1> device @k_q6_k_q8_head_t1(%spans_arg: inde
     %row_value = index.add %blk_row, %r : index
     %in_vocab = index.cmp ult, %row_value, %vocab : index
     %load = scalar.andi %in_vocab, %ok : i1
-    %last_row = index.constant 131271 : index
+    %last_row = index.sub %vocab, %c1 : index
     %row_c = index.min %row_value, %last_row : index
     %ro = index.scale %row_c, %row_bytes : index, offset -> offset
     %o = index.add %ro, %ba : offset
@@ -2421,7 +2421,7 @@ template.def<@linear.q6_k_q8_head_t4> device @k_q6_k_q8_head_t4(%spans_arg: inde
     %row_value = index.add %blk_row, %r : index
     %in_vocab = index.cmp ult, %row_value, %vocab : index
     %load = scalar.andi %in_vocab, %ok : i1
-    %last_row = index.constant 131271 : index
+    %last_row = index.sub %vocab, %c1 : index
     %row_c = index.min %row_value, %last_row : index
     %ro = index.scale %row_c, %row_bytes : index, offset -> offset
     %o = index.add %ro, %ba : offset
@@ -3023,7 +3023,7 @@ template.def<@linear.q6_k_q8_head_t8> device @k_q6_k_q8_head_t8(%spans_arg: inde
     %row_value = index.add %blk_row, %r : index
     %in_vocab = index.cmp ult, %row_value, %vocab : index
     %load = scalar.andi %in_vocab, %ok : i1
-    %last_row = index.constant 131271 : index
+    %last_row = index.sub %vocab, %c1 : index
     %row_c = index.min %row_value, %last_row : index
     %ro = index.scale %row_c, %row_bytes : index, offset -> offset
     %o = index.add %ro, %ba : offset
@@ -4478,7 +4478,7 @@ template.def<@linear.q6_k_q8_head_t16> device @k_q6_k_q8_head_t16(%spans_arg: in
     %row_value = index.add %blk_row, %r : index
     %in_vocab = index.cmp ult, %row_value, %vocab : index
     %load = scalar.andi %in_vocab, %ok : i1
-    %last_row = index.constant 131271 : index
+    %last_row = index.sub %vocab, %c1 : index
     %row_c = index.min %row_value, %last_row : index
     %ro = index.scale %row_c, %row_bytes : index, offset -> offset
     %o = index.add %ro, %ba : offset

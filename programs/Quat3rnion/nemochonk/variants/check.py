@@ -7,22 +7,48 @@ import sys
 import tempfile
 import unittest
 
-from loom.model import ModelCard
+try:
+    from loom.model import ModelCard
+except ModuleNotFoundError:
+    ModelCard = None
 
 
 ROOT = Path(__file__).resolve().parents[1]
-MEASURED = "2b5cdb24ebd21c705732a3e1ea2850d9cf065180872b9c9dcbbdd2a0c4c1046c"
+MEASURED = "fca955422f5088917c757354ece3022d544c47c581d97cce26703b59fb29208f"
+
+
+def _selected_files(card_text: str, parsed: dict) -> list[str]:
+    if ModelCard is not None:
+        return list(ModelCard.parse(card_text).select(preset="chat").files)
+    preset = parsed["presets"]["chat"]
+    prog = parsed["programs"][preset["programs"]]
+    svc = parsed["variants"][preset["variant"]]["services"][preset["service"]]
+    files: list[str] = []
+    for item in prog.get("inputs", []):
+        if isinstance(item, str):
+            files.append(item)
+        else:
+            files.append(item["path"])
+            files.extend(item.get("data", []))
+    files.extend(prog.get("libraries", []))
+    for group in svc.get("parameters", {}).values():
+        for f in group.get("files", []):
+            files.append(f["path"])
+    files.extend(svc.get("tokenizers", {}).values())
+    return files
 
 
 class PackageTests(unittest.TestCase):
-    def test_default_package(self):
+    def _check_variant(self, variant: str) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             dest = Path(tmp) / "nemochonk"
             args = [sys.executable, "-B", ROOT / "variants/export.py", dest]
+            if variant != "stock":
+                args.extend(["--variant", variant])
             subprocess.run(args, check=True)
             card = (dest / "model.json").read_text()
-            selection = ModelCard.parse(card).select(preset="chat")
             parsed = json.loads(card)
+            selected = _selected_files(card, parsed)
             self.assertEqual(parsed["model"]["id"], "Quat3rnion/nemochonk")
             exec_cfg = parsed["presets"]["chat"]["execution"]
             self.assertEqual(exec_cfg["rows"], 8)
@@ -32,11 +58,11 @@ class PackageTests(unittest.TestCase):
             self.assertEqual(exec_cfg["draft_depth"], 7)
             self.assertEqual(exec_cfg["prefix_cache_capacity"], 2)
             self.assertEqual(exec_cfg["session_cache_capacity"], 0)
-            weights = [p for p in selection.files if p.startswith("parameter/")]
+            weights = [p for p in selected if p.startswith("parameter/")]
             self.assertEqual(weights.count("parameter/vision.safetensors"), 1)
             self.assertEqual(len(weights), 32)  # 31 text shards and Pixtral
             self.assertNotIn("parameter/ppw2.safetensors", weights)
-            for p in selection.files:
+            for p in selected:
                 if p not in weights:
                     self.assertTrue((dest / p).is_file(), p)
             self.assertFalse((dest / "parameter").exists())
@@ -46,6 +72,12 @@ class PackageTests(unittest.TestCase):
                 self.assertTrue((dest / "tekken" / name).is_file())
             program = (dest / "program/llm.loom").read_bytes()
             self.assertEqual(hashlib.sha256(program).hexdigest(), MEASURED)
+
+    def test_default_package(self):
+        self._check_variant("stock")
+
+    def test_abliterated_package(self):
+        self._check_variant("abliterated")
 
     def test_refuse_overwrite(self):
         with tempfile.TemporaryDirectory() as tmp:

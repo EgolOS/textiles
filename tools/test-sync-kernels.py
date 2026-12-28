@@ -76,7 +76,8 @@ def make_fixture(tmp: Path) -> Path:
     (root / "kernels" / "registry.json").write_text(json.dumps(registry, indent=2), encoding="utf-8")
 
     prog = root / "programs" / "tester" / "demo"
-    prog.mkdir(parents=True)
+    (prog / "program").mkdir(parents=True)
+    (prog / "program" / "llm.loom").write_text("// program llm\n", encoding="utf-8")
     card = {
         "schema_version": 1,
         "model": {"id": "tester/demo", "name": "Demo"},
@@ -209,6 +210,58 @@ class TestSyncKernels(unittest.TestCase):
         for pname, pdata in reg.get("presets", {}).items():
             for mid in pdata["modules"]:
                 self.assertIn(mid, reg["modules"], f"preset {pname} references unknown module {mid}")
+
+    def test_init_preserves_existing_subscriptions_and_program_key(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = make_fixture(Path(td))
+            prog = root / "programs" / "tester" / "demo"
+            # Switch card to custom program_key 'custom'
+            card = json.loads((prog / "model.json").read_text(encoding="utf-8"))
+            card["programs"]["custom"] = card["programs"].pop("source")
+            (prog / "model.json").write_text(json.dumps(card, indent=2), encoding="utf-8")
+
+            r1 = run_sync("--init", "tester/demo", "linear/bf16", "--program-key", "custom", "--root", str(root))
+            self.assertEqual(r1.returncode, 0, r1.stderr + r1.stdout)
+
+            # Second --init adds motif/rotary without dropping linear/bf16 or resetting program_key
+            r2 = run_sync("--init", "tester/demo", "motif/rotary", "--root", str(root))
+            self.assertEqual(r2.returncode, 0, r2.stderr + r2.stdout)
+
+            manifest = json.loads((prog / "kernels.json").read_text(encoding="utf-8"))
+            self.assertEqual(manifest["program_key"], "custom")
+            self.assertEqual(manifest["modules"], ["linear/bf16", "motif/rmsnorm", "motif/rotary"])
+
+            chk = run_sync("--check", str(root))
+            self.assertEqual(chk.returncode, 0, chk.stderr + chk.stdout)
+
+    def test_sync_removes_stale_library_registrations_on_dest_change(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = make_fixture(Path(td))
+            prog = root / "programs" / "tester" / "demo"
+            r1 = run_sync("--init", "tester/demo", "linear/bf16", "--root", str(root))
+            self.assertEqual(r1.returncode, 0, r1.stderr + r1.stdout)
+            self.assertTrue((prog / "motif" / "bf16.loom").is_file())
+
+            # Change destination in registry.json AND update source content simultaneously
+            reg_path = root / "kernels" / "registry.json"
+            reg = json.loads(reg_path.read_text(encoding="utf-8"))
+            reg["modules"]["linear/bf16"]["dest"] = "motif/bf16_v2.loom"
+            reg_path.write_text(json.dumps(reg, indent=2), encoding="utf-8")
+            (root / "kernels" / "linear" / "bf16.loom").write_text("// bf16 apache v2\n", encoding="utf-8")
+
+            r2 = run_sync("--sync", "tester/demo", "--root", str(root))
+            self.assertEqual(r2.returncode, 0, r2.stderr + r2.stdout)
+
+            card = json.loads((prog / "model.json").read_text(encoding="utf-8"))
+            libs = card["programs"]["source"]["libraries"]
+            self.assertIn("motif/bf16_v2.loom", libs)
+            self.assertNotIn("motif/bf16.loom", libs)
+            self.assertIn("program/llm.loom", libs)
+            self.assertTrue((prog / "motif" / "bf16_v2.loom").is_file())
+            self.assertFalse((prog / "motif" / "bf16.loom").exists())
+
+            chk = run_sync("--check", str(root))
+            self.assertEqual(chk.returncode, 0, chk.stderr + chk.stdout)
 
 
 if __name__ == "__main__":

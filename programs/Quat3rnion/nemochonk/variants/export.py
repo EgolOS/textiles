@@ -21,7 +21,7 @@ def main():
         shutil.copyfile(src / name, dest / name)
     for name in ("LICENSE", "CREDITS.md"):
         shutil.copyfile(src / "variants/wmma_attention_src" / name, dest / ("ATTENTION-" + name))
-    for name in ("program", "tekken"):
+    for name in ("program", "tekken", "motif"):
         shutil.copytree(src / name, dest / name)
     card_path = dest / "model.json"
     card = json.loads(card_path.read_text())

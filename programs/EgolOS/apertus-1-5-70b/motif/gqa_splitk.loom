@@ -161,7 +161,8 @@ template.def<@attention.gqa_splitk_decode_gqa4_d128> device @k_sk_dec_gqa4_d128(
     %k_plane = index.mul %layer, %c2 : index
     %v_plane = index.add %k_plane, %c1 : index
     // V of a position sits one plane (pool positions x 512 bytes) after its K.
-    %position_bytes_v = index.constant 2048 : offset
+    %c256o_v = index.constant 256 : offset
+    %position_bytes_v = index.scale %n_kv, %c256o_v : index, offset -> offset
     %plane_stride = index.scale %pool, %position_bytes_v : index, offset -> offset
     %is_sliding = scalar.cmpi ne, %sliding, %c0_i32 : i32
     %far = index.cmp uge, %position, %window : index
@@ -235,7 +236,7 @@ template.def<@attention.gqa_splitk_decode_gqa4_d128> device @k_sk_dec_gqa4_d128(
       %okl1 = index.cmp uge, %key1_raw, %lo_abs : index
       %okh1 = index.cmp ult, %key1_raw, %hi_abs : index
       %ok1 = scalar.andi %okl1, %okh1 : i1
-      %kd1 = index.constant 2048 : offset
+      %kd1 = index.scale %c1u, %position_bytes_v : index, offset -> offset
       %ko1 = index.add %kb_off, %kd1 : offset
       %kc1 = buffer.view %arena[%ko1] : buffer -> view<[%n_kv]x32x4xf16>
       %kh1 = vector.load %kc1[%kv_head, %lane, %c0] : view<[%n_kv]x32x4xf16> -> vector<4xf16>
@@ -248,7 +249,7 @@ template.def<@attention.gqa_splitk_decode_gqa4_d128> device @k_sk_dec_gqa4_d128(
       %okl2 = index.cmp uge, %key2_raw, %lo_abs : index
       %okh2 = index.cmp ult, %key2_raw, %hi_abs : index
       %ok2 = scalar.andi %okl2, %okh2 : i1
-      %kd2 = index.constant 4096 : offset
+      %kd2 = index.scale %c2u, %position_bytes_v : index, offset -> offset
       %ko2 = index.add %kb_off, %kd2 : offset
       %kc2 = buffer.view %arena[%ko2] : buffer -> view<[%n_kv]x32x4xf16>
       %kh2 = vector.load %kc2[%kv_head, %lane, %c0] : view<[%n_kv]x32x4xf16> -> vector<4xf16>
@@ -261,7 +262,7 @@ template.def<@attention.gqa_splitk_decode_gqa4_d128> device @k_sk_dec_gqa4_d128(
       %okl3 = index.cmp uge, %key3_raw, %lo_abs : index
       %okh3 = index.cmp ult, %key3_raw, %hi_abs : index
       %ok3 = scalar.andi %okl3, %okh3 : i1
-      %kd3 = index.constant 6144 : offset
+      %kd3 = index.scale %c3u, %position_bytes_v : index, offset -> offset
       %ko3 = index.add %kb_off, %kd3 : offset
       %kc3 = buffer.view %arena[%ko3] : buffer -> view<[%n_kv]x32x4xf16>
       %kh3 = vector.load %kc3[%kv_head, %lane, %c0] : view<[%n_kv]x32x4xf16> -> vector<4xf16>
@@ -274,7 +275,7 @@ template.def<@attention.gqa_splitk_decode_gqa4_d128> device @k_sk_dec_gqa4_d128(
       %okl4 = index.cmp uge, %key4_raw, %lo_abs : index
       %okh4 = index.cmp ult, %key4_raw, %hi_abs : index
       %ok4 = scalar.andi %okl4, %okh4 : i1
-      %kd4 = index.constant 8192 : offset
+      %kd4 = index.scale %c4u, %position_bytes_v : index, offset -> offset
       %ko4 = index.add %kb_off, %kd4 : offset
       %kc4 = buffer.view %arena[%ko4] : buffer -> view<[%n_kv]x32x4xf16>
       %kh4 = vector.load %kc4[%kv_head, %lane, %c0] : view<[%n_kv]x32x4xf16> -> vector<4xf16>
@@ -287,7 +288,7 @@ template.def<@attention.gqa_splitk_decode_gqa4_d128> device @k_sk_dec_gqa4_d128(
       %okl5 = index.cmp uge, %key5_raw, %lo_abs : index
       %okh5 = index.cmp ult, %key5_raw, %hi_abs : index
       %ok5 = scalar.andi %okl5, %okh5 : i1
-      %kd5 = index.constant 10240 : offset
+      %kd5 = index.scale %c5u, %position_bytes_v : index, offset -> offset
       %ko5 = index.add %kb_off, %kd5 : offset
       %kc5 = buffer.view %arena[%ko5] : buffer -> view<[%n_kv]x32x4xf16>
       %kh5 = vector.load %kc5[%kv_head, %lane, %c0] : view<[%n_kv]x32x4xf16> -> vector<4xf16>
@@ -300,7 +301,7 @@ template.def<@attention.gqa_splitk_decode_gqa4_d128> device @k_sk_dec_gqa4_d128(
       %okl6 = index.cmp uge, %key6_raw, %lo_abs : index
       %okh6 = index.cmp ult, %key6_raw, %hi_abs : index
       %ok6 = scalar.andi %okl6, %okh6 : i1
-      %kd6 = index.constant 12288 : offset
+      %kd6 = index.scale %c6u, %position_bytes_v : index, offset -> offset
       %ko6 = index.add %kb_off, %kd6 : offset
       %kc6 = buffer.view %arena[%ko6] : buffer -> view<[%n_kv]x32x4xf16>
       %kh6 = vector.load %kc6[%kv_head, %lane, %c0] : view<[%n_kv]x32x4xf16> -> vector<4xf16>
@@ -313,7 +314,7 @@ template.def<@attention.gqa_splitk_decode_gqa4_d128> device @k_sk_dec_gqa4_d128(
       %okl7 = index.cmp uge, %key7_raw, %lo_abs : index
       %okh7 = index.cmp ult, %key7_raw, %hi_abs : index
       %ok7 = scalar.andi %okl7, %okh7 : i1
-      %kd7 = index.constant 14336 : offset
+      %kd7 = index.scale %c7u, %position_bytes_v : index, offset -> offset
       %ko7 = index.add %kb_off, %kd7 : offset
       %kc7 = buffer.view %arena[%ko7] : buffer -> view<[%n_kv]x32x4xf16>
       %kh7 = vector.load %kc7[%kv_head, %lane, %c0] : view<[%n_kv]x32x4xf16> -> vector<4xf16>
@@ -939,7 +940,7 @@ template.def<@attention.gqa_splitk_decode_gqa4_d128> device @k_sk_dec_gqa4_d128(
       %okl1 = index.cmp uge, %key1_raw, %lo_abs : index
       %okh1 = index.cmp ult, %key1_raw, %hi_abs : index
       %ok1 = scalar.andi %okl1, %okh1 : i1
-      %kd1 = index.constant 2048 : offset
+      %kd1 = index.scale %c1u, %position_bytes_v : index, offset -> offset
       %ko1 = index.add %kb_off, %kd1 : offset
       %kc1 = buffer.view %arena[%ko1] : buffer -> view<[%n_kv]x32x4xf16>
       %kh1 = vector.load %kc1[%kv_head, %lane, %c0] : view<[%n_kv]x32x4xf16> -> vector<4xf16>
@@ -952,7 +953,7 @@ template.def<@attention.gqa_splitk_decode_gqa4_d128> device @k_sk_dec_gqa4_d128(
       %okl2 = index.cmp uge, %key2_raw, %lo_abs : index
       %okh2 = index.cmp ult, %key2_raw, %hi_abs : index
       %ok2 = scalar.andi %okl2, %okh2 : i1
-      %kd2 = index.constant 4096 : offset
+      %kd2 = index.scale %c2u, %position_bytes_v : index, offset -> offset
       %ko2 = index.add %kb_off, %kd2 : offset
       %kc2 = buffer.view %arena[%ko2] : buffer -> view<[%n_kv]x32x4xf16>
       %kh2 = vector.load %kc2[%kv_head, %lane, %c0] : view<[%n_kv]x32x4xf16> -> vector<4xf16>
@@ -965,7 +966,7 @@ template.def<@attention.gqa_splitk_decode_gqa4_d128> device @k_sk_dec_gqa4_d128(
       %okl3 = index.cmp uge, %key3_raw, %lo_abs : index
       %okh3 = index.cmp ult, %key3_raw, %hi_abs : index
       %ok3 = scalar.andi %okl3, %okh3 : i1
-      %kd3 = index.constant 6144 : offset
+      %kd3 = index.scale %c3u, %position_bytes_v : index, offset -> offset
       %ko3 = index.add %kb_off, %kd3 : offset
       %kc3 = buffer.view %arena[%ko3] : buffer -> view<[%n_kv]x32x4xf16>
       %kh3 = vector.load %kc3[%kv_head, %lane, %c0] : view<[%n_kv]x32x4xf16> -> vector<4xf16>
@@ -978,7 +979,7 @@ template.def<@attention.gqa_splitk_decode_gqa4_d128> device @k_sk_dec_gqa4_d128(
       %okl4 = index.cmp uge, %key4_raw, %lo_abs : index
       %okh4 = index.cmp ult, %key4_raw, %hi_abs : index
       %ok4 = scalar.andi %okl4, %okh4 : i1
-      %kd4 = index.constant 8192 : offset
+      %kd4 = index.scale %c4u, %position_bytes_v : index, offset -> offset
       %ko4 = index.add %kb_off, %kd4 : offset
       %kc4 = buffer.view %arena[%ko4] : buffer -> view<[%n_kv]x32x4xf16>
       %kh4 = vector.load %kc4[%kv_head, %lane, %c0] : view<[%n_kv]x32x4xf16> -> vector<4xf16>
@@ -991,7 +992,7 @@ template.def<@attention.gqa_splitk_decode_gqa4_d128> device @k_sk_dec_gqa4_d128(
       %okl5 = index.cmp uge, %key5_raw, %lo_abs : index
       %okh5 = index.cmp ult, %key5_raw, %hi_abs : index
       %ok5 = scalar.andi %okl5, %okh5 : i1
-      %kd5 = index.constant 10240 : offset
+      %kd5 = index.scale %c5u, %position_bytes_v : index, offset -> offset
       %ko5 = index.add %kb_off, %kd5 : offset
       %kc5 = buffer.view %arena[%ko5] : buffer -> view<[%n_kv]x32x4xf16>
       %kh5 = vector.load %kc5[%kv_head, %lane, %c0] : view<[%n_kv]x32x4xf16> -> vector<4xf16>
@@ -1004,7 +1005,7 @@ template.def<@attention.gqa_splitk_decode_gqa4_d128> device @k_sk_dec_gqa4_d128(
       %okl6 = index.cmp uge, %key6_raw, %lo_abs : index
       %okh6 = index.cmp ult, %key6_raw, %hi_abs : index
       %ok6 = scalar.andi %okl6, %okh6 : i1
-      %kd6 = index.constant 12288 : offset
+      %kd6 = index.scale %c6u, %position_bytes_v : index, offset -> offset
       %ko6 = index.add %kb_off, %kd6 : offset
       %kc6 = buffer.view %arena[%ko6] : buffer -> view<[%n_kv]x32x4xf16>
       %kh6 = vector.load %kc6[%kv_head, %lane, %c0] : view<[%n_kv]x32x4xf16> -> vector<4xf16>
@@ -1017,7 +1018,7 @@ template.def<@attention.gqa_splitk_decode_gqa4_d128> device @k_sk_dec_gqa4_d128(
       %okl7 = index.cmp uge, %key7_raw, %lo_abs : index
       %okh7 = index.cmp ult, %key7_raw, %hi_abs : index
       %ok7 = scalar.andi %okl7, %okh7 : i1
-      %kd7 = index.constant 14336 : offset
+      %kd7 = index.scale %c7u, %position_bytes_v : index, offset -> offset
       %ko7 = index.add %kb_off, %kd7 : offset
       %kc7 = buffer.view %arena[%ko7] : buffer -> view<[%n_kv]x32x4xf16>
       %kh7 = vector.load %kc7[%kv_head, %lane, %c0] : view<[%n_kv]x32x4xf16> -> vector<4xf16>
@@ -1030,7 +1031,7 @@ template.def<@attention.gqa_splitk_decode_gqa4_d128> device @k_sk_dec_gqa4_d128(
       %okl8 = index.cmp uge, %key8_raw, %lo_abs : index
       %okh8 = index.cmp ult, %key8_raw, %hi_abs : index
       %ok8 = scalar.andi %okl8, %okh8 : i1
-      %kd8 = index.constant 16384 : offset
+      %kd8 = index.scale %c8u, %position_bytes_v : index, offset -> offset
       %ko8 = index.add %kb_off, %kd8 : offset
       %kc8 = buffer.view %arena[%ko8] : buffer -> view<[%n_kv]x32x4xf16>
       %kh8 = vector.load %kc8[%kv_head, %lane, %c0] : view<[%n_kv]x32x4xf16> -> vector<4xf16>
@@ -1043,7 +1044,7 @@ template.def<@attention.gqa_splitk_decode_gqa4_d128> device @k_sk_dec_gqa4_d128(
       %okl9 = index.cmp uge, %key9_raw, %lo_abs : index
       %okh9 = index.cmp ult, %key9_raw, %hi_abs : index
       %ok9 = scalar.andi %okl9, %okh9 : i1
-      %kd9 = index.constant 18432 : offset
+      %kd9 = index.scale %c9u, %position_bytes_v : index, offset -> offset
       %ko9 = index.add %kb_off, %kd9 : offset
       %kc9 = buffer.view %arena[%ko9] : buffer -> view<[%n_kv]x32x4xf16>
       %kh9 = vector.load %kc9[%kv_head, %lane, %c0] : view<[%n_kv]x32x4xf16> -> vector<4xf16>
@@ -1056,7 +1057,7 @@ template.def<@attention.gqa_splitk_decode_gqa4_d128> device @k_sk_dec_gqa4_d128(
       %okl10 = index.cmp uge, %key10_raw, %lo_abs : index
       %okh10 = index.cmp ult, %key10_raw, %hi_abs : index
       %ok10 = scalar.andi %okl10, %okh10 : i1
-      %kd10 = index.constant 20480 : offset
+      %kd10 = index.scale %c10u, %position_bytes_v : index, offset -> offset
       %ko10 = index.add %kb_off, %kd10 : offset
       %kc10 = buffer.view %arena[%ko10] : buffer -> view<[%n_kv]x32x4xf16>
       %kh10 = vector.load %kc10[%kv_head, %lane, %c0] : view<[%n_kv]x32x4xf16> -> vector<4xf16>
@@ -1069,7 +1070,7 @@ template.def<@attention.gqa_splitk_decode_gqa4_d128> device @k_sk_dec_gqa4_d128(
       %okl11 = index.cmp uge, %key11_raw, %lo_abs : index
       %okh11 = index.cmp ult, %key11_raw, %hi_abs : index
       %ok11 = scalar.andi %okl11, %okh11 : i1
-      %kd11 = index.constant 22528 : offset
+      %kd11 = index.scale %c11u, %position_bytes_v : index, offset -> offset
       %ko11 = index.add %kb_off, %kd11 : offset
       %kc11 = buffer.view %arena[%ko11] : buffer -> view<[%n_kv]x32x4xf16>
       %kh11 = vector.load %kc11[%kv_head, %lane, %c0] : view<[%n_kv]x32x4xf16> -> vector<4xf16>
@@ -1082,7 +1083,7 @@ template.def<@attention.gqa_splitk_decode_gqa4_d128> device @k_sk_dec_gqa4_d128(
       %okl12 = index.cmp uge, %key12_raw, %lo_abs : index
       %okh12 = index.cmp ult, %key12_raw, %hi_abs : index
       %ok12 = scalar.andi %okl12, %okh12 : i1
-      %kd12 = index.constant 24576 : offset
+      %kd12 = index.scale %c12u, %position_bytes_v : index, offset -> offset
       %ko12 = index.add %kb_off, %kd12 : offset
       %kc12 = buffer.view %arena[%ko12] : buffer -> view<[%n_kv]x32x4xf16>
       %kh12 = vector.load %kc12[%kv_head, %lane, %c0] : view<[%n_kv]x32x4xf16> -> vector<4xf16>
@@ -1095,7 +1096,7 @@ template.def<@attention.gqa_splitk_decode_gqa4_d128> device @k_sk_dec_gqa4_d128(
       %okl13 = index.cmp uge, %key13_raw, %lo_abs : index
       %okh13 = index.cmp ult, %key13_raw, %hi_abs : index
       %ok13 = scalar.andi %okl13, %okh13 : i1
-      %kd13 = index.constant 26624 : offset
+      %kd13 = index.scale %c13u, %position_bytes_v : index, offset -> offset
       %ko13 = index.add %kb_off, %kd13 : offset
       %kc13 = buffer.view %arena[%ko13] : buffer -> view<[%n_kv]x32x4xf16>
       %kh13 = vector.load %kc13[%kv_head, %lane, %c0] : view<[%n_kv]x32x4xf16> -> vector<4xf16>
@@ -1108,7 +1109,7 @@ template.def<@attention.gqa_splitk_decode_gqa4_d128> device @k_sk_dec_gqa4_d128(
       %okl14 = index.cmp uge, %key14_raw, %lo_abs : index
       %okh14 = index.cmp ult, %key14_raw, %hi_abs : index
       %ok14 = scalar.andi %okl14, %okh14 : i1
-      %kd14 = index.constant 28672 : offset
+      %kd14 = index.scale %c14u, %position_bytes_v : index, offset -> offset
       %ko14 = index.add %kb_off, %kd14 : offset
       %kc14 = buffer.view %arena[%ko14] : buffer -> view<[%n_kv]x32x4xf16>
       %kh14 = vector.load %kc14[%kv_head, %lane, %c0] : view<[%n_kv]x32x4xf16> -> vector<4xf16>
@@ -1121,7 +1122,7 @@ template.def<@attention.gqa_splitk_decode_gqa4_d128> device @k_sk_dec_gqa4_d128(
       %okl15 = index.cmp uge, %key15_raw, %lo_abs : index
       %okh15 = index.cmp ult, %key15_raw, %hi_abs : index
       %ok15 = scalar.andi %okl15, %okh15 : i1
-      %kd15 = index.constant 30720 : offset
+      %kd15 = index.scale %c15u, %position_bytes_v : index, offset -> offset
       %ko15 = index.add %kb_off, %kd15 : offset
       %kc15 = buffer.view %arena[%ko15] : buffer -> view<[%n_kv]x32x4xf16>
       %kh15 = vector.load %kc15[%kv_head, %lane, %c0] : view<[%n_kv]x32x4xf16> -> vector<4xf16>
@@ -1513,7 +1514,8 @@ template.def<@attention.gqa_splitk_decode_gqa8_d128> device @k_sk_dec_gqa8_d128(
     %k_plane = index.mul %layer, %c2 : index
     %v_plane = index.add %k_plane, %c1 : index
     // V of a position sits one plane (pool positions x 512 bytes) after its K.
-    %position_bytes_v = index.constant 2048 : offset
+    %c256o_v = index.constant 256 : offset
+    %position_bytes_v = index.scale %n_kv, %c256o_v : index, offset -> offset
     %plane_stride = index.scale %pool, %position_bytes_v : index, offset -> offset
     %is_sliding = scalar.cmpi ne, %sliding, %c0_i32 : i32
     %far = index.cmp uge, %position, %window : index
@@ -1607,7 +1609,7 @@ template.def<@attention.gqa_splitk_decode_gqa8_d128> device @k_sk_dec_gqa8_d128(
       %okl1 = index.cmp uge, %key1_raw, %lo_abs : index
       %okh1 = index.cmp ult, %key1_raw, %hi_abs : index
       %ok1 = scalar.andi %okl1, %okh1 : i1
-      %kd1 = index.constant 2048 : offset
+      %kd1 = index.scale %c1u, %position_bytes_v : index, offset -> offset
       %ko1 = index.add %kb_off, %kd1 : offset
       %kc1 = buffer.view %arena[%ko1] : buffer -> view<[%n_kv]x32x4xf16>
       %kh1 = vector.load %kc1[%kv_head, %lane, %c0] : view<[%n_kv]x32x4xf16> -> vector<4xf16>
@@ -1620,7 +1622,7 @@ template.def<@attention.gqa_splitk_decode_gqa8_d128> device @k_sk_dec_gqa8_d128(
       %okl2 = index.cmp uge, %key2_raw, %lo_abs : index
       %okh2 = index.cmp ult, %key2_raw, %hi_abs : index
       %ok2 = scalar.andi %okl2, %okh2 : i1
-      %kd2 = index.constant 4096 : offset
+      %kd2 = index.scale %c2u, %position_bytes_v : index, offset -> offset
       %ko2 = index.add %kb_off, %kd2 : offset
       %kc2 = buffer.view %arena[%ko2] : buffer -> view<[%n_kv]x32x4xf16>
       %kh2 = vector.load %kc2[%kv_head, %lane, %c0] : view<[%n_kv]x32x4xf16> -> vector<4xf16>
@@ -1633,7 +1635,7 @@ template.def<@attention.gqa_splitk_decode_gqa8_d128> device @k_sk_dec_gqa8_d128(
       %okl3 = index.cmp uge, %key3_raw, %lo_abs : index
       %okh3 = index.cmp ult, %key3_raw, %hi_abs : index
       %ok3 = scalar.andi %okl3, %okh3 : i1
-      %kd3 = index.constant 6144 : offset
+      %kd3 = index.scale %c3u, %position_bytes_v : index, offset -> offset
       %ko3 = index.add %kb_off, %kd3 : offset
       %kc3 = buffer.view %arena[%ko3] : buffer -> view<[%n_kv]x32x4xf16>
       %kh3 = vector.load %kc3[%kv_head, %lane, %c0] : view<[%n_kv]x32x4xf16> -> vector<4xf16>
@@ -1646,7 +1648,7 @@ template.def<@attention.gqa_splitk_decode_gqa8_d128> device @k_sk_dec_gqa8_d128(
       %okl4 = index.cmp uge, %key4_raw, %lo_abs : index
       %okh4 = index.cmp ult, %key4_raw, %hi_abs : index
       %ok4 = scalar.andi %okl4, %okh4 : i1
-      %kd4 = index.constant 8192 : offset
+      %kd4 = index.scale %c4u, %position_bytes_v : index, offset -> offset
       %ko4 = index.add %kb_off, %kd4 : offset
       %kc4 = buffer.view %arena[%ko4] : buffer -> view<[%n_kv]x32x4xf16>
       %kh4 = vector.load %kc4[%kv_head, %lane, %c0] : view<[%n_kv]x32x4xf16> -> vector<4xf16>
@@ -1659,7 +1661,7 @@ template.def<@attention.gqa_splitk_decode_gqa8_d128> device @k_sk_dec_gqa8_d128(
       %okl5 = index.cmp uge, %key5_raw, %lo_abs : index
       %okh5 = index.cmp ult, %key5_raw, %hi_abs : index
       %ok5 = scalar.andi %okl5, %okh5 : i1
-      %kd5 = index.constant 10240 : offset
+      %kd5 = index.scale %c5u, %position_bytes_v : index, offset -> offset
       %ko5 = index.add %kb_off, %kd5 : offset
       %kc5 = buffer.view %arena[%ko5] : buffer -> view<[%n_kv]x32x4xf16>
       %kh5 = vector.load %kc5[%kv_head, %lane, %c0] : view<[%n_kv]x32x4xf16> -> vector<4xf16>
@@ -1672,7 +1674,7 @@ template.def<@attention.gqa_splitk_decode_gqa8_d128> device @k_sk_dec_gqa8_d128(
       %okl6 = index.cmp uge, %key6_raw, %lo_abs : index
       %okh6 = index.cmp ult, %key6_raw, %hi_abs : index
       %ok6 = scalar.andi %okl6, %okh6 : i1
-      %kd6 = index.constant 12288 : offset
+      %kd6 = index.scale %c6u, %position_bytes_v : index, offset -> offset
       %ko6 = index.add %kb_off, %kd6 : offset
       %kc6 = buffer.view %arena[%ko6] : buffer -> view<[%n_kv]x32x4xf16>
       %kh6 = vector.load %kc6[%kv_head, %lane, %c0] : view<[%n_kv]x32x4xf16> -> vector<4xf16>
@@ -1685,7 +1687,7 @@ template.def<@attention.gqa_splitk_decode_gqa8_d128> device @k_sk_dec_gqa8_d128(
       %okl7 = index.cmp uge, %key7_raw, %lo_abs : index
       %okh7 = index.cmp ult, %key7_raw, %hi_abs : index
       %ok7 = scalar.andi %okl7, %okh7 : i1
-      %kd7 = index.constant 14336 : offset
+      %kd7 = index.scale %c7u, %position_bytes_v : index, offset -> offset
       %ko7 = index.add %kb_off, %kd7 : offset
       %kc7 = buffer.view %arena[%ko7] : buffer -> view<[%n_kv]x32x4xf16>
       %kh7 = vector.load %kc7[%kv_head, %lane, %c0] : view<[%n_kv]x32x4xf16> -> vector<4xf16>
@@ -2883,7 +2885,7 @@ template.def<@attention.gqa_splitk_decode_gqa8_d128> device @k_sk_dec_gqa8_d128(
       %okl1 = index.cmp uge, %key1_raw, %lo_abs : index
       %okh1 = index.cmp ult, %key1_raw, %hi_abs : index
       %ok1 = scalar.andi %okl1, %okh1 : i1
-      %kd1 = index.constant 2048 : offset
+      %kd1 = index.scale %c1u, %position_bytes_v : index, offset -> offset
       %ko1 = index.add %kb_off, %kd1 : offset
       %kc1 = buffer.view %arena[%ko1] : buffer -> view<[%n_kv]x32x4xf16>
       %kh1 = vector.load %kc1[%kv_head, %lane, %c0] : view<[%n_kv]x32x4xf16> -> vector<4xf16>
@@ -2896,7 +2898,7 @@ template.def<@attention.gqa_splitk_decode_gqa8_d128> device @k_sk_dec_gqa8_d128(
       %okl2 = index.cmp uge, %key2_raw, %lo_abs : index
       %okh2 = index.cmp ult, %key2_raw, %hi_abs : index
       %ok2 = scalar.andi %okl2, %okh2 : i1
-      %kd2 = index.constant 4096 : offset
+      %kd2 = index.scale %c2u, %position_bytes_v : index, offset -> offset
       %ko2 = index.add %kb_off, %kd2 : offset
       %kc2 = buffer.view %arena[%ko2] : buffer -> view<[%n_kv]x32x4xf16>
       %kh2 = vector.load %kc2[%kv_head, %lane, %c0] : view<[%n_kv]x32x4xf16> -> vector<4xf16>
@@ -2909,7 +2911,7 @@ template.def<@attention.gqa_splitk_decode_gqa8_d128> device @k_sk_dec_gqa8_d128(
       %okl3 = index.cmp uge, %key3_raw, %lo_abs : index
       %okh3 = index.cmp ult, %key3_raw, %hi_abs : index
       %ok3 = scalar.andi %okl3, %okh3 : i1
-      %kd3 = index.constant 6144 : offset
+      %kd3 = index.scale %c3u, %position_bytes_v : index, offset -> offset
       %ko3 = index.add %kb_off, %kd3 : offset
       %kc3 = buffer.view %arena[%ko3] : buffer -> view<[%n_kv]x32x4xf16>
       %kh3 = vector.load %kc3[%kv_head, %lane, %c0] : view<[%n_kv]x32x4xf16> -> vector<4xf16>
@@ -2922,7 +2924,7 @@ template.def<@attention.gqa_splitk_decode_gqa8_d128> device @k_sk_dec_gqa8_d128(
       %okl4 = index.cmp uge, %key4_raw, %lo_abs : index
       %okh4 = index.cmp ult, %key4_raw, %hi_abs : index
       %ok4 = scalar.andi %okl4, %okh4 : i1
-      %kd4 = index.constant 8192 : offset
+      %kd4 = index.scale %c4u, %position_bytes_v : index, offset -> offset
       %ko4 = index.add %kb_off, %kd4 : offset
       %kc4 = buffer.view %arena[%ko4] : buffer -> view<[%n_kv]x32x4xf16>
       %kh4 = vector.load %kc4[%kv_head, %lane, %c0] : view<[%n_kv]x32x4xf16> -> vector<4xf16>
@@ -2935,7 +2937,7 @@ template.def<@attention.gqa_splitk_decode_gqa8_d128> device @k_sk_dec_gqa8_d128(
       %okl5 = index.cmp uge, %key5_raw, %lo_abs : index
       %okh5 = index.cmp ult, %key5_raw, %hi_abs : index
       %ok5 = scalar.andi %okl5, %okh5 : i1
-      %kd5 = index.constant 10240 : offset
+      %kd5 = index.scale %c5u, %position_bytes_v : index, offset -> offset
       %ko5 = index.add %kb_off, %kd5 : offset
       %kc5 = buffer.view %arena[%ko5] : buffer -> view<[%n_kv]x32x4xf16>
       %kh5 = vector.load %kc5[%kv_head, %lane, %c0] : view<[%n_kv]x32x4xf16> -> vector<4xf16>
@@ -2948,7 +2950,7 @@ template.def<@attention.gqa_splitk_decode_gqa8_d128> device @k_sk_dec_gqa8_d128(
       %okl6 = index.cmp uge, %key6_raw, %lo_abs : index
       %okh6 = index.cmp ult, %key6_raw, %hi_abs : index
       %ok6 = scalar.andi %okl6, %okh6 : i1
-      %kd6 = index.constant 12288 : offset
+      %kd6 = index.scale %c6u, %position_bytes_v : index, offset -> offset
       %ko6 = index.add %kb_off, %kd6 : offset
       %kc6 = buffer.view %arena[%ko6] : buffer -> view<[%n_kv]x32x4xf16>
       %kh6 = vector.load %kc6[%kv_head, %lane, %c0] : view<[%n_kv]x32x4xf16> -> vector<4xf16>
@@ -2961,7 +2963,7 @@ template.def<@attention.gqa_splitk_decode_gqa8_d128> device @k_sk_dec_gqa8_d128(
       %okl7 = index.cmp uge, %key7_raw, %lo_abs : index
       %okh7 = index.cmp ult, %key7_raw, %hi_abs : index
       %ok7 = scalar.andi %okl7, %okh7 : i1
-      %kd7 = index.constant 14336 : offset
+      %kd7 = index.scale %c7u, %position_bytes_v : index, offset -> offset
       %ko7 = index.add %kb_off, %kd7 : offset
       %kc7 = buffer.view %arena[%ko7] : buffer -> view<[%n_kv]x32x4xf16>
       %kh7 = vector.load %kc7[%kv_head, %lane, %c0] : view<[%n_kv]x32x4xf16> -> vector<4xf16>
@@ -2974,7 +2976,7 @@ template.def<@attention.gqa_splitk_decode_gqa8_d128> device @k_sk_dec_gqa8_d128(
       %okl8 = index.cmp uge, %key8_raw, %lo_abs : index
       %okh8 = index.cmp ult, %key8_raw, %hi_abs : index
       %ok8 = scalar.andi %okl8, %okh8 : i1
-      %kd8 = index.constant 16384 : offset
+      %kd8 = index.scale %c8u, %position_bytes_v : index, offset -> offset
       %ko8 = index.add %kb_off, %kd8 : offset
       %kc8 = buffer.view %arena[%ko8] : buffer -> view<[%n_kv]x32x4xf16>
       %kh8 = vector.load %kc8[%kv_head, %lane, %c0] : view<[%n_kv]x32x4xf16> -> vector<4xf16>
@@ -2987,7 +2989,7 @@ template.def<@attention.gqa_splitk_decode_gqa8_d128> device @k_sk_dec_gqa8_d128(
       %okl9 = index.cmp uge, %key9_raw, %lo_abs : index
       %okh9 = index.cmp ult, %key9_raw, %hi_abs : index
       %ok9 = scalar.andi %okl9, %okh9 : i1
-      %kd9 = index.constant 18432 : offset
+      %kd9 = index.scale %c9u, %position_bytes_v : index, offset -> offset
       %ko9 = index.add %kb_off, %kd9 : offset
       %kc9 = buffer.view %arena[%ko9] : buffer -> view<[%n_kv]x32x4xf16>
       %kh9 = vector.load %kc9[%kv_head, %lane, %c0] : view<[%n_kv]x32x4xf16> -> vector<4xf16>
@@ -3000,7 +3002,7 @@ template.def<@attention.gqa_splitk_decode_gqa8_d128> device @k_sk_dec_gqa8_d128(
       %okl10 = index.cmp uge, %key10_raw, %lo_abs : index
       %okh10 = index.cmp ult, %key10_raw, %hi_abs : index
       %ok10 = scalar.andi %okl10, %okh10 : i1
-      %kd10 = index.constant 20480 : offset
+      %kd10 = index.scale %c10u, %position_bytes_v : index, offset -> offset
       %ko10 = index.add %kb_off, %kd10 : offset
       %kc10 = buffer.view %arena[%ko10] : buffer -> view<[%n_kv]x32x4xf16>
       %kh10 = vector.load %kc10[%kv_head, %lane, %c0] : view<[%n_kv]x32x4xf16> -> vector<4xf16>
@@ -3013,7 +3015,7 @@ template.def<@attention.gqa_splitk_decode_gqa8_d128> device @k_sk_dec_gqa8_d128(
       %okl11 = index.cmp uge, %key11_raw, %lo_abs : index
       %okh11 = index.cmp ult, %key11_raw, %hi_abs : index
       %ok11 = scalar.andi %okl11, %okh11 : i1
-      %kd11 = index.constant 22528 : offset
+      %kd11 = index.scale %c11u, %position_bytes_v : index, offset -> offset
       %ko11 = index.add %kb_off, %kd11 : offset
       %kc11 = buffer.view %arena[%ko11] : buffer -> view<[%n_kv]x32x4xf16>
       %kh11 = vector.load %kc11[%kv_head, %lane, %c0] : view<[%n_kv]x32x4xf16> -> vector<4xf16>
@@ -3026,7 +3028,7 @@ template.def<@attention.gqa_splitk_decode_gqa8_d128> device @k_sk_dec_gqa8_d128(
       %okl12 = index.cmp uge, %key12_raw, %lo_abs : index
       %okh12 = index.cmp ult, %key12_raw, %hi_abs : index
       %ok12 = scalar.andi %okl12, %okh12 : i1
-      %kd12 = index.constant 24576 : offset
+      %kd12 = index.scale %c12u, %position_bytes_v : index, offset -> offset
       %ko12 = index.add %kb_off, %kd12 : offset
       %kc12 = buffer.view %arena[%ko12] : buffer -> view<[%n_kv]x32x4xf16>
       %kh12 = vector.load %kc12[%kv_head, %lane, %c0] : view<[%n_kv]x32x4xf16> -> vector<4xf16>
@@ -3039,7 +3041,7 @@ template.def<@attention.gqa_splitk_decode_gqa8_d128> device @k_sk_dec_gqa8_d128(
       %okl13 = index.cmp uge, %key13_raw, %lo_abs : index
       %okh13 = index.cmp ult, %key13_raw, %hi_abs : index
       %ok13 = scalar.andi %okl13, %okh13 : i1
-      %kd13 = index.constant 26624 : offset
+      %kd13 = index.scale %c13u, %position_bytes_v : index, offset -> offset
       %ko13 = index.add %kb_off, %kd13 : offset
       %kc13 = buffer.view %arena[%ko13] : buffer -> view<[%n_kv]x32x4xf16>
       %kh13 = vector.load %kc13[%kv_head, %lane, %c0] : view<[%n_kv]x32x4xf16> -> vector<4xf16>
@@ -3052,7 +3054,7 @@ template.def<@attention.gqa_splitk_decode_gqa8_d128> device @k_sk_dec_gqa8_d128(
       %okl14 = index.cmp uge, %key14_raw, %lo_abs : index
       %okh14 = index.cmp ult, %key14_raw, %hi_abs : index
       %ok14 = scalar.andi %okl14, %okh14 : i1
-      %kd14 = index.constant 28672 : offset
+      %kd14 = index.scale %c14u, %position_bytes_v : index, offset -> offset
       %ko14 = index.add %kb_off, %kd14 : offset
       %kc14 = buffer.view %arena[%ko14] : buffer -> view<[%n_kv]x32x4xf16>
       %kh14 = vector.load %kc14[%kv_head, %lane, %c0] : view<[%n_kv]x32x4xf16> -> vector<4xf16>
@@ -3065,7 +3067,7 @@ template.def<@attention.gqa_splitk_decode_gqa8_d128> device @k_sk_dec_gqa8_d128(
       %okl15 = index.cmp uge, %key15_raw, %lo_abs : index
       %okh15 = index.cmp ult, %key15_raw, %hi_abs : index
       %ok15 = scalar.andi %okl15, %okh15 : i1
-      %kd15 = index.constant 30720 : offset
+      %kd15 = index.scale %c15u, %position_bytes_v : index, offset -> offset
       %ko15 = index.add %kb_off, %kd15 : offset
       %kc15 = buffer.view %arena[%ko15] : buffer -> view<[%n_kv]x32x4xf16>
       %kh15 = vector.load %kc15[%kv_head, %lane, %c0] : view<[%n_kv]x32x4xf16> -> vector<4xf16>
@@ -3463,7 +3465,8 @@ template.def<@attention.gqa_splitk_listed_d128> device @k_sk_listed_d128(%n_head
     %k_plane = index.mul %layer, %c2 : index
     %v_plane = index.add %k_plane, %c1 : index
     // V of a position sits one plane (pool positions x 512 bytes) after its K.
-    %position_bytes_v = index.constant 2048 : offset
+    %c256o_v = index.constant 256 : offset
+    %position_bytes_v = index.scale %n_kv, %c256o_v : index, offset -> offset
     %plane_stride = index.scale %pool, %position_bytes_v : index, offset -> offset
     %is_sliding = scalar.cmpi ne, %sliding, %c0_i32 : i32
     %far = index.cmp uge, %position, %window : index
@@ -3512,7 +3515,7 @@ template.def<@attention.gqa_splitk_listed_d128> device @k_sk_listed_d128(%n_head
       %okl1 = index.cmp uge, %key1_raw, %lo_abs : index
       %okh1 = index.cmp ult, %key1_raw, %hi_abs : index
       %ok1 = scalar.andi %okl1, %okh1 : i1
-      %kd1 = index.constant 2048 : offset
+      %kd1 = index.scale %c1u, %position_bytes_v : index, offset -> offset
       %ko1 = index.add %kb_off, %kd1 : offset
       %kc1 = buffer.view %arena[%ko1] : buffer -> view<[%n_kv]x32x4xf16>
       %kh1 = vector.load %kc1[%kv_head, %lane, %c0] : view<[%n_kv]x32x4xf16> -> vector<4xf16>
@@ -3525,7 +3528,7 @@ template.def<@attention.gqa_splitk_listed_d128> device @k_sk_listed_d128(%n_head
       %okl2 = index.cmp uge, %key2_raw, %lo_abs : index
       %okh2 = index.cmp ult, %key2_raw, %hi_abs : index
       %ok2 = scalar.andi %okl2, %okh2 : i1
-      %kd2 = index.constant 4096 : offset
+      %kd2 = index.scale %c2u, %position_bytes_v : index, offset -> offset
       %ko2 = index.add %kb_off, %kd2 : offset
       %kc2 = buffer.view %arena[%ko2] : buffer -> view<[%n_kv]x32x4xf16>
       %kh2 = vector.load %kc2[%kv_head, %lane, %c0] : view<[%n_kv]x32x4xf16> -> vector<4xf16>
@@ -3538,7 +3541,7 @@ template.def<@attention.gqa_splitk_listed_d128> device @k_sk_listed_d128(%n_head
       %okl3 = index.cmp uge, %key3_raw, %lo_abs : index
       %okh3 = index.cmp ult, %key3_raw, %hi_abs : index
       %ok3 = scalar.andi %okl3, %okh3 : i1
-      %kd3 = index.constant 6144 : offset
+      %kd3 = index.scale %c3u, %position_bytes_v : index, offset -> offset
       %ko3 = index.add %kb_off, %kd3 : offset
       %kc3 = buffer.view %arena[%ko3] : buffer -> view<[%n_kv]x32x4xf16>
       %kh3 = vector.load %kc3[%kv_head, %lane, %c0] : view<[%n_kv]x32x4xf16> -> vector<4xf16>
@@ -3551,7 +3554,7 @@ template.def<@attention.gqa_splitk_listed_d128> device @k_sk_listed_d128(%n_head
       %okl4 = index.cmp uge, %key4_raw, %lo_abs : index
       %okh4 = index.cmp ult, %key4_raw, %hi_abs : index
       %ok4 = scalar.andi %okl4, %okh4 : i1
-      %kd4 = index.constant 8192 : offset
+      %kd4 = index.scale %c4u, %position_bytes_v : index, offset -> offset
       %ko4 = index.add %kb_off, %kd4 : offset
       %kc4 = buffer.view %arena[%ko4] : buffer -> view<[%n_kv]x32x4xf16>
       %kh4 = vector.load %kc4[%kv_head, %lane, %c0] : view<[%n_kv]x32x4xf16> -> vector<4xf16>
@@ -3564,7 +3567,7 @@ template.def<@attention.gqa_splitk_listed_d128> device @k_sk_listed_d128(%n_head
       %okl5 = index.cmp uge, %key5_raw, %lo_abs : index
       %okh5 = index.cmp ult, %key5_raw, %hi_abs : index
       %ok5 = scalar.andi %okl5, %okh5 : i1
-      %kd5 = index.constant 10240 : offset
+      %kd5 = index.scale %c5u, %position_bytes_v : index, offset -> offset
       %ko5 = index.add %kb_off, %kd5 : offset
       %kc5 = buffer.view %arena[%ko5] : buffer -> view<[%n_kv]x32x4xf16>
       %kh5 = vector.load %kc5[%kv_head, %lane, %c0] : view<[%n_kv]x32x4xf16> -> vector<4xf16>
@@ -3577,7 +3580,7 @@ template.def<@attention.gqa_splitk_listed_d128> device @k_sk_listed_d128(%n_head
       %okl6 = index.cmp uge, %key6_raw, %lo_abs : index
       %okh6 = index.cmp ult, %key6_raw, %hi_abs : index
       %ok6 = scalar.andi %okl6, %okh6 : i1
-      %kd6 = index.constant 12288 : offset
+      %kd6 = index.scale %c6u, %position_bytes_v : index, offset -> offset
       %ko6 = index.add %kb_off, %kd6 : offset
       %kc6 = buffer.view %arena[%ko6] : buffer -> view<[%n_kv]x32x4xf16>
       %kh6 = vector.load %kc6[%kv_head, %lane, %c0] : view<[%n_kv]x32x4xf16> -> vector<4xf16>
@@ -3590,7 +3593,7 @@ template.def<@attention.gqa_splitk_listed_d128> device @k_sk_listed_d128(%n_head
       %okl7 = index.cmp uge, %key7_raw, %lo_abs : index
       %okh7 = index.cmp ult, %key7_raw, %hi_abs : index
       %ok7 = scalar.andi %okl7, %okh7 : i1
-      %kd7 = index.constant 14336 : offset
+      %kd7 = index.scale %c7u, %position_bytes_v : index, offset -> offset
       %ko7 = index.add %kb_off, %kd7 : offset
       %kc7 = buffer.view %arena[%ko7] : buffer -> view<[%n_kv]x32x4xf16>
       %kh7 = vector.load %kc7[%kv_head, %lane, %c0] : view<[%n_kv]x32x4xf16> -> vector<4xf16>
@@ -3603,7 +3606,7 @@ template.def<@attention.gqa_splitk_listed_d128> device @k_sk_listed_d128(%n_head
       %okl8 = index.cmp uge, %key8_raw, %lo_abs : index
       %okh8 = index.cmp ult, %key8_raw, %hi_abs : index
       %ok8 = scalar.andi %okl8, %okh8 : i1
-      %kd8 = index.constant 16384 : offset
+      %kd8 = index.scale %c8u, %position_bytes_v : index, offset -> offset
       %ko8 = index.add %kb_off, %kd8 : offset
       %kc8 = buffer.view %arena[%ko8] : buffer -> view<[%n_kv]x32x4xf16>
       %kh8 = vector.load %kc8[%kv_head, %lane, %c0] : view<[%n_kv]x32x4xf16> -> vector<4xf16>
@@ -3616,7 +3619,7 @@ template.def<@attention.gqa_splitk_listed_d128> device @k_sk_listed_d128(%n_head
       %okl9 = index.cmp uge, %key9_raw, %lo_abs : index
       %okh9 = index.cmp ult, %key9_raw, %hi_abs : index
       %ok9 = scalar.andi %okl9, %okh9 : i1
-      %kd9 = index.constant 18432 : offset
+      %kd9 = index.scale %c9u, %position_bytes_v : index, offset -> offset
       %ko9 = index.add %kb_off, %kd9 : offset
       %kc9 = buffer.view %arena[%ko9] : buffer -> view<[%n_kv]x32x4xf16>
       %kh9 = vector.load %kc9[%kv_head, %lane, %c0] : view<[%n_kv]x32x4xf16> -> vector<4xf16>
@@ -3629,7 +3632,7 @@ template.def<@attention.gqa_splitk_listed_d128> device @k_sk_listed_d128(%n_head
       %okl10 = index.cmp uge, %key10_raw, %lo_abs : index
       %okh10 = index.cmp ult, %key10_raw, %hi_abs : index
       %ok10 = scalar.andi %okl10, %okh10 : i1
-      %kd10 = index.constant 20480 : offset
+      %kd10 = index.scale %c10u, %position_bytes_v : index, offset -> offset
       %ko10 = index.add %kb_off, %kd10 : offset
       %kc10 = buffer.view %arena[%ko10] : buffer -> view<[%n_kv]x32x4xf16>
       %kh10 = vector.load %kc10[%kv_head, %lane, %c0] : view<[%n_kv]x32x4xf16> -> vector<4xf16>
@@ -3642,7 +3645,7 @@ template.def<@attention.gqa_splitk_listed_d128> device @k_sk_listed_d128(%n_head
       %okl11 = index.cmp uge, %key11_raw, %lo_abs : index
       %okh11 = index.cmp ult, %key11_raw, %hi_abs : index
       %ok11 = scalar.andi %okl11, %okh11 : i1
-      %kd11 = index.constant 22528 : offset
+      %kd11 = index.scale %c11u, %position_bytes_v : index, offset -> offset
       %ko11 = index.add %kb_off, %kd11 : offset
       %kc11 = buffer.view %arena[%ko11] : buffer -> view<[%n_kv]x32x4xf16>
       %kh11 = vector.load %kc11[%kv_head, %lane, %c0] : view<[%n_kv]x32x4xf16> -> vector<4xf16>
@@ -3655,7 +3658,7 @@ template.def<@attention.gqa_splitk_listed_d128> device @k_sk_listed_d128(%n_head
       %okl12 = index.cmp uge, %key12_raw, %lo_abs : index
       %okh12 = index.cmp ult, %key12_raw, %hi_abs : index
       %ok12 = scalar.andi %okl12, %okh12 : i1
-      %kd12 = index.constant 24576 : offset
+      %kd12 = index.scale %c12u, %position_bytes_v : index, offset -> offset
       %ko12 = index.add %kb_off, %kd12 : offset
       %kc12 = buffer.view %arena[%ko12] : buffer -> view<[%n_kv]x32x4xf16>
       %kh12 = vector.load %kc12[%kv_head, %lane, %c0] : view<[%n_kv]x32x4xf16> -> vector<4xf16>
@@ -3668,7 +3671,7 @@ template.def<@attention.gqa_splitk_listed_d128> device @k_sk_listed_d128(%n_head
       %okl13 = index.cmp uge, %key13_raw, %lo_abs : index
       %okh13 = index.cmp ult, %key13_raw, %hi_abs : index
       %ok13 = scalar.andi %okl13, %okh13 : i1
-      %kd13 = index.constant 26624 : offset
+      %kd13 = index.scale %c13u, %position_bytes_v : index, offset -> offset
       %ko13 = index.add %kb_off, %kd13 : offset
       %kc13 = buffer.view %arena[%ko13] : buffer -> view<[%n_kv]x32x4xf16>
       %kh13 = vector.load %kc13[%kv_head, %lane, %c0] : view<[%n_kv]x32x4xf16> -> vector<4xf16>
@@ -3681,7 +3684,7 @@ template.def<@attention.gqa_splitk_listed_d128> device @k_sk_listed_d128(%n_head
       %okl14 = index.cmp uge, %key14_raw, %lo_abs : index
       %okh14 = index.cmp ult, %key14_raw, %hi_abs : index
       %ok14 = scalar.andi %okl14, %okh14 : i1
-      %kd14 = index.constant 28672 : offset
+      %kd14 = index.scale %c14u, %position_bytes_v : index, offset -> offset
       %ko14 = index.add %kb_off, %kd14 : offset
       %kc14 = buffer.view %arena[%ko14] : buffer -> view<[%n_kv]x32x4xf16>
       %kh14 = vector.load %kc14[%kv_head, %lane, %c0] : view<[%n_kv]x32x4xf16> -> vector<4xf16>
@@ -3694,7 +3697,7 @@ template.def<@attention.gqa_splitk_listed_d128> device @k_sk_listed_d128(%n_head
       %okl15 = index.cmp uge, %key15_raw, %lo_abs : index
       %okh15 = index.cmp ult, %key15_raw, %hi_abs : index
       %ok15 = scalar.andi %okl15, %okh15 : i1
-      %kd15 = index.constant 30720 : offset
+      %kd15 = index.scale %c15u, %position_bytes_v : index, offset -> offset
       %ko15 = index.add %kb_off, %kd15 : offset
       %kc15 = buffer.view %arena[%ko15] : buffer -> view<[%n_kv]x32x4xf16>
       %kh15 = vector.load %kc15[%kv_head, %lane, %c0] : view<[%n_kv]x32x4xf16> -> vector<4xf16>

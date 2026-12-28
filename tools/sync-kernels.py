@@ -314,32 +314,41 @@ def sync_program(root: Path, prog_id: str, manifest_path: Path, modules: dict) -
     if errors:
         return errors
 
+    manifest_data = load_json(manifest_path)
+    prev_synced = [
+        p for p in manifest_data.get("synced_libraries", [])
+        if isinstance(p, str) and is_safe_relpath(p)
+    ]
+
     # Expand transitive dependencies while preserving custom destinations
     custom_dests = {mid: dest for mid, dest in entries}
     ordered_ids = resolve_closure([mid for mid, _ in entries], modules)
     resolved_entries = [(mid, custom_dests.get(mid, modules[mid]["dest"])) for mid in ordered_ids]
+    resolved_dests = [dest for _, dest in resolved_entries]
+    resolved_dest_set = set(resolved_dests)
 
-    # Persist expanded dependencies back into kernels.json if any were added
-    if [mid for mid, _ in entries] != ordered_ids:
-        manifest_data = load_json(manifest_path)
-        new_mods = []
-        for mid, dest in resolved_entries:
-            if dest == modules[mid]["dest"]:
-                new_mods.append(mid)
-            else:
-                new_mods.append({"id": mid, "dest": dest})
+    # Persist expanded dependencies and managed library destinations in kernels.json
+    new_mods = [
+        mid if dest == modules[mid]["dest"] else {"id": mid, "dest": dest}
+        for mid, dest in resolved_entries
+    ]
+    if manifest_data.get("modules") != new_mods or manifest_data.get("synced_libraries") != resolved_dests:
         manifest_data["modules"] = new_mods
+        manifest_data["synced_libraries"] = resolved_dests
         manifest_path.write_text(json.dumps(manifest_data, indent=2) + "\n", encoding="utf-8")
 
     copied_licenses: set[tuple[str, str]] = set()
+    subscribed_hashes: set[str] = set()
     for mid, dest in resolved_entries:
         meta = modules[mid]
         src_path = root / meta["source"]
+        src_hash = sha256_file(src_path)
+        subscribed_hashes.add(src_hash)
         dst_path = prog_dir / dest
         dst_path.parent.mkdir(parents=True, exist_ok=True)
         if dst_path.is_symlink():
             dst_path.unlink()
-        if not dst_path.is_file() or sha256_file(src_path) != sha256_file(dst_path):
+        if not dst_path.is_file() or src_hash != sha256_file(dst_path):
             shutil.copyfile(src_path, dst_path)
             print(f"sync: {prog_id}: updated {dest} <- {meta['source']}")
 
@@ -356,18 +365,51 @@ def sync_program(root: Path, prog_id: str, manifest_path: Path, modules: dict) -
             shutil.copyfile(src_lic, dst_lic)
             print(f"sync: {prog_id}: updated {lic_dest} <- {lic_file}")
 
-    # Register missing vendored .loom paths in model.json libraries
+    # Update model.json libraries: remove stale managed registrations and add missing ones
+    all_registry_dests = {meta["dest"] for meta in modules.values()}
+    prev_synced_set = set(prev_synced)
     card_path = prog_dir / "model.json"
     if card_path.is_file():
         card = load_json(card_path)
         prog_block = (card.get("programs") or {}).get(prog_key)
         if isinstance(prog_block, dict):
             libs = list(prog_block.get("libraries", []))
-            added = [dest for _, dest in resolved_entries if dest not in libs]
-            if added:
-                prog_block["libraries"] = added + libs
+            kept_libs: list[str] = []
+            removed: list[str] = []
+            for lib in libs:
+                if lib in resolved_dest_set:
+                    kept_libs.append(lib)
+                    continue
+                lib_path = prog_dir / lib if is_safe_relpath(lib) else None
+                is_stale = (
+                    lib in prev_synced_set
+                    or lib in all_registry_dests
+                    or (lib_path is not None and not lib_path.exists())
+                    or (
+                        lib_path is not None
+                        and lib_path.is_file()
+                        and not lib_path.is_symlink()
+                        and sha256_file(lib_path) in subscribed_hashes
+                    )
+                )
+                if is_stale:
+                    removed.append(lib)
+                    if lib_path is not None and (lib_path.is_file() or lib_path.is_symlink()):
+                        if lib in prev_synced_set or lib in all_registry_dests or (
+                            lib_path.is_file() and sha256_file(lib_path) in subscribed_hashes
+                        ):
+                            lib_path.unlink()
+                else:
+                    kept_libs.append(lib)
+            added = [dest for dest in resolved_dests if dest not in kept_libs]
+            new_libs = added + kept_libs
+            if new_libs != libs:
+                prog_block["libraries"] = new_libs
                 card_path.write_text(json.dumps(card, indent=2) + "\n", encoding="utf-8")
-                print(f"sync: {prog_id}: registered {len(added)} library path(s) in model.json")
+                if removed:
+                    print(f"sync: {prog_id}: removed {len(removed)} stale library path(s) from model.json")
+                if added:
+                    print(f"sync: {prog_id}: registered {len(added)} library path(s) in model.json")
 
     return []
 
@@ -424,7 +466,7 @@ def cmd_sync(root: Path, modules: dict, targets: list[str]) -> int:
     return cmd_check(root, modules, [])
 
 
-def cmd_init(root: Path, modules: dict, prog_id: str, requested: list[str], program_key: str) -> int:
+def cmd_init(root: Path, modules: dict, prog_id: str, requested: list[str], program_key: str | None) -> int:
     prog_dir = root / "programs" / prog_id
     if not prog_dir.is_dir():
         print(f"sync-kernels: program directory programs/{prog_id} does not exist", file=sys.stderr)
@@ -433,13 +475,42 @@ def cmd_init(root: Path, modules: dict, prog_id: str, requested: list[str], prog
     if unknown:
         print(f"sync-kernels: unknown module(s): {', '.join(unknown)}", file=sys.stderr)
         return 1
-    ordered = resolve_closure(requested, modules)
+
     manifest_path = prog_dir / "kernels.json"
-    manifest = {
+    existing_ids: list[str] = []
+    custom_dests: dict[str, str] = {}
+    existing_synced: list[str] = []
+    effective_key = program_key or "source"
+    if manifest_path.is_file():
+        existing_key, existing_entries, errs = parse_manifest(manifest_path, modules)
+        if errs:
+            for err in errs:
+                print(f"sync-kernels: {err}", file=sys.stderr)
+            return 1
+        if program_key is None:
+            effective_key = existing_key
+        existing_ids = [mid for mid, _ in existing_entries]
+        custom_dests = {
+            mid: dest for mid, dest in existing_entries if dest != modules[mid]["dest"]
+        }
+        existing_data = load_json(manifest_path)
+        existing_synced = [
+            p for p in existing_data.get("synced_libraries", [])
+            if isinstance(p, str) and is_safe_relpath(p)
+        ]
+
+    ordered = resolve_closure(existing_ids + requested, modules)
+    new_mods = [
+        mid if mid not in custom_dests else {"id": mid, "dest": custom_dests[mid]}
+        for mid in ordered
+    ]
+    manifest: dict = {
         "schema": 1,
-        "program_key": program_key,
-        "modules": ordered,
+        "program_key": effective_key,
+        "modules": new_mods,
     }
+    if existing_synced:
+        manifest["synced_libraries"] = existing_synced
     manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     print(f"init: wrote programs/{prog_id}/kernels.json with {len(ordered)} module(s)")
     errs = sync_program(root, prog_id, manifest_path, modules)
@@ -468,7 +539,7 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument("--sync", nargs="*", metavar="PROGRAM", help="Sync vendored kernels to subscribed programs")
     mode.add_argument("--init", nargs="+", metavar="ARG", help="Init <author/program> [module_id ...] (use with --preset or explicit IDs)")
     parser.add_argument("--preset", action="append", default=[], metavar="NAME", help="Architecture preset(s) to include with --init")
-    parser.add_argument("--program-key", default="source", help="model.json programs key (default: source)")
+    parser.add_argument("--program-key", default=None, help="model.json programs key (default: preserve existing or 'source')")
     parser.add_argument("--root", type=Path, default=None, help="Repository root directory")
     parser.add_argument("positional_root", nargs="?", type=Path, help="Optional repo root for --list/--check")
     args = parser.parse_args(argv)
