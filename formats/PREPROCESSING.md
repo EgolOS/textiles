@@ -69,6 +69,32 @@ To further eliminate quantization error without altering any Loom decode kernel 
 
 ---
 
+## 2.5 Diagonal-Hessian-Weighted Viterbi (`HV-Viterbi`)
+
+Standard trellis Viterbi minimizes unweighted Euclidean weight distortion $\sum_j (w_j - \hat{w}_j)^2$. Even after `Smooth+WHT`, residual per-channel curvature $\operatorname{diag}(H_{\text{rot}})_j$ varies across columns — and in **raw (unrotated) deployments** (e.g., skipping `wht64_prep` on sparse MoE experts), activation variances $\mathbb{E}[x_j^2]$ span $50\times$–$100\times$.
+
+### Zero-Runtime-Cost Weighted Emission Metric
+Inside the fused HIP Viterbi kernel (`viterbi_hv_hip.cpp`), replace each step's emission cost with the diagonal-Hessian-weighted objective:
+$$\mathcal{L}_{\text{HV}}(t, s) = \sum_{j=0}^{V-1} d_{tV + j} \cdot \bigl(w_{tV + j} - \hat{w}(s, j)\bigr)^2, \qquad d_j = \operatorname{clip}\!\left(\frac{\operatorname{diag}(H_{\text{rot}})_j}{\overline{\operatorname{diag}(H_{\text{rot}})}},\; d_{\min},\; d_{\max}\right)$$
+- **With `Smooth+WHT` + `Block-GPTQ`:** use mild clamping $[d_{\min}, d_{\max}] = [0.25, 4.0]$ so Viterbi prioritizes high-curvature residual columns while preserving Block-GPTQ stability.
+- **Without `Smooth+WHT` (Raw imatrix mode):** pass raw calibration channel energy $d_j = \mathbb{E}[x_j^2] / \overline{\mathbb{E}[x^2]}$ directly to allocate trellis precision to salient channels.
+- **Runtime cost:** **`0.000 bpw`**, **`0` decoder changes** (the stored trellis bitstream is identical).
+
+### Measured Impact of `HV-Viterbi` (`Qwen/Qwen3-0.6B` & 551B `DeepSeek-V4.1`)
+
+| Regime / Format (`L = 12`) | Unweighted Viterbi | **`HV-Viterbi` (Same Bitstream!)** | Improvement |
+|---|---:|---:|---:|
+| **`SW+GPTQ` `DualPerm 4.06b`** (`Qwen3-0.6B`) | `26.743` (`+1.88%`) | **`26.432` (`+0.70% ΔPPL`!)** | **-63% ΔPPL** |
+| **`SW+GPTQ` `DualPerm 3.06b`** (`Qwen3-0.6B`) | `28.756` (`+9.55%`) | **`28.199` (`+7.43% ΔPPL`)** | **-22% ΔPPL** |
+| `SW+RTN` `DualPerm 3.06b` (`Qwen3-0.6B`) | `33.188` (`+26.44%`) | **`31.650` (`+20.58%`)** | **-22% ΔPPL** |
+| `SW+RTN` `DualPerm 2.06b` (`Qwen3-0.6B`) | `81.429` (`+210.2%`) | **`65.531` (`+149.7%`)** | **-29% ΔPPL** |
+| Raw (no Smooth/WHT) `DualPerm 3.06b` | `83.161` | **`47.504`** | **1.75× lower PPL** |
+| Raw (no Smooth/WHT) `DualPerm 2.06b` | `44,687.1` (collapse) | **`126.58`** | **353× lower PPL** |
+| Raw (no Smooth/WHT) `SP-Perm 1.56b` | `5,280,088` (collapse) | **`3,716.2`** | **1,421× lower PPL** |
+| **551B `DeepSeek-V4.1` MoE Experts** (`1.31–4.06b`) | `7.19–22.76 dB` out-SNR | **`9.67–25.14 dB` out-SNR** | **`+2.36` to `+2.73 dB`** |
+
+---
+
 ## 3. Shared `E4M3FN` Micro-Block Scaling
 
 All novel formats replace 16-bit `FP16` scales (`Q4_0`) and coarse power-of-2 `E8M0` scales (`MXFP4`, which waste ~0.5 bits / 3 dB of dynamic range per block) with **positive 8-bit `E4M3FN` micro-block scales** (per 64 weights for lattice/scalar = `+0.125 bpw`, or per 128 weights for trellises = `+0.0625 bpw`), paired with one FP32 tensor-level scale $g = \overline{\sigma}$ folded into the activation/output scale so all block scales cluster around `1.0` in E4M3's peak-precision normal range.
@@ -162,5 +188,13 @@ Verified bit-exact on `gfx1151` via `loom-test` (`max_abs = 0.00e+00`) and bench
    %z8 = vector.fragment<init> %seed shape [%c16, %c16] : vector<8xf32>
    ```
    and map outputs via `t_row = 2 * v + (lane / 16)`, `out_n = tile_n + (lane % 16)` for `v in 0..7`.
-5. **Fused HIP Viterbi Encoder Rule (`viterbi_hip.cpp`):**
-   Keep `L = 12` (`n_states = 4096`) in **20 KiB LDS** (`2 WGs/CU` on `gfx1151`) and insert an explicit `__syncthreads()` WAR barrier between `const float c0 = cost[0];` and `cost[s] -= c0;`. Encodes all 440M parameters of `Qwen3-0.6B` in **8–14 seconds** with **100.00% bit-exact state match** vs. reference PyTorch.
+5. **Fused HIP Viterbi Encoder Rule (`viterbi_hip.cpp` / `viterbi_hv_hip.cpp`):**
+   Keep `L = 12` (`n_states = 4096`) in **20 KiB LDS** (`2 WGs/CU` on `gfx1151`) and insert an explicit `__syncthreads()` WAR barrier between `const float c0 = cost[0];` and `cost[s] -= c0;`. Encodes all 440M parameters of `Qwen3-0.6B` in **8–19.5 seconds** with **100.00% bit-exact state match** vs. reference PyTorch.
+6. **RDNA 3.5 `v_mul_lo_u32` Quarter-Rate Bottleneck → Zero-Disk `SelfSynth-LDS` (`8–32 KiB`):**
+   On `gfx1151`, 32-bit integer multiply (`v_mul_lo_u32`) executes at **1/4th VALU rate** (`6.75 TOPS` vs `54 TF/s` packed FP16), causing zero-LDS hashed trellises (`DualPerm-HiB 4.06b`) to stall at `501.9 us` `T=1` (`468.2 us` warm) and `985.2 us` `T=16`. Synthesizing the deterministic `L = 12` (`4096`-entry) FP16 codebook once at workgroup entry (`buffer.alloca<workgroup>`, `8–32 KiB` LDS, **`0 B` stored on disk**, `2–4 WGs/CU`) eliminates all inner-loop multiplies and delivers **`3.3×–4.6×` faster silicon execution** (`266.2 us` `T=1` / `277.8 us` `T=16` at `4.06b`; `181.6 us` / `258.7 us` at `3.06b`; `160.6 us` / `158.4 us` at `2.06b`; `76.9 us` / `148.5 us` at `1.31b`).
+7. **Coalesced `T = 16` FP16 WMMA16 Layout (`[M/16, k_blk, word, 16]`) + Unscaled Inner Accumulation:**
+   The legacy `[M, k_blk, word]` layout forced 2048-byte strides between adjacent lanes in `vector.mma`. Repacking weights so the 16 `N`-tile rows sit in the innermost dimension (`[M/16, k_blk, word, 16]`, 64-byte coalesced per half-wave) and applying micro-block scales at the `k = 128` boundary rather than inside every `k = 16` step accelerated coalesced `BF16` WMMA16 `2.13×` (`1618.6 → 759.3 us`, `176.8 GB/s`) and unlocked **`7.73–14.46 TF/s`** across `PermNF4`, `BitForge-FP4`, and `SelfSynth-LDS` (`2.73×–5.11×` faster than coalesced `BF16`, `8.4×–15.7×` faster than `Q4_0`).
+8. **`2 rows/wave` (`1024 WGs`) vs. `4 rows/wave` (`512 WGs`) Occupancy Crossover:**
+   At `M = 8192 × K = 8192` (`workgroup_size = 128`), `2 rows/wave` beats `4 rows/wave` by **20–39%** on cold DRAM for `2.06–4.125 bpw` GEMV (`SelfSynth 4.06b`: `266.2` vs `400.3 us`; `3.06b`: `181.6` vs `228.6 us`; `PermNF4`: `328.4` vs `456.3 us`) due to lower VGPR pressure and 2× higher workgroup count. At ultra-low bitrates (`1.31–1.56 bpw`), where each row consumes very few words and VGPR usage is minimal, `4 rows/wave` wins (`SelfSynth 1.56b`: `117.0` vs `134.8 us`; `SelfSynth-V4 1.31b`: **`76.9 us`** / `143.3 GB/s`).
+9. **Retain `g = 128` `E4M3FN` Micro-Scales Under Block-GPTQ:**
+   Even on `Smooth+WHT`-rotated weights, coarsening scales from `g = 128` (`+0.0625 bpw`) to `per-blk512` (`+0.0156 bpw`) degrades `Qwen3-0.6B` `DualPerm 4.0b` `ΔPPL` from **`+1.79%`** (`26.719`) to **`+6.33%`** (`27.910`), because Block-GPTQ error propagation amplifies local variance swings across column blocks.
