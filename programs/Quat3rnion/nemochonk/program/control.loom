@@ -697,6 +697,7 @@ global.rodata.def @m_tool_res_close = bytes("5b2f544f4f4c5f524553554c54535d")
 func.def @m_model_settings(%request: buffer) -> (buffer) {
   %zero64 = scalar.constant 0 : i64
   %string_type = scalar.constant 0 : i64
+  %object_type = scalar.constant 2 : i64
   %req_bytes = buffer.length %request
   %req_len = index.cast %req_bytes : offset to i64
   %effort_key = global.load @effort_key : buffer
@@ -704,7 +705,9 @@ func.def @m_model_settings(%request: buffer) -> (buffer) {
   %empty = global.load @empty : buffer
 
   %fk, %bk, %lk, %tk = func.call @json_lookup(%request, %zero64, %req_len, %kwargs_key) : (buffer, i64, i64, buffer) -> (i1, i64, i64, i64)
-  %eff0 = scf.if %fk -> (buffer) {
+  %tk_obj = scalar.cmpi eq, %tk, %object_type : i64
+  %has_kwargs = scalar.andi %fk, %tk_obj : i1
+  %eff0 = scf.if %has_kwargs -> (buffer) {
     %f2, %b2, %l2, %t2 = func.call @json_lookup(%request, %bk, %lk, %effort_key) : (buffer, i64, i64, buffer) -> (i1, i64, i64, i64)
     %is_s = scalar.cmpi eq, %t2, %string_type : i64
     %ok = scalar.andi %f2, %is_s : i1
@@ -951,14 +954,764 @@ func.def public @chat_end(%state: i64) -> (buffer, i64) {
   func.return %empty, %start_state : buffer, i64
 }
 
+// Strict RFC 8259 JSON validator (with UTF-8, surrogate-pair, and depth < 128 checks) so
+// @parse_tools rejects balanced-brace malformed JSON and @render_tool never aborts on @compact.
+func.def @nc_json_skip_ws(%src: buffer, %pos: offset, %len: offset) -> (offset) {
+  %c1 = index.constant 1 : offset
+  %sp = scalar.constant 32 : i32
+  %tb = scalar.constant 9 : i32
+  %nl = scalar.constant 10 : i32
+  %cr = scalar.constant 13 : i32
+  %false = scalar.constant false : i1
+  %out = scf.while(%p = %pos : offset) -> (offset) {
+    %lt = index.cmp ult, %p, %len : offset
+    %is_ws = scf.if %lt -> (i1) {
+      %b = buffer.load.i8.u %src[%p]
+      %w0 = scalar.cmpi eq, %b, %sp : i32
+      %w1 = scalar.cmpi eq, %b, %tb : i32
+      %w2 = scalar.cmpi eq, %b, %nl : i32
+      %w3 = scalar.cmpi eq, %b, %cr : i32
+      %wa = scalar.ori %w0, %w1 : i1
+      %wb = scalar.ori %w2, %w3 : i1
+      %w = scalar.ori %wa, %wb : i1
+      scf.yield %w : i1
+    } else {
+      scf.yield %false : i1
+    }
+    scf.condition %is_ws, %p : i1, offset
+  } do(%p: offset) {
+    %np = index.add %p, %c1 : offset
+    scf.yield %np : offset
+  }
+  func.return %out : offset
+}
+
+func.def @nc_json_hex4(%src: buffer, %pos: offset, %len: offset) -> (i1, i32) {
+  %c0 = index.constant 0 : offset
+  %c1 = index.constant 1 : offset
+  %c4 = index.constant 4 : offset
+  %z32 = scalar.constant 0 : i32
+  %c4_32 = scalar.constant 4 : i32
+  %d0 = scalar.constant 48 : i32
+  %d9 = scalar.constant 57 : i32
+  %uA = scalar.constant 65 : i32
+  %uF = scalar.constant 70 : i32
+  %la = scalar.constant 97 : i32
+  %lf = scalar.constant 102 : i32
+  %offA = scalar.constant 55 : i32
+  %offa = scalar.constant 87 : i32
+  %true = scalar.constant true : i1
+  %false = scalar.constant false : i1
+  %end = index.add %pos, %c4 : offset
+  %fits = index.cmp ule, %end, %len : offset
+  %ok, %val = scf.if %fits -> (i1, i32) {
+    %fi, %fok, %fval = scf.while(%i = %c0 : offset, %o = %true : i1, %acc = %z32 : i32) -> (offset, i1, i32) {
+      %lt = index.cmp ult, %i, %c4 : offset
+      %go = scalar.andi %lt, %o : i1
+      scf.condition %go, %i, %o, %acc : i1, offset, i1, i32
+    } do(%i: offset, %o: i1, %acc: i32) {
+      %at = index.add %pos, %i : offset
+      %b = buffer.load.i8.u %src[%at]
+      %ge0 = scalar.cmpi uge, %b, %d0 : i32
+      %le9 = scalar.cmpi ule, %b, %d9 : i32
+      %is_d = scalar.andi %ge0, %le9 : i1
+      %geA = scalar.cmpi uge, %b, %uA : i32
+      %leF = scalar.cmpi ule, %b, %uF : i32
+      %is_u = scalar.andi %geA, %leF : i1
+      %gea = scalar.cmpi uge, %b, %la : i32
+      %lef = scalar.cmpi ule, %b, %lf : i32
+      %is_l = scalar.andi %gea, %lef : i1
+      %is_ul = scalar.ori %is_u, %is_l : i1
+      %is_h = scalar.ori %is_d, %is_ul : i1
+      %vd = scalar.subi %b, %d0 : i32
+      %vu = scalar.subi %b, %offA : i32
+      %vl = scalar.subi %b, %offa : i32
+      %v1 = scf.select %is_u, %vu, %vl : i32
+      %v = scf.select %is_d, %vd, %v1 : i32
+      %shifted = scalar.shli %acc, %c4_32 : i32
+      %nacc = scalar.ori %shifted, %v : i32
+      %ni = index.add %i, %c1 : offset
+      scf.yield %ni, %is_h, %nacc : offset, i1, i32
+    }
+    scf.yield %fok, %fval : i1, i32
+  } else {
+    scf.yield %false, %z32 : i1, i32
+  }
+  func.return %ok, %val : i1, i32
+}
+
+func.def @nc_json_scan_string(%src: buffer, %pos: offset, %len: offset) -> (i1, offset) {
+  %c1 = index.constant 1 : offset
+  %c2 = index.constant 2 : offset
+  %c3 = index.constant 3 : offset
+  %c4 = index.constant 4 : offset
+  %c6 = index.constant 6 : offset
+  %c7 = index.constant 7 : offset
+  %c8 = index.constant 8 : offset
+  %c12 = index.constant 12 : offset
+  %qt = scalar.constant 34 : i32
+  %bs = scalar.constant 92 : i32
+  %sl = scalar.constant 47 : i32
+  %ch_b = scalar.constant 98 : i32
+  %ch_f = scalar.constant 102 : i32
+  %ch_n = scalar.constant 110 : i32
+  %ch_r = scalar.constant 114 : i32
+  %ch_t = scalar.constant 116 : i32
+  %ch_u = scalar.constant 117 : i32
+  %sp = scalar.constant 32 : i32
+  %c128 = scalar.constant 128 : i32
+  %c143 = scalar.constant 143 : i32
+  %c144 = scalar.constant 144 : i32
+  %c159 = scalar.constant 159 : i32
+  %c160 = scalar.constant 160 : i32
+  %c191 = scalar.constant 191 : i32
+  %c194 = scalar.constant 194 : i32
+  %c223 = scalar.constant 223 : i32
+  %c224 = scalar.constant 224 : i32
+  %c237 = scalar.constant 237 : i32
+  %c239 = scalar.constant 239 : i32
+  %c240 = scalar.constant 240 : i32
+  %c244 = scalar.constant 244 : i32
+  %hi_lo = scalar.constant 55296 : i32
+  %hi_hi = scalar.constant 56319 : i32
+  %lo_lo = scalar.constant 56320 : i32
+  %lo_hi = scalar.constant 57343 : i32
+  %true = scalar.constant true : i1
+  %false = scalar.constant false : i1
+
+  %has_open = index.cmp ult, %pos, %len : offset
+  %starts_qt = scf.if %has_open -> (i1) {
+    %b0 = buffer.load.i8.u %src[%pos]
+    %eq = scalar.cmpi eq, %b0, %qt : i32
+    scf.yield %eq : i1
+  } else {
+    scf.yield %false : i1
+  }
+  %res_ok, %res_pos = scf.if %starts_qt -> (i1, offset) {
+    %p0 = index.add %pos, %c1 : offset
+    %fp, %fok, %fdone = scf.while(%p = %p0 : offset, %ok = %true : i1, %done = %false : i1) -> (offset, i1, i1) {
+      %lt = index.cmp ult, %p, %len : offset
+      %not_done = scalar.cmpi eq, %done, %false : i1
+      %active = scalar.andi %ok, %not_done : i1
+      %go = scalar.andi %lt, %active : i1
+      scf.condition %go, %p, %ok, %done : i1, offset, i1, i1
+    } do(%p: offset, %ok: i1, %done: i1) {
+      %b = buffer.load.i8.u %src[%p]
+      %is_qt = scalar.cmpi eq, %b, %qt : i32
+      %np, %nok, %ndone = scf.if %is_qt -> (offset, i1, i1) {
+        %after = index.add %p, %c1 : offset
+        scf.yield %after, %true, %true : offset, i1, i1
+      } else {
+        %is_ctrl = scalar.cmpi ult, %b, %sp : i32
+        %np1, %nok1 = scf.if %is_ctrl -> (offset, i1) {
+          scf.yield %p, %false : offset, i1
+        } else {
+          %is_bs = scalar.cmpi eq, %b, %bs : i32
+          %np2, %nok2 = scf.if %is_bs -> (offset, i1) {
+            %e_at = index.add %p, %c1 : offset
+            %has_e = index.cmp ult, %e_at, %len : offset
+            %ep, %eok = scf.if %has_e -> (offset, i1) {
+              %ec = buffer.load.i8.u %src[%e_at]
+              %is_u = scalar.cmpi eq, %ec, %ch_u : i32
+              %ep1, %eok1 = scf.if %is_u -> (offset, i1) {
+                %h_at = index.add %p, %c2 : offset
+                %h_ok, %h_val = func.call @nc_json_hex4(%src, %h_at, %len) : (buffer, offset, offset) -> (i1, i32)
+                %up, %uok = scf.if %h_ok -> (offset, i1) {
+                  %ge_lo = scalar.cmpi uge, %h_val, %lo_lo : i32
+                  %le_lo = scalar.cmpi ule, %h_val, %lo_hi : i32
+                  %is_lone_lo = scalar.andi %ge_lo, %le_lo : i1
+                  %up1, %uok1 = scf.if %is_lone_lo -> (offset, i1) {
+                    scf.yield %p, %false : offset, i1
+                  } else {
+                    %ge_hi = scalar.cmpi uge, %h_val, %hi_lo : i32
+                    %le_hi = scalar.cmpi ule, %h_val, %hi_hi : i32
+                    %is_hi = scalar.andi %ge_hi, %le_hi : i1
+                    %up2, %uok2 = scf.if %is_hi -> (offset, i1) {
+                      %end12 = index.add %p, %c12 : offset
+                      %fits12 = index.cmp ule, %end12, %len : offset
+                      %sp2, %sok2 = scf.if %fits12 -> (offset, i1) {
+                        %bs2_at = index.add %p, %c6 : offset
+                        %u2_at = index.add %p, %c7 : offset
+                        %h2_at = index.add %p, %c8 : offset
+                        %bs2 = buffer.load.i8.u %src[%bs2_at]
+                        %u2 = buffer.load.i8.u %src[%u2_at]
+                        %bs2_ok = scalar.cmpi eq, %bs2, %bs : i32
+                        %u2_ok = scalar.cmpi eq, %u2, %ch_u : i32
+                        %pfx2 = scalar.andi %bs2_ok, %u2_ok : i1
+                        %h2_ok, %h2_val = func.call @nc_json_hex4(%src, %h2_at, %len) : (buffer, offset, offset) -> (i1, i32)
+                        %ge2 = scalar.cmpi uge, %h2_val, %lo_lo : i32
+                        %le2 = scalar.cmpi ule, %h2_val, %lo_hi : i32
+                        %is_lo2 = scalar.andi %ge2, %le2 : i1
+                        %pair0 = scalar.andi %pfx2, %h2_ok : i1
+                        %pair_ok = scalar.andi %pair0, %is_lo2 : i1
+                        scf.yield %end12, %pair_ok : offset, i1
+                      } else {
+                        scf.yield %p, %false : offset, i1
+                      }
+                      scf.yield %sp2, %sok2 : offset, i1
+                    } else {
+                      %end6 = index.add %p, %c6 : offset
+                      scf.yield %end6, %true : offset, i1
+                    }
+                    scf.yield %up2, %uok2 : offset, i1
+                  }
+                  scf.yield %up1, %uok1 : offset, i1
+                } else {
+                  scf.yield %p, %false : offset, i1
+                }
+                scf.yield %up, %uok : offset, i1
+              } else {
+                %e0 = scalar.cmpi eq, %ec, %qt : i32
+                %e1 = scalar.cmpi eq, %ec, %bs : i32
+                %e2 = scalar.cmpi eq, %ec, %sl : i32
+                %e3 = scalar.cmpi eq, %ec, %ch_b : i32
+                %e4 = scalar.cmpi eq, %ec, %ch_f : i32
+                %e5 = scalar.cmpi eq, %ec, %ch_n : i32
+                %e6 = scalar.cmpi eq, %ec, %ch_r : i32
+                %e7 = scalar.cmpi eq, %ec, %ch_t : i32
+                %ea = scalar.ori %e0, %e1 : i1
+                %eb = scalar.ori %e2, %e3 : i1
+                %ec1 = scalar.ori %e4, %e5 : i1
+                %ed = scalar.ori %e6, %e7 : i1
+                %e_ab = scalar.ori %ea, %eb : i1
+                %e_cd = scalar.ori %ec1, %ed : i1
+                %e_valid = scalar.ori %e_ab, %e_cd : i1
+                %end2 = index.add %p, %c2 : offset
+                scf.yield %end2, %e_valid : offset, i1
+              }
+              scf.yield %ep1, %eok1 : offset, i1
+            } else {
+              scf.yield %p, %false : offset, i1
+            }
+            scf.yield %ep, %eok : offset, i1
+          } else {
+            %is_ascii = scalar.cmpi ult, %b, %c128 : i32
+            %np3, %nok3 = scf.if %is_ascii -> (offset, i1) {
+              %end1 = index.add %p, %c1 : offset
+              scf.yield %end1, %true : offset, i1
+            } else {
+              // Validate multi-byte UTF-8 sequence to match iree_unicode_utf8_validate.
+              %ge_c2 = scalar.cmpi uge, %b, %c194 : i32
+              %le_df = scalar.cmpi ule, %b, %c223 : i32
+              %is_u2 = scalar.andi %ge_c2, %le_df : i1
+              %up_utf, %uok_utf = scf.if %is_u2 -> (offset, i1) {
+                %end2 = index.add %p, %c2 : offset
+                %fits2 = index.cmp ule, %end2, %len : offset
+                %u2_ok = scf.if %fits2 -> (i1) {
+                  %a1 = index.add %p, %c1 : offset
+                  %b1 = buffer.load.i8.u %src[%a1]
+                  %g = scalar.cmpi uge, %b1, %c128 : i32
+                  %l = scalar.cmpi ule, %b1, %c191 : i32
+                  %c = scalar.andi %g, %l : i1
+                  scf.yield %c : i1
+                } else {
+                  scf.yield %false : i1
+                }
+                scf.yield %end2, %u2_ok : offset, i1
+              } else {
+                %ge_e0 = scalar.cmpi uge, %b, %c224 : i32
+                %le_ef = scalar.cmpi ule, %b, %c239 : i32
+                %is_u3 = scalar.andi %ge_e0, %le_ef : i1
+                %up_34, %uok_34 = scf.if %is_u3 -> (offset, i1) {
+                  %end3 = index.add %p, %c3 : offset
+                  %fits3 = index.cmp ule, %end3, %len : offset
+                  %u3_ok = scf.if %fits3 -> (i1) {
+                    %a1 = index.add %p, %c1 : offset
+                    %a2 = index.add %p, %c2 : offset
+                    %b1 = buffer.load.i8.u %src[%a1]
+                    %b2 = buffer.load.i8.u %src[%a2]
+                    %is_e0 = scalar.cmpi eq, %b, %c224 : i32
+                    %is_ed = scalar.cmpi eq, %b, %c237 : i32
+                    %lo1 = scf.select %is_e0, %c160, %c128 : i32
+                    %hi1 = scf.select %is_ed, %c159, %c191 : i32
+                    %g1 = scalar.cmpi uge, %b1, %lo1 : i32
+                    %l1 = scalar.cmpi ule, %b1, %hi1 : i32
+                    %ok1 = scalar.andi %g1, %l1 : i1
+                    %g2 = scalar.cmpi uge, %b2, %c128 : i32
+                    %l2 = scalar.cmpi ule, %b2, %c191 : i32
+                    %ok2 = scalar.andi %g2, %l2 : i1
+                    %ok12 = scalar.andi %ok1, %ok2 : i1
+                    scf.yield %ok12 : i1
+                  } else {
+                    scf.yield %false : i1
+                  }
+                  scf.yield %end3, %u3_ok : offset, i1
+                } else {
+                  %ge_f0 = scalar.cmpi uge, %b, %c240 : i32
+                  %le_f4 = scalar.cmpi ule, %b, %c244 : i32
+                  %is_u4 = scalar.andi %ge_f0, %le_f4 : i1
+                  %up_4, %uok_4 = scf.if %is_u4 -> (offset, i1) {
+                    %end4 = index.add %p, %c4 : offset
+                    %fits4 = index.cmp ule, %end4, %len : offset
+                    %u4_ok = scf.if %fits4 -> (i1) {
+                      %a1 = index.add %p, %c1 : offset
+                      %a2 = index.add %p, %c2 : offset
+                      %a3 = index.add %p, %c3 : offset
+                      %b1 = buffer.load.i8.u %src[%a1]
+                      %b2 = buffer.load.i8.u %src[%a2]
+                      %b3 = buffer.load.i8.u %src[%a3]
+                      %is_f0 = scalar.cmpi eq, %b, %c240 : i32
+                      %is_f4 = scalar.cmpi eq, %b, %c244 : i32
+                      %lo1 = scf.select %is_f0, %c144, %c128 : i32
+                      %hi1 = scf.select %is_f4, %c143, %c191 : i32
+                      %g1 = scalar.cmpi uge, %b1, %lo1 : i32
+                      %l1 = scalar.cmpi ule, %b1, %hi1 : i32
+                      %ok1 = scalar.andi %g1, %l1 : i1
+                      %g2 = scalar.cmpi uge, %b2, %c128 : i32
+                      %l2 = scalar.cmpi ule, %b2, %c191 : i32
+                      %ok2 = scalar.andi %g2, %l2 : i1
+                      %g3 = scalar.cmpi uge, %b3, %c128 : i32
+                      %l3 = scalar.cmpi ule, %b3, %c191 : i32
+                      %ok3 = scalar.andi %g3, %l3 : i1
+                      %ok12 = scalar.andi %ok1, %ok2 : i1
+                      %ok123 = scalar.andi %ok12, %ok3 : i1
+                      scf.yield %ok123 : i1
+                    } else {
+                      scf.yield %false : i1
+                    }
+                    scf.yield %end4, %u4_ok : offset, i1
+                  } else {
+                    scf.yield %p, %false : offset, i1
+                  }
+                  scf.yield %up_4, %uok_4 : offset, i1
+                }
+                scf.yield %up_34, %uok_34 : offset, i1
+              }
+              scf.yield %up_utf, %uok_utf : offset, i1
+            }
+            scf.yield %np3, %nok3 : offset, i1
+          }
+          scf.yield %np2, %nok2 : offset, i1
+        }
+        scf.yield %np1, %nok1, %false : offset, i1, i1
+      }
+      scf.yield %np, %nok, %ndone : offset, i1, i1
+    }
+    %both = scalar.andi %fok, %fdone : i1
+    scf.yield %both, %fp : i1, offset
+  } else {
+    scf.yield %false, %pos : i1, offset
+  }
+  func.return %res_ok, %res_pos : i1, offset
+}
+
+func.def @nc_json_scan_digits(%src: buffer, %pos: offset, %len: offset) -> (offset) {
+  %c1 = index.constant 1 : offset
+  %d0 = scalar.constant 48 : i32
+  %d9 = scalar.constant 57 : i32
+  %false = scalar.constant false : i1
+  %out = scf.while(%p = %pos : offset) -> (offset) {
+    %lt = index.cmp ult, %p, %len : offset
+    %is_d = scf.if %lt -> (i1) {
+      %b = buffer.load.i8.u %src[%p]
+      %g = scalar.cmpi uge, %b, %d0 : i32
+      %l = scalar.cmpi ule, %b, %d9 : i32
+      %d = scalar.andi %g, %l : i1
+      scf.yield %d : i1
+    } else {
+      scf.yield %false : i1
+    }
+    scf.condition %is_d, %p : i1, offset
+  } do(%p: offset) {
+    %np = index.add %p, %c1 : offset
+    scf.yield %np : offset
+  }
+  func.return %out : offset
+}
+
+func.def @nc_json_scan_number(%src: buffer, %pos: offset, %len: offset) -> (i1, offset) {
+  %c1 = index.constant 1 : offset
+  %minus = scalar.constant 45 : i32
+  %plus = scalar.constant 43 : i32
+  %dot = scalar.constant 46 : i32
+  %d0 = scalar.constant 48 : i32
+  %d1 = scalar.constant 49 : i32
+  %d9 = scalar.constant 57 : i32
+  %ch_e = scalar.constant 101 : i32
+  %ch_E = scalar.constant 69 : i32
+  %true = scalar.constant true : i1
+  %false = scalar.constant false : i1
+
+  %has0 = index.cmp ult, %pos, %len : offset
+  %p1 = scf.if %has0 -> (offset) {
+    %b0 = buffer.load.i8.u %src[%pos]
+    %is_m = scalar.cmpi eq, %b0, %minus : i32
+    %inc = index.add %pos, %c1 : offset
+    %n = scf.select %is_m, %inc, %pos : offset
+    scf.yield %n : offset
+  } else {
+    scf.yield %pos : offset
+  }
+  %has_int = index.cmp ult, %p1, %len : offset
+  %int_ok, %p2 = scf.if %has_int -> (i1, offset) {
+    %bi = buffer.load.i8.u %src[%p1]
+    %is_zero = scalar.cmpi eq, %bi, %d0 : i32
+    %i_ok, %i_end = scf.if %is_zero -> (i1, offset) {
+      %after0 = index.add %p1, %c1 : offset
+      scf.yield %true, %after0 : i1, offset
+    } else {
+      %g1 = scalar.cmpi uge, %bi, %d1 : i32
+      %l9 = scalar.cmpi ule, %bi, %d9 : i32
+      %is_19 = scalar.andi %g1, %l9 : i1
+      %d_end = scf.if %is_19 -> (offset) {
+        %p1_next = index.add %p1, %c1 : offset
+        %end_d = func.call @nc_json_scan_digits(%src, %p1_next, %len) : (buffer, offset, offset) -> (offset)
+        scf.yield %end_d : offset
+      } else {
+        scf.yield %p1 : offset
+      }
+      scf.yield %is_19, %d_end : i1, offset
+    }
+    scf.yield %i_ok, %i_end : i1, offset
+  } else {
+    scf.yield %false, %p1 : i1, offset
+  }
+
+  %frac_ok, %p3 = scf.if %int_ok -> (i1, offset) {
+    %has_f = index.cmp ult, %p2, %len : offset
+    %f_ok, %f_end = scf.if %has_f -> (i1, offset) {
+      %bf = buffer.load.i8.u %src[%p2]
+      %is_dot = scalar.cmpi eq, %bf, %dot : i32
+      %f2_ok, %f2_end = scf.if %is_dot -> (i1, offset) {
+        %after_dot = index.add %p2, %c1 : offset
+        %end_f = func.call @nc_json_scan_digits(%src, %after_dot, %len) : (buffer, offset, offset) -> (offset)
+        %got_f = index.cmp ugt, %end_f, %after_dot : offset
+        scf.yield %got_f, %end_f : i1, offset
+      } else {
+        scf.yield %true, %p2 : i1, offset
+      }
+      scf.yield %f2_ok, %f2_end : i1, offset
+    } else {
+      scf.yield %true, %p2 : i1, offset
+    }
+    scf.yield %f_ok, %f_end : i1, offset
+  } else {
+    scf.yield %false, %p2 : i1, offset
+  }
+
+  %exp_ok, %p4 = scf.if %frac_ok -> (i1, offset) {
+    %has_e = index.cmp ult, %p3, %len : offset
+    %e_ok, %e_end = scf.if %has_e -> (i1, offset) {
+      %be = buffer.load.i8.u %src[%p3]
+      %is_el = scalar.cmpi eq, %be, %ch_e : i32
+      %is_eu = scalar.cmpi eq, %be, %ch_E : i32
+      %is_e = scalar.ori %is_el, %is_eu : i1
+      %e2_ok, %e2_end = scf.if %is_e -> (i1, offset) {
+        %after_e = index.add %p3, %c1 : offset
+        %has_s = index.cmp ult, %after_e, %len : offset
+        %after_s = scf.if %has_s -> (offset) {
+          %bs = buffer.load.i8.u %src[%after_e]
+          %is_pl = scalar.cmpi eq, %bs, %plus : i32
+          %is_mi = scalar.cmpi eq, %bs, %minus : i32
+          %is_sg = scalar.ori %is_pl, %is_mi : i1
+          %after_sg = index.add %after_e, %c1 : offset
+          %ns = scf.select %is_sg, %after_sg, %after_e : offset
+          scf.yield %ns : offset
+        } else {
+          scf.yield %after_e : offset
+        }
+        %end_e = func.call @nc_json_scan_digits(%src, %after_s, %len) : (buffer, offset, offset) -> (offset)
+        %got_e = index.cmp ugt, %end_e, %after_s : offset
+        scf.yield %got_e, %end_e : i1, offset
+      } else {
+        scf.yield %true, %p3 : i1, offset
+      }
+      scf.yield %e2_ok, %e2_end : i1, offset
+    } else {
+      scf.yield %true, %p3 : i1, offset
+    }
+    scf.yield %e_ok, %e_end : i1, offset
+  } else {
+    scf.yield %false, %p3 : i1, offset
+  }
+  func.return %exp_ok, %p4 : i1, offset
+}
+
+func.def @nc_is_valid_json(%src: buffer) -> (i1) {
+  %c0 = index.constant 0 : offset
+  %c1 = index.constant 1 : offset
+  %c2 = index.constant 2 : offset
+  %c3 = index.constant 3 : offset
+  %c4 = index.constant 4 : offset
+  %c5 = index.constant 5 : offset
+  %max_depth = index.constant 128 : offset
+  %z32 = scalar.constant 0 : i32
+  %o32 = scalar.constant 1 : i32
+  %t32 = scalar.constant 2 : i32
+  %lbrace = scalar.constant 123 : i32
+  %rbrace = scalar.constant 125 : i32
+  %lbrack = scalar.constant 91 : i32
+  %rbrack = scalar.constant 93 : i32
+  %comma = scalar.constant 44 : i32
+  %colon = scalar.constant 58 : i32
+  %qt = scalar.constant 34 : i32
+  %minus = scalar.constant 45 : i32
+  %d0 = scalar.constant 48 : i32
+  %d9 = scalar.constant 57 : i32
+  %ch_t = scalar.constant 116 : i32
+  %ch_r = scalar.constant 114 : i32
+  %ch_u = scalar.constant 117 : i32
+  %ch_e = scalar.constant 101 : i32
+  %ch_f = scalar.constant 102 : i32
+  %ch_a = scalar.constant 97 : i32
+  %ch_l = scalar.constant 108 : i32
+  %ch_s = scalar.constant 115 : i32
+  %ch_n = scalar.constant 110 : i32
+  %true = scalar.constant true : i1
+  %false = scalar.constant false : i1
+
+  %len = buffer.length %src
+  %stack = buffer.alloca<private> align(1) %max_depth : buffer
+  %start = func.call @nc_json_skip_ws(%src, %c0, %len) : (buffer, offset, offset) -> (offset)
+
+  // state: 0 = expect value, 1 = after value, 2 = expect object key
+  %fp, %fd, %fst, %fok, %fdone = scf.while(%p = %start : offset, %depth = %c0 : offset, %st = %z32 : i32, %ok = %true : i1, %done = %false : i1) -> (offset, offset, i32, i1, i1) {
+    %not_done = scalar.cmpi eq, %done, %false : i1
+    %go = scalar.andi %ok, %not_done : i1
+    scf.condition %go, %p, %depth, %st, %ok, %done : i1, offset, offset, i32, i1, i1
+  } do(%p: offset, %depth: offset, %st: i32, %ok: i1, %done: i1) {
+    %is_val = scalar.cmpi eq, %st, %z32 : i32
+    %np, %nd, %nst, %nok, %ndone = scf.if %is_val -> (offset, offset, i32, i1, i1) {
+      %has_ch = index.cmp ult, %p, %len : offset
+      %vp, %vd, %vst, %vok = scf.if %has_ch -> (offset, offset, i32, i1) {
+        %b = buffer.load.i8.u %src[%p]
+        %is_lb = scalar.cmpi eq, %b, %lbrace : i32
+        %vp1, %vd1, %vst1, %vok1 = scf.if %is_lb -> (offset, offset, i32, i1) {
+          %room = index.cmp ult, %depth, %max_depth : offset
+          %op, %od, %ost, %ook = scf.if %room -> (offset, offset, i32, i1) {
+            buffer.store.i8 %z32, %stack[%depth]
+            %d_push = index.add %depth, %c1 : offset
+            %p_inc = index.add %p, %c1 : offset
+            %p_ws = func.call @nc_json_skip_ws(%src, %p_inc, %len) : (buffer, offset, offset) -> (offset)
+            %has_next = index.cmp ult, %p_ws, %len : offset
+            %is_empty_obj = scf.if %has_next -> (i1) {
+              %nb = buffer.load.i8.u %src[%p_ws]
+              %eq = scalar.cmpi eq, %nb, %rbrace : i32
+              scf.yield %eq : i1
+            } else {
+              scf.yield %false : i1
+            }
+            %p_close = index.add %p_ws, %c1 : offset
+            %op1 = scf.select %is_empty_obj, %p_close, %p_ws : offset
+            %od1 = scf.select %is_empty_obj, %depth, %d_push : offset
+            %ost1 = scf.select %is_empty_obj, %o32, %t32 : i32
+            scf.yield %op1, %od1, %ost1, %true : offset, offset, i32, i1
+          } else {
+            scf.yield %p, %depth, %st, %false : offset, offset, i32, i1
+          }
+          scf.yield %op, %od, %ost, %ook : offset, offset, i32, i1
+        } else {
+          %is_lbr = scalar.cmpi eq, %b, %lbrack : i32
+          %vp2, %vd2, %vst2, %vok2 = scf.if %is_lbr -> (offset, offset, i32, i1) {
+            %room = index.cmp ult, %depth, %max_depth : offset
+            %ap, %ad, %ast, %aok = scf.if %room -> (offset, offset, i32, i1) {
+              buffer.store.i8 %o32, %stack[%depth]
+              %d_push = index.add %depth, %c1 : offset
+              %p_inc = index.add %p, %c1 : offset
+              %p_ws = func.call @nc_json_skip_ws(%src, %p_inc, %len) : (buffer, offset, offset) -> (offset)
+              %has_next = index.cmp ult, %p_ws, %len : offset
+              %is_empty_arr = scf.if %has_next -> (i1) {
+                %nb = buffer.load.i8.u %src[%p_ws]
+                %eq = scalar.cmpi eq, %nb, %rbrack : i32
+                scf.yield %eq : i1
+              } else {
+                scf.yield %false : i1
+              }
+              %p_close = index.add %p_ws, %c1 : offset
+              %ap1 = scf.select %is_empty_arr, %p_close, %p_ws : offset
+              %ad1 = scf.select %is_empty_arr, %depth, %d_push : offset
+              %ast1 = scf.select %is_empty_arr, %o32, %z32 : i32
+              scf.yield %ap1, %ad1, %ast1, %true : offset, offset, i32, i1
+            } else {
+              scf.yield %p, %depth, %st, %false : offset, offset, i32, i1
+            }
+            scf.yield %ap, %ad, %ast, %aok : offset, offset, i32, i1
+          } else {
+            %is_qt = scalar.cmpi eq, %b, %qt : i32
+            %vp3, %vok3 = scf.if %is_qt -> (offset, i1) {
+              %sok, %sp = func.call @nc_json_scan_string(%src, %p, %len) : (buffer, offset, offset) -> (i1, offset)
+              scf.yield %sp, %sok : offset, i1
+            } else {
+              %is_m = scalar.cmpi eq, %b, %minus : i32
+              %ge0 = scalar.cmpi uge, %b, %d0 : i32
+              %le9 = scalar.cmpi ule, %b, %d9 : i32
+              %is_d = scalar.andi %ge0, %le9 : i1
+              %is_num = scalar.ori %is_m, %is_d : i1
+              %vp4, %vok4 = scf.if %is_num -> (offset, i1) {
+                %num_ok, %num_p = func.call @nc_json_scan_number(%src, %p, %len) : (buffer, offset, offset) -> (i1, offset)
+                scf.yield %num_p, %num_ok : offset, i1
+              } else {
+                %is_t = scalar.cmpi eq, %b, %ch_t : i32
+                %vp5, %vok5 = scf.if %is_t -> (offset, i1) {
+                  %end4 = index.add %p, %c4 : offset
+                  %fits4 = index.cmp ule, %end4, %len : offset
+                  %tok = scf.if %fits4 -> (i1) {
+                    %a1 = index.add %p, %c1 : offset
+                    %a2 = index.add %p, %c2 : offset
+                    %a3 = index.add %p, %c3 : offset
+                    %b1 = buffer.load.i8.u %src[%a1]
+                    %b2 = buffer.load.i8.u %src[%a2]
+                    %b3 = buffer.load.i8.u %src[%a3]
+                    %c_r = scalar.cmpi eq, %b1, %ch_r : i32
+                    %c_u = scalar.cmpi eq, %b2, %ch_u : i32
+                    %c_e = scalar.cmpi eq, %b3, %ch_e : i32
+                    %ru = scalar.andi %c_r, %c_u : i1
+                    %rue = scalar.andi %ru, %c_e : i1
+                    scf.yield %rue : i1
+                  } else {
+                    scf.yield %false : i1
+                  }
+                  scf.yield %end4, %tok : offset, i1
+                } else {
+                  %is_f = scalar.cmpi eq, %b, %ch_f : i32
+                  %vp6, %vok6 = scf.if %is_f -> (offset, i1) {
+                    %end5 = index.add %p, %c5 : offset
+                    %fits5 = index.cmp ule, %end5, %len : offset
+                    %fok_lit = scf.if %fits5 -> (i1) {
+                      %a1 = index.add %p, %c1 : offset
+                      %a2 = index.add %p, %c2 : offset
+                      %a3 = index.add %p, %c3 : offset
+                      %a4 = index.add %p, %c4 : offset
+                      %b1 = buffer.load.i8.u %src[%a1]
+                      %b2 = buffer.load.i8.u %src[%a2]
+                      %b3 = buffer.load.i8.u %src[%a3]
+                      %b4 = buffer.load.i8.u %src[%a4]
+                      %c_a = scalar.cmpi eq, %b1, %ch_a : i32
+                      %c_l = scalar.cmpi eq, %b2, %ch_l : i32
+                      %c_s = scalar.cmpi eq, %b3, %ch_s : i32
+                      %c_e = scalar.cmpi eq, %b4, %ch_e : i32
+                      %al = scalar.andi %c_a, %c_l : i1
+                      %se = scalar.andi %c_s, %c_e : i1
+                      %alse = scalar.andi %al, %se : i1
+                      scf.yield %alse : i1
+                    } else {
+                      scf.yield %false : i1
+                    }
+                    scf.yield %end5, %fok_lit : offset, i1
+                  } else {
+                    %is_n = scalar.cmpi eq, %b, %ch_n : i32
+                    %vp7, %vok7 = scf.if %is_n -> (offset, i1) {
+                      %end4 = index.add %p, %c4 : offset
+                      %fits4 = index.cmp ule, %end4, %len : offset
+                      %nok_lit = scf.if %fits4 -> (i1) {
+                        %a1 = index.add %p, %c1 : offset
+                        %a2 = index.add %p, %c2 : offset
+                        %a3 = index.add %p, %c3 : offset
+                        %b1 = buffer.load.i8.u %src[%a1]
+                        %b2 = buffer.load.i8.u %src[%a2]
+                        %b3 = buffer.load.i8.u %src[%a3]
+                        %c_u = scalar.cmpi eq, %b1, %ch_u : i32
+                        %c_l1 = scalar.cmpi eq, %b2, %ch_l : i32
+                        %c_l2 = scalar.cmpi eq, %b3, %ch_l : i32
+                        %ul = scalar.andi %c_u, %c_l1 : i1
+                        %ull = scalar.andi %ul, %c_l2 : i1
+                        scf.yield %ull : i1
+                      } else {
+                        scf.yield %false : i1
+                      }
+                      scf.yield %end4, %nok_lit : offset, i1
+                    } else {
+                      scf.yield %p, %false : offset, i1
+                    }
+                    scf.yield %vp7, %vok7 : offset, i1
+                  }
+                  scf.yield %vp6, %vok6 : offset, i1
+                }
+                scf.yield %vp5, %vok5 : offset, i1
+              }
+              scf.yield %vp4, %vok4 : offset, i1
+            }
+            scf.yield %vp3, %depth, %o32, %vok3 : offset, offset, i32, i1
+          }
+          scf.yield %vp2, %vd2, %vst2, %vok2 : offset, offset, i32, i1
+        }
+        scf.yield %vp1, %vd1, %vst1, %vok1 : offset, offset, i32, i1
+      } else {
+        scf.yield %p, %depth, %st, %false : offset, offset, i32, i1
+      }
+      scf.yield %vp, %vd, %vst, %vok, %false : offset, offset, i32, i1, i1
+    } else {
+      %is_key = scalar.cmpi eq, %st, %t32 : i32
+      %kp, %kd, %kst, %kok, %kdone = scf.if %is_key -> (offset, offset, i32, i1, i1) {
+        %s_ok, %after_key = func.call @nc_json_scan_string(%src, %p, %len) : (buffer, offset, offset) -> (i1, offset)
+        %kp1, %kok1 = scf.if %s_ok -> (offset, i1) {
+          %after_ws = func.call @nc_json_skip_ws(%src, %after_key, %len) : (buffer, offset, offset) -> (offset)
+          %has_col = index.cmp ult, %after_ws, %len : offset
+          %col_ok = scf.if %has_col -> (i1) {
+            %cb = buffer.load.i8.u %src[%after_ws]
+            %eq = scalar.cmpi eq, %cb, %colon : i32
+            scf.yield %eq : i1
+          } else {
+            scf.yield %false : i1
+          }
+          %val_p = scf.if %col_ok -> (offset) {
+            %after_col = index.add %after_ws, %c1 : offset
+            %vp_ws = func.call @nc_json_skip_ws(%src, %after_col, %len) : (buffer, offset, offset) -> (offset)
+            scf.yield %vp_ws : offset
+          } else {
+            scf.yield %after_ws : offset
+          }
+          scf.yield %val_p, %col_ok : offset, i1
+        } else {
+          scf.yield %p, %false : offset, i1
+        }
+        scf.yield %kp1, %depth, %z32, %kok1, %false : offset, offset, i32, i1, i1
+      } else {
+        // state == 1 (after value)
+        %p_ws = func.call @nc_json_skip_ws(%src, %p, %len) : (buffer, offset, offset) -> (offset)
+        %at_root = index.cmp eq, %depth, %c0 : offset
+        %ap, %ad, %ast, %aok, %adone = scf.if %at_root -> (offset, offset, i32, i1, i1) {
+          %at_eof = index.cmp eq, %p_ws, %len : offset
+          scf.yield %p_ws, %depth, %st, %at_eof, %true : offset, offset, i32, i1, i1
+        } else {
+          %has_sep = index.cmp ult, %p_ws, %len : offset
+          %ap1, %ad1, %ast1, %aok1 = scf.if %has_sep -> (offset, offset, i32, i1) {
+            %top_idx = index.sub %depth, %c1 : offset
+            %top = buffer.load.i8.u %stack[%top_idx]
+            %b = buffer.load.i8.u %src[%p_ws]
+            %is_obj = scalar.cmpi eq, %top, %z32 : i32
+            %is_cm = scalar.cmpi eq, %b, %comma : i32
+            %ap2, %ad2, %ast2, %aok2 = scf.if %is_cm -> (offset, offset, i32, i1) {
+              %p_inc = index.add %p_ws, %c1 : offset
+              %p_next = func.call @nc_json_skip_ws(%src, %p_inc, %len) : (buffer, offset, offset) -> (offset)
+              %next_st = scf.select %is_obj, %t32, %z32 : i32
+              scf.yield %p_next, %depth, %next_st, %true : offset, offset, i32, i1
+            } else {
+              %want_close = scf.select %is_obj, %rbrace, %rbrack : i32
+              %is_close = scalar.cmpi eq, %b, %want_close : i32
+              %p_close = index.add %p_ws, %c1 : offset
+              scf.yield %p_close, %top_idx, %o32, %is_close : offset, offset, i32, i1
+            }
+            scf.yield %ap2, %ad2, %ast2, %aok2 : offset, offset, i32, i1
+          } else {
+            scf.yield %p_ws, %depth, %st, %false : offset, offset, i32, i1
+          }
+          scf.yield %ap1, %ad1, %ast1, %aok1, %false : offset, offset, i32, i1, i1
+        }
+        scf.yield %ap, %ad, %ast, %aok, %adone : offset, offset, i32, i1, i1
+      }
+      scf.yield %kp, %kd, %kst, %kok, %kdone : offset, offset, i32, i1, i1
+    }
+    scf.yield %np, %nd, %nst, %nok, %ndone : offset, offset, i32, i1, i1
+  }
+  %valid = scalar.andi %fok, %fdone : i1
+  func.return %valid : i1
+}
+
 // Mistral v15 tool call: [TOOL_CALLS]<name>[ARGS]<arguments>
 func.def public @render_tool(%name: buffer, %arguments: buffer, %ordinal: i64) -> (buffer, i64) {
   %tc = global.load @m_tool_calls : buffer
   %ar = global.load @m_args : buffer
-  %comp = func.call @compact(%arguments) : (buffer) -> (buffer)
-  %canon = func.call @tool_canonical(%comp) : (buffer) -> (buffer)
-  %spaced = func.call @json_spaced(%canon) : (buffer) -> (buffer)
-  %rendered = func.call @join4(%tc, %name, %ar, %spaced) : (buffer, buffer, buffer, buffer) -> (buffer)
+  %valid_json = func.call @nc_is_valid_json(%arguments) : (buffer) -> (i1)
+  %formatted = scf.if %valid_json -> (buffer) {
+    %comp = func.call @compact(%arguments) : (buffer) -> (buffer)
+    %canon = func.call @tool_canonical(%comp) : (buffer) -> (buffer)
+    %spaced = func.call @json_spaced(%canon) : (buffer) -> (buffer)
+    scf.yield %spaced : buffer
+  } else {
+    scf.yield %arguments : buffer
+  }
+  %rendered = func.call @join4(%tc, %name, %ar, %formatted) : (buffer, buffer, buffer, buffer) -> (buffer)
   %len_off = buffer.length %rendered
   %len = index.cast %len_off : offset to i64
   func.return %rendered, %len : buffer, i64
@@ -1450,20 +2203,27 @@ func.def public @parse_tools(%schemas: buffer, %response: buffer, %truncated: i6
         %next_tc = func.call @nc_str_find(%response, %tc, %scan_from) : (buffer, buffer, i64) -> (i64)
         %has_next = scalar.cmpi sge, %next_tc, %c0 : i64
         // If response was truncated and this balanced object ends right at EOF with no following call,
-        // keep only balanced objects (unclosed ones already have has_json == false).
-        %ok_call = scalar.andi %has_name, %has_json : i1
-        %ra, %rcnt = scf.if %ok_call -> (buffer, i64) {
+        // keep only balanced, valid RFC 8259 JSON objects (prevents malformed balanced braces from
+        // failing @render_tool -> @compact during chat completion).
+        %ok_span = scalar.andi %has_name, %has_json : i1
+        %ra, %rcnt = scf.if %ok_span -> (buffer, i64) {
           %args_len = scalar.subi %json_end, %args_beg : i64
-          %name_raw = func.call @json_range(%response, %name_beg, %name_len) : (buffer, i64, i64) -> (buffer)
           %args_raw = func.call @json_range(%response, %args_beg, %args_len) : (buffer, i64, i64) -> (buffer)
-          %name_esc = func.call @nc_json_escape(%name_raw) : (buffer) -> (buffer)
-          %args_esc = func.call @nc_json_escape(%args_raw) : (buffer) -> (buffer)
-          %need_cm = scalar.cmpi sgt, %cnt, %c0 : i64
-          %sep = scf.select %need_cm, %cm, %empty : buffer
-          %p1 = func.call @join4(%acc, %sep, %ro, %name_esc) : (buffer, buffer, buffer, buffer) -> (buffer)
-          %p2 = func.call @join4(%p1, %rm, %args_esc, %rc) : (buffer, buffer, buffer, buffer) -> (buffer)
-          %nc = scalar.addi %cnt, %c1 : i64
-          scf.yield %p2, %nc : buffer, i64
+          %valid_args = func.call @nc_is_valid_json(%args_raw) : (buffer) -> (i1)
+          %ra2, %rcnt2 = scf.if %valid_args -> (buffer, i64) {
+            %name_raw = func.call @json_range(%response, %name_beg, %name_len) : (buffer, i64, i64) -> (buffer)
+            %name_esc = func.call @nc_json_escape(%name_raw) : (buffer) -> (buffer)
+            %args_esc = func.call @nc_json_escape(%args_raw) : (buffer) -> (buffer)
+            %need_cm = scalar.cmpi sgt, %cnt, %c0 : i64
+            %sep = scf.select %need_cm, %cm, %empty : buffer
+            %p1 = func.call @join4(%acc, %sep, %ro, %name_esc) : (buffer, buffer, buffer, buffer) -> (buffer)
+            %p2 = func.call @join4(%p1, %rm, %args_esc, %rc) : (buffer, buffer, buffer, buffer) -> (buffer)
+            %nc = scalar.addi %cnt, %c1 : i64
+            scf.yield %p2, %nc : buffer, i64
+          } else {
+            scf.yield %acc, %cnt : buffer, i64
+          }
+          scf.yield %ra2, %rcnt2 : buffer, i64
         } else {
           scf.yield %acc, %cnt : buffer, i64
         }
