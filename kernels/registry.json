@@ -215,9 +215,10 @@
         "@linear.q4_0_gemv_mt1",
         "@linear.q4_0_gemv_mt4",
         "@linear.ggml_q4_0_gemv_r1",
-        "@linear.packed_q4_0_gemv_r1"
+        "@linear.packed_q4_0_gemv_r1",
+        "@linear.packed_q4_0_gemv_r2"
       ],
-      "summary": "Zero-LDS Q4_0 decode/verify GEMV (aligned mt1/mt4, GGML 18-byte r1, and split-d/w packed r1)."
+      "summary": "Zero-LDS Q4_0 decode/verify GEMV (aligned mt1/mt4, GGML 18-byte r1, and split-d/w packed r1/r2)."
     },
     "linear/q4_k": {
       "family": "linear",
@@ -236,6 +237,43 @@
         "@linear.q4_k_gemv_p160_4r"
       ],
       "summary": "GGML Q4_K wave32 decode GEMV: intra-WG Split-K (ks4_2r, ks4_4r) and persistent 160-WG lm_head (p160_4r)."
+    },
+    "linear/q4_k_wmma": {
+      "family": "linear",
+      "status": "ready",
+      "source": "kernels/linear/q4_k_wmma.loom",
+      "dest": "motif/q4_k_wmma.loom",
+      "license": "Apache-2.0",
+      "targets": [
+        "gfx11-generic:wave32",
+        "gfx12-generic:wave32"
+      ],
+      "requires": [],
+      "packer": "kernels/packers/q4_k.py",
+      "templates": [
+        "@linear.q4_k_wmma_m64",
+        "@linear.q4_k_wmma_m128",
+        "@linear.q4_k_wmma_m256"
+      ],
+      "summary": "Dual-target RDNA3 + RDNA4 GGUF Q4_K WMMA prefill GEMM (M=64, 128, 256 tile variants)."
+    },
+    "linear/q6_k_wmma": {
+      "family": "linear",
+      "status": "ready",
+      "source": "kernels/linear/q6_k_wmma.loom",
+      "dest": "motif/q6_k_wmma.loom",
+      "license": "Apache-2.0",
+      "targets": [
+        "gfx11-generic:wave32",
+        "gfx12-generic:wave32"
+      ],
+      "requires": [],
+      "templates": [
+        "@linear.q6_k_wmma_m64",
+        "@linear.q6_k_wmma_m128",
+        "@linear.q6_k_wmma_m256"
+      ],
+      "summary": "Dual-target RDNA3 + RDNA4 GGUF Q6_K WMMA prefill GEMM (M=64, 128, 256 tile variants)."
     },
     "linear/lds12_ht5": {
       "family": "linear",
@@ -300,9 +338,10 @@
       "requires": [],
       "packer": "kernels/packers/vq13.py",
       "templates": [
-        "@linear.vq13_i8_lds_down_dec"
+        "@linear.vq13_i8_lds_down_dec",
+        "@linear.vq13_i8_lds_gate_up_dec"
       ],
-      "summary": "VQ13 (8192x8 signed int8 codebook in 64 KiB LDS, clpr=4, 1024 threads/WG) MoE down-projection."
+      "summary": "VQ13 (8192x8 signed int8 codebook in 64 KiB LDS, 1024 threads/WG) MoE down-proj and fused gate+up+SwiGLU."
     },
     "linear/q8_quant": {
       "family": "linear",
@@ -423,9 +462,10 @@
       ],
       "requires": [],
       "templates": [
-        "@runtime.compact_active_rows"
+        "@runtime.compact_active_rows",
+        "@runtime.compact_verify_rows"
       ],
-      "summary": "Vectorized active-row hidden gather before lm_head to prevent oversized logit buffers in mixed prefill+verify."
+      "summary": "Active-row hidden gather (explicit row_map or meta-driven verify scan) before lm_head in mixed prefill+verify."
     },
     "runtime/ngram6": {
       "family": "runtime",

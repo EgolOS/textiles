@@ -54,3 +54,84 @@ template.def<@runtime.compact_active_rows> device @k_runtime_compact_active_rows
   }
   template.return
 }
+
+// Meta-driven active verify-slot scan + hidden-row gather (DeepSeek/Hy4/NemoChonk verify stage).
+//
+// Scans span metadata records (header 4xi32 + [S, 9]xi32 records: [len, _, _, _, cur, _, flags, _, _])
+// to map each compact slot in [0, slots) to its source token index (all tokens up to 8 for speculative
+// spans with (flags & 4) != 0, or the single tail token cur+len-1 for plain spans), writes orig_idx[slot],
+// and copies hidden[orig_idx, :] -> out[slot, :].
+//
+// Launch contract:
+//   - workgroups = (slots, 1, 1)
+//   - workgroup_size = (256, 1, 1)  (0 B LDS)
+template.decl @runtime.compact_verify_rows(%slots: index, %T: index, %S: index, %hidden: index, %meta: buffer, %norm_in: buffer, %norm_out: buffer, %orig_idx: buffer)
+
+template.def<@runtime.compact_verify_rows> device @k_runtime_compact_verify_rows(%slots_arg: index, %T_arg: index, %S_arg: index, %hidden_arg: index, %meta_a: buffer, %norm_in_a: buffer, %norm_out_a: buffer, %orig_idx_a: buffer) {
+  %meta, %norm_in, %norm_out, %orig_idx = buffer.assume.noalias %meta_a, %norm_in_a, %norm_out_a, %orig_idx_a : buffer, buffer, buffer, buffer
+  %slots = index.assume %slots_arg [range(%slots_arg, 1, 64)] : index
+  %T = index.assume %T_arg [range(%T_arg, 1, 8192)] : index
+  %S = index.assume %S_arg [range(%S_arg, 1, 8192)] : index
+  %hidden = index.assume %hidden_arg [range(%hidden_arg, 256, 32768)] : index
+  %slot_id = kernel.workgroup.id<x> : index
+  %slot = index.assume %slot_id [lt(%slot_id, %slots)] : index
+  %lane = kernel.workitem.id<x> : index
+  %lane_b = index.assume %lane [range(%lane, 0, 255)] : index
+  %o0 = index.constant 0 : offset
+  %o16 = index.constant 16 : offset
+  %hdr = buffer.view %meta[%o0] : buffer -> view<4xi32>
+  %recs = buffer.view %meta[%o16] : buffer -> view<[%S]x9xi32>
+  %nin = buffer.view %norm_in[%o0] : buffer -> view<[%T]x[%hidden]xf32>
+  %nout = buffer.view %norm_out[%o0] : buffer -> view<[%slots]x[%hidden]xf32>
+  %oidx = buffer.view %orig_idx[%o0] : buffer -> view<[%slots]xi32>
+  %cnt32 = view.load %hdr[0] : view<4xi32> -> i32
+  %cnt_b = scalar.assume %cnt32 [range(%cnt32, 0, 8192)] : i32
+  %cnt_i = index.cast %cnt_b : i32 to index
+  %count = index.min %cnt_i, %S : index
+  %c0 = index.constant 0 : index
+  %c1 = index.constant 1 : index
+  %c256 = index.constant 256 : index
+  %slot32 = index.cast %slot : index to i32
+  %z32 = scalar.constant 0 : i32
+  %one32 = scalar.constant 1 : i32
+  %c4_i32 = scalar.constant 4 : i32
+  %c8_i32 = scalar.constant 8 : i32
+  %cm1 = scalar.constant -1 : i32
+  %tok_found, %_acc = scf.for %s = [%c0 to %count step %c1](%found = %cm1 : i32, %off = %z32 : i32) -> (i32, i32) {
+    %sb = index.assume %s [lt(%s, %S)] : index
+    %len = view.load %recs[%sb, 0] : view<[%S]x9xi32> -> i32
+    %cur = view.load %recs[%sb, 4] : view<[%S]x9xi32> -> i32
+    %flags = view.load %recs[%sb, 6] : view<[%S]x9xi32> -> i32
+    %sp_bits = scalar.andi %flags, %c4_i32 : i32
+    %is_sp = scalar.cmpi ne, %sp_bits, %z32 : i32
+    %len_cl = scalar.minui %len, %c8_i32 : i32
+    %take = scf.select %is_sp, %len_cl, %one32 : i32
+    %rel = scalar.subi %slot32, %off : i32
+    %ge = scalar.cmpi sge, %slot32, %off : i32
+    %lt = scalar.cmpi slt, %rel, %take : i32
+    %hit = scalar.andi %ge, %lt : i1
+    %sp_tok = scalar.addi %cur, %rel : i32
+    %lm1 = scalar.subi %len, %one32 : i32
+    %tail_tok = scalar.addi %cur, %lm1 : i32
+    %cand = scf.select %is_sp, %sp_tok, %tail_tok : i32
+    %nf = scf.select %hit, %cand, %found : i32
+    %noff = scalar.addi %off, %take : i32
+    scf.yield %nf, %noff : i32, i32
+  }
+  %is_l0 = index.cmp eq, %lane_b, %c0 : index
+  scf.if %is_l0 {
+    view.store %tok_found, %oidx[%slot] : i32, view<[%slots]xi32>
+  }
+  %valid = scalar.cmpi sge, %tok_found, %z32 : i32
+  scf.if %valid {
+    %tf_b = scalar.assume %tok_found [range(%tok_found, 0, 8191)] : i32
+    %tf_i = index.cast %tf_b : i32 to index
+    %tf = index.assume %tf_i [lt(%tf_i, %T)] : index
+    scf.for %d = [%lane_b to %hidden step %c256] {
+      %db = index.assume %d [lt(%d, %hidden)] : index
+      %v = view.load %nin[%tf, %db] : view<[%T]x[%hidden]xf32> -> f32
+      view.store %v, %nout[%slot, %db] : f32, view<[%slots]x[%hidden]xf32>
+    }
+  }
+  template.return
+}

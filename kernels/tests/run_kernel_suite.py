@@ -1469,6 +1469,357 @@ check.benchmark<@bench_vq13_case> @bench_vq13 {{}}
     }
 
 
+def gen_wave5_case(work: Path) -> dict:
+    rng = np.random.default_rng(501)
+    # 1. Q4_K WMMA (m64, m128, m256) on M=256, K=1024, N=512
+    M_w, K_w, N_w = 256, 1024, 512
+    x_w = rng.normal(0.0, 0.5, size=(M_w, K_w)).astype(np.float32)
+    x_w_f16 = x_w.astype(np.float16)
+    sc_w = np.ones((M_w, 2), dtype=np.float32)  # scale=1.0, inv=1.0
+    w_q4k_f32 = rng.normal(0.0, 0.25, size=(N_w, K_w)).astype(np.float32)
+    w_q4k_raw = q4k_encode_matrix(w_q4k_f32)
+    w_q4k_deq = q4k_decode_matrix(w_q4k_raw, N_w, K_w)
+    ref_q4k_wmma = (x_w_f16.astype(np.float32) @ w_q4k_deq.T).astype(np.float32)
+
+    np.save(work / "w5_x_f16.npy", x_w_f16.view(np.int8).reshape(-1))
+    np.save(work / "w5_sc.npy", sc_w.reshape(-1))
+    np.save(work / "w5_q4k_w.npy", w_q4k_raw.view(np.int8).reshape(-1))
+
+    # 2. Q6_K WMMA (m64) on M=128, K=1024, N=256 (exact 210-byte GGUF Q6_K blocks)
+    M_6, K_6, N_6 = 128, 1024, 256
+    x6_f16 = x_w_f16[:M_6]
+    sc6 = sc_w[:M_6]
+    n_blk6 = K_6 // 256
+    q6_raw = np.zeros((N_6, n_blk6, 210), dtype=np.uint8)
+    ql = rng.integers(0, 256, size=(N_6, n_blk6, 128), dtype=np.uint8)
+    qh = rng.integers(0, 256, size=(N_6, n_blk6, 64), dtype=np.uint8)
+    q6_sc = rng.integers(-16, 17, size=(N_6, n_blk6, 16), dtype=np.int8)
+    q6_d = rng.uniform(0.005, 0.02, size=(N_6, n_blk6)).astype(np.float16)
+    q6_raw[:, :, 0:128] = ql
+    q6_raw[:, :, 128:192] = qh
+    q6_raw[:, :, 192:208] = q6_sc.view(np.uint8)
+    q6_raw[:, :, 208:210] = q6_d.view(np.uint8).reshape(N_6, n_blk6, 2)
+    # Reference Q6_K dequantization
+    w6_deq = np.zeros((N_6, n_blk6, 256), dtype=np.float32)
+    for half in range(2):
+        ql_h = ql[:, :, half * 64 : half * 64 + 64]
+        qh_h = qh[:, :, half * 32 : half * 32 + 32]
+        sc_h = q6_sc[:, :, half * 8 : half * 8 + 8].astype(np.float32)
+        d_f = q6_d.astype(np.float32)[:, :, None]
+        for l in range(32):
+            is_ = l // 16
+            q1 = ((ql_h[:, :, l] & 0xF) | (((qh_h[:, :, l] >> 0) & 3) << 4)).astype(np.int32) - 32
+            q2 = ((ql_h[:, :, l + 32] & 0xF) | (((qh_h[:, :, l] >> 2) & 3) << 4)).astype(np.int32) - 32
+            q3 = ((ql_h[:, :, l] >> 4) | (((qh_h[:, :, l] >> 4) & 3) << 4)).astype(np.int32) - 32
+            q4 = ((ql_h[:, :, l + 32] >> 4) | (((qh_h[:, :, l] >> 6) & 3) << 4)).astype(np.int32) - 32
+            base = half * 128
+            w6_deq[:, :, base + l + 0] = d_f[:, :, 0] * sc_h[:, :, is_ + 0] * q1
+            w6_deq[:, :, base + l + 32] = d_f[:, :, 0] * sc_h[:, :, is_ + 2] * q2
+            w6_deq[:, :, base + l + 64] = d_f[:, :, 0] * sc_h[:, :, is_ + 4] * q3
+            w6_deq[:, :, base + l + 96] = d_f[:, :, 0] * sc_h[:, :, is_ + 6] * q4
+    ref_q6k_wmma = (x6_f16.astype(np.float32) @ w6_deq.reshape(N_6, K_6).T).astype(np.float32)
+    np.save(work / "w5_x6_f16.npy", x6_f16.view(np.int8).reshape(-1))
+    np.save(work / "w5_sc6.npy", sc6.reshape(-1))
+    np.save(work / "w5_q6k_w.npy", q6_raw.view(np.int8).reshape(-1))
+
+    # 3. VQ13 fused gate+up+SwiGLU (4 experts, M_inter=512, K=1024 -> K_blk64=16, K_sb256=4, pairs=4, routes=2)
+    n_exp, M_gu, Kb_gu, Ks_gu, pairs_gu, routes_gu = 4, 512, 16, 4, 4, 2
+    toks_gu = pairs_gu // routes_gu
+    K_gu = Kb_gu * 64
+    cb13 = rng.integers(-64, 65, size=(8192, 8), dtype=np.int8)
+    g_idx = pack_vq13_indices(rng.integers(0, 8192, size=(n_exp, M_gu, Kb_gu, 8), dtype=np.int32))
+    u_idx = pack_vq13_indices(rng.integers(0, 8192, size=(n_exp, M_gu, Kb_gu, 8), dtype=np.int32))
+    g_gains = rng.uniform(0.01, 0.05, size=(n_exp, M_gu)).astype(np.float16)
+    u_gains = rng.uniform(0.01, 0.05, size=(n_exp, M_gu)).astype(np.float16)
+    ids_gu = np.array([1, 3, 0, 2], dtype=np.int32)
+    x_gu = rng.normal(0.0, 0.2, size=(toks_gu, K_gu)).astype(np.float32)
+    wg13 = dequantize_vq13(g_idx, cb13, g_gains)
+    wu13 = dequantize_vq13(u_idx, cb13, u_gains)
+    ref_gu = np.empty((pairs_gu, M_gu), dtype=np.float32)
+    for p in range(pairs_gu):
+        t = p // routes_gu
+        e = ids_gu[p]
+        gv = x_gu[t] @ wg13[e].T
+        uv = x_gu[t] @ wu13[e].T
+        ref_gu[p] = (gv / (1.0 + np.exp(-gv))) * uv
+    np.save(work / "w5_gu_ids.npy", ids_gu)
+    np.save(work / "w5_gu_x.npy", x_gu.reshape(-1))
+    np.save(work / "w5_gu_cb.npy", cb13.reshape(-1))
+    np.save(work / "w5_gu_gidx.npy", g_idx.reshape(-1))
+    np.save(work / "w5_gu_gg.npy", g_gains.view(np.int8).reshape(-1))
+    np.save(work / "w5_gu_uidx.npy", u_idx.reshape(-1))
+    np.save(work / "w5_gu_ug.npy", u_gains.view(np.int8).reshape(-1))
+
+    # 4. Packed split-d/w Q4_0 r2 (2 tokens, M=256, step_b=16, end=3 -> K=3072)
+    M_p, sb_p, en_p = 256, 16, 3
+    sw_p = sb_p * 4
+    wr_p = M_p * en_p * sw_p
+    x_r2 = rng.normal(0.0, 0.4, size=(2, 3072)).astype(np.float32)
+    p_lo0 = rng.integers(0, 16, size=(M_p, en_p, sb_p, 4, 4), dtype=np.uint8)
+    p_hi0 = rng.integers(0, 16, size=(M_p, en_p, sb_p, 4, 4), dtype=np.uint8)
+    p_lo1 = rng.integers(0, 16, size=(M_p, en_p, sb_p, 4, 4), dtype=np.uint8)
+    p_hi1 = rng.integers(0, 16, size=(M_p, en_p, sb_p, 4, 4), dtype=np.uint8)
+    p_codes = np.concatenate([p_lo0 | (p_hi0 << 4), p_lo1 | (p_hi1 << 4)], axis=-1).reshape(wr_p, 8)
+    p_scales = rng.uniform(0.02, 0.2, size=(M_p, en_p, sb_p, 2)).astype(np.float16)
+    p_buf = np.concatenate([p_codes.reshape(-1), p_scales.view(np.uint8).reshape(-1)])
+    v0_w = np.concatenate([p_lo0.astype(np.float32) - 8.0, p_hi0.astype(np.float32) - 8.0], axis=-1)
+    v1_w = np.concatenate([p_lo1.astype(np.float32) - 8.0, p_hi1.astype(np.float32) - 8.0], axis=-1)
+    ref_r2 = np.empty((2, M_p), dtype=np.float32)
+    for t in range(2):
+        xp = x_r2[t].reshape(en_p, 2, sb_p, 2, 4, 4)
+        x0 = np.concatenate([xp[:, 0, :, 0, :, :], xp[:, 0, :, 1, :, :]], axis=-1)
+        x1 = np.concatenate([xp[:, 1, :, 0, :, :], xp[:, 1, :, 1, :, :]], axis=-1)
+        d0 = np.sum(v0_w * x0[None, ...], axis=(-2, -1)) * p_scales[..., 0].astype(np.float32)
+        d1 = np.sum(v1_w * x1[None, ...], axis=(-2, -1)) * p_scales[..., 1].astype(np.float32)
+        ref_r2[t] = np.sum(d0 + d1, axis=(-2, -1)).astype(np.float32)
+    np.save(work / "w5_r2_x.npy", x_r2.reshape(-1))
+    np.save(work / "w5_r2_w.npy", p_buf.view(np.int8))
+
+    # 5. compact_verify_rows (slots=8, T=32, S=3, hidden=512)
+    # span0: plain len=10 cur=0 flags=0 -> tail tok 9
+    # span1: spec  len=4  cur=10 flags=4 -> toks 10,11,12,13
+    # span2: plain len=5  cur=14 flags=0 -> tail tok 18
+    # slots 6,7 -> -1
+    slots_c, T_c, S_c, H_c = 8, 32, 3, 512
+    meta_c = np.zeros(4 + S_c * 9, dtype=np.int32)
+    meta_c[0] = 3
+    recs_c = meta_c[4:].reshape(S_c, 9)
+    recs_c[0, 0], recs_c[0, 4], recs_c[0, 6] = 10, 0, 0
+    recs_c[1, 0], recs_c[1, 4], recs_c[1, 6] = 4, 10, 4
+    recs_c[2, 0], recs_c[2, 4], recs_c[2, 6] = 5, 14, 0
+    nin_c = rng.standard_normal((T_c, H_c)).astype(np.float32)
+    ref_oidx = np.array([9, 10, 11, 12, 13, 18, -1, -1], dtype=np.int32)
+    ref_nout = np.zeros((slots_c, H_c), dtype=np.float32)
+    for si, ti in enumerate(ref_oidx):
+        if ti >= 0:
+            ref_nout[si] = nin_c[ti]
+    np.save(work / "w5_cv_meta.npy", meta_c)
+    np.save(work / "w5_cv_in.npy", nin_c.reshape(-1))
+
+    loom = f"""
+amdgpu.target<gfx11-generic> @test_w5_rdna3
+amdgpu.target<gfx11-generic> @test_w5_w32 {{subgroup_size = 32}}
+
+template.decl @linear.q4_k_wmma_m64(%rows: index, %k: index, %n: index, %x: buffer, %scales: buffer, %w: buffer, %y: buffer)
+template.decl @linear.q4_k_wmma_m128(%rows: index, %k: index, %n: index, %x: buffer, %scales: buffer, %w: buffer, %y: buffer)
+template.decl @linear.q4_k_wmma_m256(%rows: index, %k: index, %n: index, %x: buffer, %scales: buffer, %w: buffer, %y: buffer)
+template.decl @linear.q6_k_wmma_m64(%rows: index, %k: index, %n: index, %x: buffer, %scales: buffer, %w: buffer, %y: buffer)
+template.decl @linear.vq13_i8_lds_gate_up_dec(%pairs: index, %routes: index, %n_exp: index, %M_inter: index, %K_blk64: index, %K_sb256: index, %clamp_bf16: i1, %ids: buffer, %x: buffer, %codebook: buffer, %g_idx: buffer, %g_gains: buffer, %u_idx: buffer, %u_gains: buffer, %mid: buffer)
+template.decl @linear.packed_q4_0_gemv_r2(%M: index, %step_b: index, %end: index, %input: buffer, %weights: buffer, %out: buffer)
+template.decl @runtime.compact_verify_rows(%slots: index, %T: index, %S: index, %hidden: index, %meta: buffer, %norm_in: buffer, %norm_out: buffer, %orig_idx: buffer)
+
+kernel.def target(@test_w5_rdna3) @test_q4k_m64() {{
+  %ox = index.constant {N_w // 64} : index
+  %ry = index.constant {M_w // 64} : index
+  %c1 = index.constant 1 : index
+  %th = index.constant 256 : index
+  kernel.launch.config workgroups(%ox, %ry, %c1) workgroup_size(%th, %c1, %c1) : index
+}} launch(%x: buffer, %sc: buffer, %w: buffer, %y: buffer) {{
+  %r = index.constant {M_w} : index
+  %k = index.constant {K_w} : index
+  %n = index.constant {N_w} : index
+  template.apply<@linear.q4_k_wmma_m64>(%r, %k, %n, %x, %sc, %w, %y) : (index, index, index, buffer, buffer, buffer, buffer)
+  kernel.return
+}}
+
+kernel.def target(@test_w5_rdna3) @test_q4k_m128() {{
+  %ox = index.constant {N_w // 128} : index
+  %ry = index.constant {M_w // 128} : index
+  %c1 = index.constant 1 : index
+  %th = index.constant 256 : index
+  kernel.launch.config workgroups(%ox, %ry, %c1) workgroup_size(%th, %c1, %c1) : index
+}} launch(%x: buffer, %sc: buffer, %w: buffer, %y: buffer) {{
+  %r = index.constant {M_w} : index
+  %k = index.constant {K_w} : index
+  %n = index.constant {N_w} : index
+  template.apply<@linear.q4_k_wmma_m128>(%r, %k, %n, %x, %sc, %w, %y) : (index, index, index, buffer, buffer, buffer, buffer)
+  kernel.return
+}}
+
+kernel.def target(@test_w5_rdna3) @test_q4k_m256() {{
+  %ox = index.constant {N_w // 128} : index
+  %ry = index.constant {M_w // 256} : index
+  %c1 = index.constant 1 : index
+  %th = index.constant 256 : index
+  kernel.launch.config workgroups(%ox, %ry, %c1) workgroup_size(%th, %c1, %c1) : index
+}} launch(%x: buffer, %sc: buffer, %w: buffer, %y: buffer) {{
+  %r = index.constant {M_w} : index
+  %k = index.constant {K_w} : index
+  %n = index.constant {N_w} : index
+  template.apply<@linear.q4_k_wmma_m256>(%r, %k, %n, %x, %sc, %w, %y) : (index, index, index, buffer, buffer, buffer, buffer)
+  kernel.return
+}}
+
+kernel.def target(@test_w5_rdna3) @test_q6k_m64() {{
+  %ox = index.constant {N_6 // 64} : index
+  %ry = index.constant {M_6 // 64} : index
+  %c1 = index.constant 1 : index
+  %th = index.constant 256 : index
+  kernel.launch.config workgroups(%ox, %ry, %c1) workgroup_size(%th, %c1, %c1) : index
+}} launch(%x: buffer, %sc: buffer, %w: buffer, %y: buffer) {{
+  %r = index.constant {M_6} : index
+  %k = index.constant {K_6} : index
+  %n = index.constant {N_6} : index
+  template.apply<@linear.q6_k_wmma_m64>(%r, %k, %n, %x, %sc, %w, %y) : (index, index, index, buffer, buffer, buffer, buffer)
+  kernel.return
+}}
+
+kernel.def target(@test_w5_w32) @test_vq13_gu() {{
+  %wg = index.constant {M_gu // 128} : index
+  %pr = index.constant {pairs_gu} : index
+  %c1 = index.constant 1 : index
+  %th = index.constant 1024 : index
+  kernel.launch.config workgroups(%wg, %pr, %c1) workgroup_size(%th, %c1, %c1) : index
+}} launch(%ids: buffer, %x: buffer, %cb: buffer, %gi: buffer, %gg: buffer, %ui: buffer, %ug: buffer, %mid: buffer) {{
+  %pr = index.constant {pairs_gu} : index
+  %rt = index.constant {routes_gu} : index
+  %ne = index.constant {n_exp} : index
+  %mi = index.constant {M_gu} : index
+  %kb = index.constant {Kb_gu} : index
+  %ks = index.constant {Ks_gu} : index
+  %cl = scalar.constant false : i1
+  template.apply<@linear.vq13_i8_lds_gate_up_dec>(%pr, %rt, %ne, %mi, %kb, %ks, %cl, %ids, %x, %cb, %gi, %gg, %ui, %ug, %mid) : (index, index, index, index, index, index, i1, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+  kernel.return
+}}
+
+kernel.def @test_packed_r2() {{
+  %m = index.constant {M_p} : index
+  %c1 = index.constant 1 : index
+  %th = index.constant {sw_p} : index
+  kernel.launch.config workgroups(%m, %c1, %c1) workgroup_size(%th, %c1, %c1) : index
+}} launch(%x: buffer, %w: buffer, %y: buffer) {{
+  %m = index.constant {M_p} : index
+  %sb = index.constant {sb_p} : index
+  %en = index.constant {en_p} : index
+  template.apply<@linear.packed_q4_0_gemv_r2>(%m, %sb, %en, %x, %w, %y) : (index, index, index, buffer, buffer, buffer)
+  kernel.return
+}}
+
+kernel.def @test_cv_rows() {{
+  %sl = index.constant {slots_c} : index
+  %c1 = index.constant 1 : index
+  %th = index.constant 256 : index
+  kernel.launch.config workgroups(%sl, %c1, %c1) workgroup_size(%th, %c1, %c1) : index
+}} launch(%meta: buffer, %nin: buffer, %nout: buffer, %oidx: buffer) {{
+  %sl = index.constant {slots_c} : index
+  %T = index.constant {T_c} : index
+  %S = index.constant {S_c} : index
+  %H = index.constant {H_c} : index
+  template.apply<@runtime.compact_verify_rows>(%sl, %T, %S, %H, %meta, %nin, %nout, %oidx) : (index, index, index, index, buffer, buffer, buffer, buffer)
+  kernel.return
+}}
+
+check.case public @test_q4k_wmma_parity {{
+  %x = check.file.read.npy path("{work / 'w5_x_f16.npy'}") : tensor<{x_w_f16.nbytes}xi8>
+  %sc = check.file.read.npy path("{work / 'w5_sc.npy'}") : tensor<{sc_w.size}xf32>
+  %w = check.file.read.npy path("{work / 'w5_q4k_w.npy'}") : tensor<{w_q4k_raw.size}xi8>
+  %y64 = check.generate.fill value(0.0) : tensor<{M_w * N_w}xf32>
+  %y128 = check.generate.fill value(0.0) : tensor<{M_w * N_w}xf32>
+  %y256 = check.generate.fill value(0.0) : tensor<{M_w * N_w}xf32>
+  kernel.launch @test_q4k_m64(%x, %sc, %w, %y64) : (tensor<{x_w_f16.nbytes}xi8>, tensor<{sc_w.size}xf32>, tensor<{w_q4k_raw.size}xi8>, tensor<{M_w * N_w}xf32>)
+  kernel.launch @test_q4k_m128(%x, %sc, %w, %y128) : (tensor<{x_w_f16.nbytes}xi8>, tensor<{sc_w.size}xf32>, tensor<{w_q4k_raw.size}xi8>, tensor<{M_w * N_w}xf32>)
+  kernel.launch @test_q4k_m256(%x, %sc, %w, %y256) : (tensor<{x_w_f16.nbytes}xi8>, tensor<{sc_w.size}xf32>, tensor<{w_q4k_raw.size}xi8>, tensor<{M_w * N_w}xf32>)
+  check.file.write.npy value(%y64) path("w5_y64.npy") mode(always) : tensor<{M_w * N_w}xf32>
+  check.file.write.npy value(%y128) path("w5_y128.npy") mode(always) : tensor<{M_w * N_w}xf32>
+  check.file.write.npy value(%y256) path("w5_y256.npy") mode(always) : tensor<{M_w * N_w}xf32>
+  check.return
+}}
+
+check.case public @test_q6k_wmma_parity {{
+  %x = check.file.read.npy path("{work / 'w5_x6_f16.npy'}") : tensor<{x6_f16.nbytes}xi8>
+  %sc = check.file.read.npy path("{work / 'w5_sc6.npy'}") : tensor<{sc6.size}xf32>
+  %w = check.file.read.npy path("{work / 'w5_q6k_w.npy'}") : tensor<{q6_raw.size}xi8>
+  %y = check.generate.fill value(0.0) : tensor<{M_6 * N_6}xf32>
+  kernel.launch @test_q6k_m64(%x, %sc, %w, %y) : (tensor<{x6_f16.nbytes}xi8>, tensor<{sc6.size}xf32>, tensor<{q6_raw.size}xi8>, tensor<{M_6 * N_6}xf32>)
+  check.file.write.npy value(%y) path("w5_y6k.npy") mode(always) : tensor<{M_6 * N_6}xf32>
+  check.return
+}}
+
+check.case public @test_vq13_gu_parity {{
+  %ids = check.file.read.npy path("{work / 'w5_gu_ids.npy'}") : tensor<{pairs_gu}xi32>
+  %x = check.file.read.npy path("{work / 'w5_gu_x.npy'}") : tensor<{toks_gu * K_gu}xf32>
+  %cb = check.file.read.npy path("{work / 'w5_gu_cb.npy'}") : tensor<{8192 * 8}xi8>
+  %gi = check.file.read.npy path("{work / 'w5_gu_gidx.npy'}") : tensor<{g_idx.size}xi32>
+  %gg = check.file.read.npy path("{work / 'w5_gu_gg.npy'}") : tensor<{g_gains.nbytes}xi8>
+  %ui = check.file.read.npy path("{work / 'w5_gu_uidx.npy'}") : tensor<{u_idx.size}xi32>
+  %ug = check.file.read.npy path("{work / 'w5_gu_ug.npy'}") : tensor<{u_gains.nbytes}xi8>
+  %m = check.generate.fill value(0.0) : tensor<{pairs_gu * M_gu}xf32>
+  kernel.launch @test_vq13_gu(%ids, %x, %cb, %gi, %gg, %ui, %ug, %m) : (tensor<{pairs_gu}xi32>, tensor<{toks_gu * K_gu}xf32>, tensor<{8192 * 8}xi8>, tensor<{g_idx.size}xi32>, tensor<{g_gains.nbytes}xi8>, tensor<{u_idx.size}xi32>, tensor<{u_gains.nbytes}xi8>, tensor<{pairs_gu * M_gu}xf32>)
+  check.file.write.npy value(%m) path("w5_gu_out.npy") mode(always) : tensor<{pairs_gu * M_gu}xf32>
+  check.return
+}}
+
+check.case public @test_r2_and_cv_parity {{
+  %x = check.file.read.npy path("{work / 'w5_r2_x.npy'}") : tensor<{x_r2.size}xf32>
+  %w = check.file.read.npy path("{work / 'w5_r2_w.npy'}") : tensor<{p_buf.size}xi8>
+  %y = check.generate.fill value(0.0) : tensor<{2 * M_p}xf32>
+  kernel.launch @test_packed_r2(%x, %w, %y) : (tensor<{x_r2.size}xf32>, tensor<{p_buf.size}xi8>, tensor<{2 * M_p}xf32>)
+  check.file.write.npy value(%y) path("w5_r2_y.npy") mode(always) : tensor<{2 * M_p}xf32>
+
+  %meta = check.file.read.npy path("{work / 'w5_cv_meta.npy'}") : tensor<{meta_c.size}xi32>
+  %nin = check.file.read.npy path("{work / 'w5_cv_in.npy'}") : tensor<{T_c * H_c}xf32>
+  %nout = check.generate.fill value(0.0) : tensor<{slots_c * H_c}xf32>
+  %oidx = check.generate.fill value(-9) : tensor<{slots_c}xi32>
+  kernel.launch @test_cv_rows(%meta, %nin, %nout, %oidx) : (tensor<{meta_c.size}xi32>, tensor<{T_c * H_c}xf32>, tensor<{slots_c * H_c}xf32>, tensor<{slots_c}xi32>)
+  check.file.write.npy value(%nout) path("w5_cv_out.npy") mode(always) : tensor<{slots_c * H_c}xf32>
+  check.file.write.npy value(%oidx) path("w5_cv_oidx.npy") mode(always) : tensor<{slots_c}xi32>
+  check.return
+}}
+
+check.case public @bench_q4k_wmma_case {{
+  %x = check.file.read.npy path("{work / 'w5_x_f16.npy'}") : tensor<{x_w_f16.nbytes}xi8>
+  %sc = check.file.read.npy path("{work / 'w5_sc.npy'}") : tensor<{sc_w.size}xf32>
+  %w = check.file.read.npy path("{work / 'w5_q4k_w.npy'}") : tensor<{w_q4k_raw.size}xi8>
+  %y = check.generate.fill value(0.0) : tensor<{M_w * N_w}xf32>
+  kernel.launch @test_q4k_m256(%x, %sc, %w, %y) : (tensor<{x_w_f16.nbytes}xi8>, tensor<{sc_w.size}xf32>, tensor<{w_q4k_raw.size}xi8>, tensor<{M_w * N_w}xf32>)
+  check.return
+}}
+
+check.benchmark<@bench_q4k_wmma_case> @bench_q4k_wmma {{}}
+"""
+    p = work / "test_wave5.loom"
+    p.write_text(loom, encoding="utf-8")
+
+    def verify() -> str:
+        e64 = float(np.max(np.abs(np.load(work / "w5_y64.npy").reshape(M_w, N_w) - ref_q4k_wmma)))
+        e128 = float(np.max(np.abs(np.load(work / "w5_y128.npy").reshape(M_w, N_w) - ref_q4k_wmma)))
+        e256 = float(np.max(np.abs(np.load(work / "w5_y256.npy").reshape(M_w, N_w) - ref_q4k_wmma)))
+        got_y6k = np.load(work / "w5_y6k.npy").reshape(M_6, N_6)
+        e6k = float(np.max(np.abs(got_y6k - ref_q6k_wmma)))
+        snr6k = 10.0 * np.log10(np.mean(ref_q6k_wmma ** 2) / max(np.mean((got_y6k - ref_q6k_wmma) ** 2), 1e-12))
+        egu = float(np.max(np.abs(np.load(work / "w5_gu_out.npy").reshape(pairs_gu, M_gu) - ref_gu)))
+        er2 = float(np.max(np.abs(np.load(work / "w5_r2_y.npy").reshape(2, M_p) - ref_r2)))
+        got_oidx = np.load(work / "w5_cv_oidx.npy")
+        got_nout = np.load(work / "w5_cv_out.npy").reshape(slots_c, H_c)
+        assert np.array_equal(got_oidx, ref_oidx), f"compact_verify oidx mismatch: {got_oidx} vs {ref_oidx}"
+        assert np.array_equal(got_nout, ref_nout), "compact_verify hidden rows mismatch"
+        assert max(e64, e128, e256) < 0.05 and snr6k > 55.0 and e6k < 0.1 and egu < 2e-3 and er2 < 1e-3, (
+            f"wave5 mismatch: q4k=({e64},{e128},{e256}), q6k={e6k} ({snr6k:.1f} dB), vq13_gu={egu}, r2={er2}"
+        )
+        return f"q4k_wmma=({e64:.3e},{e128:.3e},{e256:.3e}), q6k_wmma={e6k:.3e} ({snr6k:.1f} dB), vq13_gu={egu:.2e}, r2={er2:.2e}, compact_verify=EXACT"
+
+    return {
+        "name": "wave5 (q4_k_wmma + q6_k_wmma + vq13_gu + packed_q4_r2 + compact_verify)",
+        "file": p,
+        "libraries": [
+            REPO_ROOT / "kernels/linear/q4_k_wmma.loom",
+            REPO_ROOT / "kernels/linear/q6_k_wmma.loom",
+            REPO_ROOT / "kernels/linear/vq13.loom",
+            REPO_ROOT / "kernels/linear/q4_0.loom",
+            REPO_ROOT / "kernels/runtime/compact_logits.loom",
+        ],
+        "test_cases": [
+            "@test_q4k_wmma_parity",
+            "@test_q6k_wmma_parity",
+            "@test_vq13_gu_parity",
+            "@test_r2_and_cv_parity",
+        ],
+        "verify": verify,
+        "bytes": x_w_f16.nbytes + w_q4k_raw.size + M_w * N_w * 4,
+        "flops": 2 * M_w * K_w * N_w,
+    }
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--loom-bin", default="/arboretum/zaya-loom.*", help="Path or glob to Loom bin dir")
@@ -1501,6 +1852,7 @@ def main() -> int:
             gen_wave2_systems_case(work),
             gen_wave3_case(work),
             gen_wave4_case(work),
+            gen_wave5_case(work),
         ]
 
         for meta in cases:
