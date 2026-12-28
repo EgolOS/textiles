@@ -46,11 +46,15 @@ def check_tiles(k, columns):
     groups = constants(head)["gx"]
     for body, rows in ((short, limit), (long, 4096)):
         c = constants(body)
-        assert c["bm"] == 2*c["wm"] and c["bn"] == 2*c["wn"]
+        # Read the actual wave spacing, including a shared constant for square tiles.
+        wm = re.search(r"%rbase = index.madd %wy, %(\w+), %mb", body)[1]
+        wn = re.search(r"%cbase = index.madd %wx, %(\w+), %nb", body)[1]
+        assert c["bm"] == 2*c[wm] and c["bn"] == 2*c[wn]
         assert columns % (c["sw"]*c["bn"]) == 0
         assert c["span"]*c["bn"] == columns*c["rows"]
         assert groups*c["bm"]*c["bn"] == rows*columns
-    assert "vector.store" in long
+    stores = re.findall(r"(?:view|vector)\.store \S+, %y\[.*?\] : (?:vector<(\d+)x)?f32", long)
+    assert sum(int(n or 1) for n in stores)*constants(head)["wg"] == c["bm"]*c["bn"]
 
 
 def check_graph(src):

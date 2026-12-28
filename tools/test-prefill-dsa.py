@@ -14,6 +14,34 @@ import tempfile
 LLM = Path(__file__).resolve().parents[1] / "programs/Quat3rnion/nemochonk/program/llm.loom"
 
 
+def check_shared_scratch(src, width):
+    # At the first differing child in two command paths, the parent must be
+    # serial. Checking adjacent users catches every crossing between siblings.
+    body = src.split("scf.if %pp_wide_advance {", 1)[1].split("scf.if %apf_le8 {", 1)[0]
+    stack, previous, users = [], [], []
+    for i, line in enumerate(body.splitlines()):
+        op = line.strip()
+        if op.endswith("{"):
+            assert op in ("command.serial {", "command.concurrent {")
+            stack.append((i, op))
+        elif op == "}":
+            stack.pop()
+        elif re.search(r"%projection_slab\b", op) and not op.startswith("%projection_slab ="):
+            users.append(re.match(r"kernel.launch @(\w+)\(", op)[1])
+            parent = "command.serial {"
+            for a, b in zip(previous, stack):
+                if a != b:
+                    break
+                parent = a[1]
+            assert parent == "command.serial {", users[-2:]
+            previous = stack.copy()
+    assert not stack
+    pairs = list(zip(users[::2], users[1::2], strict=True))
+    assert pairs.count((f"dsa{width}_score_m", f"dsa{width}_select_k")) == 16 * (4096 // width)
+    assert pairs.count(("pp_moe8_w1", "pp_moe8_w2")) == 28
+    assert len(pairs) == 16 * (4096 // width) + 28
+
+
 def check_graph(src):
     sizes = {name: int(size) for name, size in
              re.findall(r"(%\w+) = index.constant (\d+) : offset", src)}
@@ -34,7 +62,12 @@ def check_graph(src):
             (width * 524288 * 2, width * 1048576 * 2) if width == 512
             else (width * 1048576 * 2, width * 1048576 * 4)
         )
-        assert sizes[scratch + "b"] in valid_scratch, (path, width, sizes[scratch + "b"])
+        if path in ("left_apf", "right_apf") and "%projection_slab_bytes" in sizes:
+            scratch = "%projection_slab"
+            assert sizes["%projection_slab_bytes"] >= min(valid_scratch)
+            assert "%projection_slab = buffer.alloca<global> align(256) %projection_slab_bytes" in src
+        else:
+            assert sizes[scratch + "b"] in valid_scratch, (path, width, sizes[scratch + "b"])
         for i in range(0, len(calls), 2):
             (n, op, score), (m, select, top) = calls[i:i+2]
             assert int(n) == int(m) == width and (op, select) == ("score_m", "select_k")
@@ -48,6 +81,8 @@ def check_graph(src):
                                        (ids, "dsa_tk", 8192)):
                 assert views[name] == (prefix + base, start * stride, width * stride), name
     assert len(widths) == 1, "prefill paths disagree on slice width"
+    if "%projection_slab_bytes" in sizes:
+        check_shared_scratch(src, width)
     return width
 
 
