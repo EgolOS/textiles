@@ -197,6 +197,100 @@ class TestCheckBenchmarks(unittest.TestCase):
             self.assertTrue(errs, "expected duplicate Phase 3 row to fail validation")
             self.assertTrue(any("duplicate arm row 'l0_13_sprig150'" in e for e in errs), errs)
 
+    def test_swapping_phase3_narrative_d0_decode_speeds_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            fdir = copy_formats_tree(Path(td))
+            study_path = fdir / "DEEPSEEK_V41_STUDY.md"
+            orig = study_path.read_text(encoding="utf-8")
+
+            # Swap ONLY full40_sprig_mix (28.96 tok/s) and stock_0250 (28.06 tok/s) in Phase 3 narrative
+            mutated = orig.replace(
+                "**`28.96 tok/s` (`34.54 ms/tok`) `d=0` decode** (`+3.2%` faster than `stock_0250` `28.06 tok/s` / `36.01 ms/tok`)",
+                "**`28.06 tok/s` (`34.54 ms/tok`) `d=0` decode** (`+3.2%` faster than `stock_0250` `28.96 tok/s` / `36.01 ms/tok`)",
+                1,
+            )
+            self.assertNotEqual(mutated, orig)
+            study_path.write_text(mutated, encoding="utf-8")
+            errs = cb.check_all(fdir)
+            self.assertTrue(errs, "expected swapped Phase 3 narrative d=0 decode speeds to fail validation")
+
+            study_path.write_text(orig, encoding="utf-8")
+            self.assertEqual(cb.check_all(fdir), [])
+
+    def test_swapping_phase3_narrative_d5_decode_speeds_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            fdir = copy_formats_tree(Path(td))
+            study_path = fdir / "DEEPSEEK_V41_STUDY.md"
+            orig = study_path.read_text(encoding="utf-8")
+
+            mutated = orig.replace(
+                "`d=5` speculative decode measured **`26.15 tok/s`**",
+                "`d=5` speculative decode measured **`27.07 tok/s`**",
+                1,
+            ).replace(
+                "vs `stock_0250` `27.07 tok/s`",
+                "vs `stock_0250` `26.15 tok/s`",
+                1,
+            )
+            self.assertNotEqual(mutated, orig)
+            study_path.write_text(mutated, encoding="utf-8")
+            errs = cb.check_all(fdir)
+            self.assertTrue(errs, "expected swapped Phase 3 narrative d=5 decode speeds to fail validation")
+
+    def test_changing_phase3_narrative_ms_per_tok_without_changing_table_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            fdir = copy_formats_tree(Path(td))
+            study_path = fdir / "DEEPSEEK_V41_STUDY.md"
+            orig = study_path.read_text(encoding="utf-8")
+
+            for old, new in (("34.54 ms/tok", "35.54 ms/tok"), ("36.01 ms/tok", "35.01 ms/tok")):
+                mutated = orig.replace(old, new, 1)
+                self.assertNotEqual(mutated, orig)
+                study_path.write_text(mutated, encoding="utf-8")
+                errs = cb.check_all(fdir)
+                self.assertTrue(errs, f"expected narrative ms/tok mutation {old!r} -> {new!r} to fail validation")
+
+    def test_changing_phase3_narrative_percentage_sign_or_magnitude_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            fdir = copy_formats_tree(Path(td))
+            study_path = fdir / "DEEPSEEK_V41_STUDY.md"
+            orig = study_path.read_text(encoding="utf-8")
+
+            for old, new in (
+                ("(`+3.2%` faster than `stock_0250`", "(`-3.2%` faster than `stock_0250`"),
+                ("(`+3.2%` faster than `stock_0250`", "(`+4.9%` faster than `stock_0250`"),
+                ("(`-3.4%` vs `stock_0250`", "(`+3.4%` vs `stock_0250`"),
+                ("(`-3.4%` vs `stock_0250`", "(`-5.0%` vs `stock_0250`"),
+            ):
+                mutated = orig.replace(old, new, 1)
+                self.assertNotEqual(mutated, orig)
+                study_path.write_text(mutated, encoding="utf-8")
+                errs = cb.check_all(fdir)
+                self.assertTrue(errs, f"expected percentage mutation {old!r} -> {new!r} to fail validation")
+
+            study_path.write_text(orig, encoding="utf-8")
+            self.assertEqual(cb.check_all(fdir), [])
+
+    def test_changing_phase3_narrative_prefill_and_l0_13_perf_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            fdir = copy_formats_tree(Path(td))
+            study_path = fdir / "DEEPSEEK_V41_STUDY.md"
+            orig = study_path.read_text(encoding="utf-8")
+
+            mutated_pf = orig.replace(
+                "1K prefill measured **`611.0 tok/s`** (`vs 684.7 tok/s` stock)",
+                "1K prefill measured **`684.7 tok/s`** (`vs 611.0 tok/s` stock)",
+                1,
+            )
+            self.assertNotEqual(mutated_pf, orig)
+            study_path.write_text(mutated_pf, encoding="utf-8")
+            self.assertTrue(cb.check_all(fdir), "expected swapped Phase 3 narrative prefill to fail validation")
+
+            mutated_l0 = orig.replace("beating stock `d=5` at `27.84 tok/s`", "beating stock `d=5` at `27.07 tok/s`", 1)
+            self.assertNotEqual(mutated_l0, orig)
+            study_path.write_text(mutated_l0, encoding="utf-8")
+            self.assertTrue(cb.check_all(fdir), "expected wrong l0_13_sprig150 narrative d=5 tok/s to fail validation")
+
 
 if __name__ == "__main__":
     unittest.main()

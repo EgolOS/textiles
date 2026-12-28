@@ -512,6 +512,7 @@ def verify_phase2_table(study: str, data_dir: Path, errors: list[str]) -> None:
 
 def verify_phase3_table_and_narrative(study: str, data_dir: Path, errors: list[str]) -> None:
     p3 = load_json(data_dir, "ds41_phase3_0250_summary.json")
+    stock = p3["stock_0250"]
     by_arm = verify_arm_table(
         study,
         "## 6. ",
@@ -526,19 +527,31 @@ def verify_phase3_table_and_narrative(study: str, data_dir: Path, errors: list[s
         v = p3[arm]
         ctx = f"DEEPSEEK_V41_STUDY.md Phase 3[{arm}]"
 
-        m_d0 = re.search(r"([0-9]+\.[0-9]+)\s*\((?:[+-][0-9.]+%,\s*)?([0-9]+\.[0-9]+)\s*ms/t\)", clean_cell(row["`d=0` (tok/s, ms/t)"]))
+        m_d0 = re.search(
+            r"([0-9]+\.[0-9]+)\s*\((?:([+-][0-9]+\.[0-9]+)%,\s*)?([0-9]+\.[0-9]+)\s*ms/t\)",
+            clean_cell(row["`d=0` (tok/s, ms/t)"]),
+        )
         if not m_d0:
             errors.append(f"{ctx}: could not parse d=0 cell {row['`d=0` (tok/s, ms/t)']!r}")
         else:
             check_float_cell(m_d0.group(1), v["d0_tok_s"], 2, f"{ctx} d=0 tok/s", errors)
-            check_float_cell(m_d0.group(2), v["d0_ms_tok"], 2, f"{ctx} d=0 ms/t", errors)
+            if m_d0.group(2) is not None:
+                exp_pct = (v["d0_tok_s"] / stock["d0_tok_s"] - 1.0) * 100.0
+                check_float_cell(m_d0.group(2), exp_pct, 1, f"{ctx} d=0 delta%", errors, allow_signed=True)
+            check_float_cell(m_d0.group(3), v["d0_ms_tok"], 2, f"{ctx} d=0 ms/t", errors)
 
-        m_d5 = re.search(r"([0-9]+\.[0-9]+)\s*\((?:[+-][0-9.]+%,\s*)?([0-9]+\.[0-9]+)\s*ms/t\)", clean_cell(row["`d=5` (tok/s, ms/t)"]))
+        m_d5 = re.search(
+            r"([0-9]+\.[0-9]+)\s*\((?:([+-][0-9]+\.[0-9]+)%,\s*)?([0-9]+\.[0-9]+)\s*ms/t\)",
+            clean_cell(row["`d=5` (tok/s, ms/t)"]),
+        )
         if not m_d5:
             errors.append(f"{ctx}: could not parse d=5 cell {row['`d=5` (tok/s, ms/t)']!r}")
         else:
             check_float_cell(m_d5.group(1), v["d5_tok_s"], 2, f"{ctx} d=5 tok/s", errors)
-            check_float_cell(m_d5.group(2), v["d5_ms_tok"], 2, f"{ctx} d=5 ms/t", errors)
+            if m_d5.group(2) is not None:
+                exp_pct = (v["d5_tok_s"] / stock["d5_tok_s"] - 1.0) * 100.0
+                check_float_cell(m_d5.group(2), exp_pct, 1, f"{ctx} d=5 delta%", errors, allow_signed=True)
+            check_float_cell(m_d5.group(3), v["d5_ms_tok"], 2, f"{ctx} d=5 ms/t", errors)
 
         m_pf = re.search(r"([0-9]+\.[0-9]+)\s+tok/s", clean_cell(row["Prefill 1K (`d=0`)"]))
         if not m_pf:
@@ -584,9 +597,57 @@ def verify_phase3_table_and_narrative(study: str, data_dir: Path, errors: list[s
         errors.append("DEEPSEEK_V41_STUDY.md: missing '### Key Phase 3 Findings' section")
         return
 
+    # Bullet 1: full40_sprig_mix vs stock_0250 throughput & latency narrative
+    b1_match = re.search(r"1\.\s+\*\*Measured System & Throughput Results.*?(?=\n2\.\s+\*\*|\Z)", findings, re.DOTALL)
+    if not b1_match:
+        errors.append("DEEPSEEK_V41_STUDY.md Phase 3 narrative: missing Bullet 1 (Measured System & Throughput Results)")
+    else:
+        b1 = b1_match.group(0)
+        full40 = p3["full40_sprig_mix"]
+        if "`full40_sprig_mix`" not in b1:
+            errors.append("DEEPSEEK_V41_STUDY.md Phase 3 narrative[Bullet 1]: missing `full40_sprig_mix` subject label")
+
+        m_b1_d0 = re.search(
+            r"\*\*`([0-9]+\.[0-9]+)\s+tok/s`\s*\(`([0-9]+\.[0-9]+)\s+ms/tok`\)\s*`d=0`\s+decode\*\*\s*"
+            r"\(`([+-][0-9]+\.[0-9]+)%`\s+faster than `stock_0250`\s+`([0-9]+\.[0-9]+)\s+tok/s`\s*/\s*`([0-9]+\.[0-9]+)\s+ms/tok`\)",
+            b1,
+        )
+        if not m_b1_d0:
+            errors.append("DEEPSEEK_V41_STUDY.md Phase 3 narrative[full40_sprig_mix vs stock_0250]: missing or malformed d=0 decode comparison")
+        else:
+            exp_d0_pct = (full40["d0_tok_s"] / stock["d0_tok_s"] - 1.0) * 100.0
+            check_float_cell(m_b1_d0.group(1), full40["d0_tok_s"], 2, "Phase 3 narrative[full40_sprig_mix] d=0 tok/s", errors)
+            check_float_cell(m_b1_d0.group(2), full40["d0_ms_tok"], 2, "Phase 3 narrative[full40_sprig_mix] d=0 ms/tok", errors)
+            check_float_cell(m_b1_d0.group(3), exp_d0_pct, 1, "Phase 3 narrative[full40_sprig_mix vs stock_0250] d=0 delta%", errors, allow_signed=True)
+            check_float_cell(m_b1_d0.group(4), stock["d0_tok_s"], 2, "Phase 3 narrative[stock_0250] d=0 tok/s", errors)
+            check_float_cell(m_b1_d0.group(5), stock["d0_ms_tok"], 2, "Phase 3 narrative[stock_0250] d=0 ms/tok", errors)
+
+        m_b1_d5 = re.search(
+            r"`d=5`\s+speculative decode measured\s+\*\*`([0-9]+\.[0-9]+)\s+tok/s`\*\*\s*"
+            r"\(`([+-][0-9]+\.[0-9]+)%`\s+vs `stock_0250`\s+`([0-9]+\.[0-9]+)\s+tok/s`",
+            b1,
+        )
+        if not m_b1_d5:
+            errors.append("DEEPSEEK_V41_STUDY.md Phase 3 narrative[full40_sprig_mix vs stock_0250]: missing or malformed d=5 decode comparison")
+        else:
+            exp_d5_pct = (full40["d5_tok_s"] / stock["d5_tok_s"] - 1.0) * 100.0
+            check_float_cell(m_b1_d5.group(1), full40["d5_tok_s"], 2, "Phase 3 narrative[full40_sprig_mix] d=5 tok/s", errors)
+            check_float_cell(m_b1_d5.group(2), exp_d5_pct, 1, "Phase 3 narrative[full40_sprig_mix vs stock_0250] d=5 delta%", errors, allow_signed=True)
+            check_float_cell(m_b1_d5.group(3), stock["d5_tok_s"], 2, "Phase 3 narrative[stock_0250] d=5 tok/s", errors)
+
+        m_b1_pf = re.search(
+            r"`d=0`\s+1K prefill measured\s+\*\*`([0-9]+\.[0-9]+)\s+tok/s`\*\*\s*\(`vs\s+([0-9]+\.[0-9]+)\s+tok/s`\s+stock\)",
+            b1,
+        )
+        if not m_b1_pf:
+            errors.append("DEEPSEEK_V41_STUDY.md Phase 3 narrative[full40_sprig_mix vs stock_0250]: missing or malformed d=0 1K prefill comparison")
+        else:
+            check_float_cell(m_b1_pf.group(1), full40["prefill_tok_s"], 1, "Phase 3 narrative[full40_sprig_mix] d=0 prefill", errors)
+            check_float_cell(m_b1_pf.group(2), stock["prefill_tok_s"], 1, "Phase 3 narrative[stock_0250] d=0 prefill", errors)
+
+    # Bullet 2: arm-attributed KL, ΔPPL, PPL pair, sample count, and l0_13_sprig150 quality / d=5 perf
     for arm in ("l0_13_sprig150", "full40_sprig_mix"):
         v = p3[arm]
-        # Match the narrative bullet/sentence owning this arm's KL + ΔPPL + stock->arm PPL pair
         pat = re.compile(
             rf"`{re.escape(arm)}`[^\n]*?"
             r"KL med\s*=\s*([0-9]+\.[0-9]+)`\s*/\s*`KL mean\s*=\s*([0-9]+\.[0-9]+)`\s*/\s*"
@@ -607,6 +668,20 @@ def verify_phase3_table_and_narrative(study: str, data_dir: Path, errors: list[s
         check_float_cell(m.group(5), v["arm_ppl"], 4, f"{ctx} arm_ppl", errors)
         if int(m.group(6)) != v["common_gt_n"]:
             errors.append(f"{ctx} common_gt_n: got {m.group(6)}, expected {v['common_gt_n']}")
+
+    l0 = p3["l0_13_sprig150"]
+    m_l0_perf = re.search(
+        r"`l0_13_sprig150`[^\n]*?passing `([^`]+)` quality tasks and beating stock `d=5` at `([0-9]+\.[0-9]+)\s+tok/s`",
+        findings,
+    )
+    if not m_l0_perf:
+        errors.append("DEEPSEEK_V41_STUDY.md Phase 3 narrative[l0_13_sprig150]: missing or malformed quality / d=5 tok/s summary")
+    else:
+        if m_l0_perf.group(1) != l0["quality"]:
+            errors.append(
+                f"DEEPSEEK_V41_STUDY.md Phase 3 narrative[l0_13_sprig150] quality: got {m_l0_perf.group(1)!r}, expected {l0['quality']!r}"
+            )
+        check_float_cell(m_l0_perf.group(2), l0["d5_tok_s"], 2, "Phase 3 narrative[l0_13_sprig150] d=5 tok/s", errors)
 
 
 def verify_weight_audit_tables(study: str, data_dir: Path, errors: list[str]) -> None:
@@ -789,6 +864,37 @@ def check_study_and_prose(formats_dir: Path, data_dir: Path) -> list[str]:
     sprig_md = (formats_dir / "sp-rig-2d.md").read_text(encoding="utf-8")
     if re.search(r"-26%.*-41%", sprig_md):
         errors.append("sp-rig-2d.md: inconsistent -26% to -41% TTFT range must not be present")
+
+    # Also validate cross-document Phase 3 performance narrative in sp-rig-2d.md and README.md
+    p3 = load_json(data_dir, "ds41_phase3_0250_summary.json")
+    stock_p3 = p3["stock_0250"]
+    full40_p3 = p3["full40_sprig_mix"]
+    m_sp3 = re.search(
+        r"achieving\s+\*\*`([0-9]+\.[0-9]+)\s+tok/s`\s+`d=0`\*\*\s*"
+        r"\(`([+-][0-9]+\.[0-9]+)%`\s+vs\s+`stock_0250`\s+`([0-9]+\.[0-9]+)\s+tok/s`\),\s*"
+        r"`([0-9]+\.[0-9]+)\s+tok/s`\s+`d=5`,\s+and\s+`([0-9]+\.[0-9]+)\s+tok/s`\s+`d=0`\s+1K prefill",
+        sprig_md,
+    )
+    if not m_sp3:
+        errors.append("sp-rig-2d.md: missing or malformed Phase 3 performance summary")
+    else:
+        exp_pct = (full40_p3["d0_tok_s"] / stock_p3["d0_tok_s"] - 1.0) * 100.0
+        check_float_cell(m_sp3.group(1), full40_p3["d0_tok_s"], 2, "sp-rig-2d.md[full40_sprig_mix] d=0 tok/s", errors)
+        check_float_cell(m_sp3.group(2), exp_pct, 1, "sp-rig-2d.md[full40_sprig_mix vs stock_0250] d=0 delta%", errors, allow_signed=True)
+        check_float_cell(m_sp3.group(3), stock_p3["d0_tok_s"], 2, "sp-rig-2d.md[stock_0250] d=0 tok/s", errors)
+        check_float_cell(m_sp3.group(4), full40_p3["d5_tok_s"], 2, "sp-rig-2d.md[full40_sprig_mix] d=5 tok/s", errors)
+        check_float_cell(m_sp3.group(5), full40_p3["prefill_tok_s"], 1, "sp-rig-2d.md[full40_sprig_mix] d=0 prefill", errors)
+
+    readme_md = (formats_dir / "README.md").read_text(encoding="utf-8")
+    m_rm3 = re.search(
+        r"halogen-flash-server:0\.25\.0`\s*\(`~99\.1 GB`,\s*`([0-9]+\.[0-9]+)\s+tok/s`\s+`d=0`,\s*`([0-9]+\.[0-9]+)\s+tok/s`\s+`d=0`\s+1K prefill\)",
+        readme_md,
+    )
+    if not m_rm3:
+        errors.append("README.md: missing or malformed Phase 3 performance summary")
+    else:
+        check_float_cell(m_rm3.group(1), full40_p3["d0_tok_s"], 2, "README.md[full40_sprig_mix] d=0 tok/s", errors)
+        check_float_cell(m_rm3.group(2), full40_p3["prefill_tok_s"], 1, "README.md[full40_sprig_mix] d=0 prefill", errors)
 
     return errors
 
