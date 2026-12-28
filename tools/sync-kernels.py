@@ -149,22 +149,17 @@ def resolve_closure(module_ids: list[str], modules: dict) -> list[str]:
     return ordered
 
 
-def parse_manifest(manifest_path: Path, modules: dict) -> tuple[str, list[tuple[str, str]], list[str]]:
+def parse_manifest_data(data: dict, label: str, modules: dict) -> tuple[str, list[tuple[str, str]], list[str]]:
     errors: list[str] = []
-    try:
-        data = load_json(manifest_path)
-    except ValueError as exc:
-        return "source", [], [str(exc)]
-
     if data.get("schema") != 1:
-        errors.append(f"{manifest_path}: schema must be 1")
+        errors.append(f"{label}: schema must be 1")
     prog_key = data.get("program_key", "source")
     if not isinstance(prog_key, str) or not prog_key:
-        errors.append(f"{manifest_path}: program_key must be a non-empty string")
+        errors.append(f"{label}: program_key must be a non-empty string")
         prog_key = "source"
     raw_mods = data.get("modules")
     if not isinstance(raw_mods, list) or not raw_mods:
-        errors.append(f"{manifest_path}: modules must be a non-empty array")
+        errors.append(f"{label}: modules must be a non-empty array")
         return prog_key, [], errors
 
     entries: list[tuple[str, str]] = []
@@ -178,28 +173,36 @@ def parse_manifest(manifest_path: Path, modules: dict) -> tuple[str, list[tuple[
             mid = item["id"]
             custom_dest = item.get("dest")
         else:
-            errors.append(f"{manifest_path}: invalid module entry {item!r}")
+            errors.append(f"{label}: invalid module entry {item!r}")
             continue
 
         if mid not in modules:
-            errors.append(f"{manifest_path}: unknown module {mid!r}")
+            errors.append(f"{label}: unknown module {mid!r}")
             continue
         if mid in seen_ids:
-            errors.append(f"{manifest_path}: duplicate module {mid!r}")
+            errors.append(f"{label}: duplicate module {mid!r}")
             continue
         seen_ids.add(mid)
 
         dest = custom_dest if custom_dest is not None else modules[mid]["dest"]
         if not is_safe_relpath(dest) or not dest.endswith(".loom"):
-            errors.append(f"{manifest_path}: unsafe dest {dest!r} for {mid!r}")
+            errors.append(f"{label}: unsafe dest {dest!r} for {mid!r}")
             continue
         if dest in seen_dests:
-            errors.append(f"{manifest_path}: duplicate destination {dest!r}")
+            errors.append(f"{label}: duplicate destination {dest!r}")
             continue
         seen_dests.add(dest)
         entries.append((mid, dest))
 
     return prog_key, entries, errors
+
+
+def parse_manifest(manifest_path: Path, modules: dict) -> tuple[str, list[tuple[str, str]], list[str]]:
+    try:
+        data = load_json(manifest_path)
+    except ValueError as exc:
+        return "source", [], [str(exc)]
+    return parse_manifest_data(data, str(manifest_path), modules)
 
 
 def discover_manifests(root: Path, filter_programs: list[str] | None = None) -> list[tuple[str, Path]]:
@@ -308,15 +311,31 @@ def check_program(root: Path, prog_id: str, manifest_path: Path, modules: dict) 
     return errors
 
 
-def sync_program(root: Path, prog_id: str, manifest_path: Path, modules: dict) -> list[str]:
+def plan_sync_program(
+    root: Path,
+    prog_id: str,
+    manifest_path: Path,
+    modules: dict,
+    manifest_override: dict | None = None,
+) -> tuple[dict | None, list[str]]:
     prog_dir = manifest_path.parent
-    prog_key, entries, errors = parse_manifest(manifest_path, modules)
+    if manifest_override is not None:
+        manifest_data = dict(manifest_override)
+        prog_key, entries, errors = parse_manifest_data(manifest_data, str(manifest_path), modules)
+    else:
+        try:
+            manifest_data = load_json(manifest_path)
+        except ValueError as exc:
+            return None, [str(exc)]
+        prog_key, entries, errors = parse_manifest_data(manifest_data, str(manifest_path), modules)
     if errors:
-        return errors
+        return None, errors
 
-    manifest_data = load_json(manifest_path)
+    raw_synced = manifest_data.get("synced_libraries", [])
+    if not isinstance(raw_synced, list):
+        return None, [f"{manifest_path}: synced_libraries must be an array of paths"]
     prev_synced = [
-        p for p in manifest_data.get("synced_libraries", [])
+        p for p in raw_synced
         if isinstance(p, str) and is_safe_relpath(p)
     ]
 
@@ -324,26 +343,107 @@ def sync_program(root: Path, prog_id: str, manifest_path: Path, modules: dict) -
     custom_dests = {mid: dest for mid, dest in entries}
     ordered_ids = resolve_closure([mid for mid, _ in entries], modules)
     resolved_entries = [(mid, custom_dests.get(mid, modules[mid]["dest"])) for mid in ordered_ids]
-    resolved_dests = [dest for _, dest in resolved_entries]
-    resolved_dest_set = set(resolved_dests)
 
-    # Persist expanded dependencies and managed library destinations in kernels.json
+    # Validate the complete resolved dependency graph and destination set before any writes
+    plan_errors: list[str] = []
+    dest_owners: dict[str, str] = {}
+    for mid, dest in resolved_entries:
+        if not is_safe_relpath(dest) or not dest.endswith(".loom"):
+            plan_errors.append(f"{manifest_path}: unsafe dest {dest!r} for {mid!r}")
+            continue
+        if dest in dest_owners:
+            plan_errors.append(
+                f"{manifest_path}: destination collision on {dest!r} between {dest_owners[dest]!r} and {mid!r}"
+            )
+        else:
+            dest_owners[dest] = mid
+
+    lic_owners: dict[str, tuple[str, str]] = {}
+    for mid, _ in resolved_entries:
+        meta = modules[mid]
+        lic_file = meta.get("license_file")
+        lic_dest = meta.get("license_dest")
+        if lic_file and lic_dest:
+            if lic_dest in dest_owners:
+                plan_errors.append(
+                    f"{manifest_path}: destination collision on {lic_dest!r} between license for {mid!r} and module {dest_owners[lic_dest]!r}"
+                )
+            elif lic_dest in lic_owners and lic_owners[lic_dest][0] != lic_file:
+                plan_errors.append(
+                    f"{manifest_path}: license destination collision on {lic_dest!r} between {lic_owners[lic_dest][1]!r} and {mid!r}"
+                )
+            else:
+                lic_owners[lic_dest] = (lic_file, mid)
+
+    card_path = prog_dir / "model.json"
+    card_data: dict | None = None
+    if card_path.is_file():
+        try:
+            card_data = load_json(card_path)
+        except ValueError as exc:
+            plan_errors.append(str(exc))
+        else:
+            prog_block = (card_data.get("programs") or {}).get(prog_key)
+            if isinstance(prog_block, dict) and "libraries" in prog_block and not isinstance(prog_block["libraries"], list):
+                plan_errors.append(
+                    f"programs/{prog_id}/model.json: programs.{prog_key}.libraries must be an array"
+                )
+
+    if plan_errors:
+        return None, plan_errors
+
+    resolved_dests = [dest for _, dest in resolved_entries]
+    copied_licenses = sorted({(lic_file, lic_dest) for lic_dest, (lic_file, _) in lic_owners.items()})
     new_mods = [
         mid if dest == modules[mid]["dest"] else {"id": mid, "dest": dest}
         for mid, dest in resolved_entries
     ]
-    if manifest_data.get("modules") != new_mods or manifest_data.get("synced_libraries") != resolved_dests:
+    return {
+        "root": root,
+        "prog_id": prog_id,
+        "prog_dir": prog_dir,
+        "prog_key": prog_key,
+        "manifest_path": manifest_path,
+        "manifest_data": manifest_data,
+        "force_write_manifest": manifest_override is not None,
+        "prev_synced": prev_synced,
+        "resolved_entries": resolved_entries,
+        "resolved_dests": resolved_dests,
+        "new_mods": new_mods,
+        "copied_licenses": copied_licenses,
+        "card_path": card_path,
+        "card_data": card_data,
+    }, []
+
+
+def apply_sync_plan(plan: dict, modules: dict) -> None:
+    root: Path = plan["root"]
+    prog_id: str = plan["prog_id"]
+    prog_dir: Path = plan["prog_dir"]
+    prog_key: str = plan["prog_key"]
+    manifest_path: Path = plan["manifest_path"]
+    manifest_data: dict = plan["manifest_data"]
+    prev_synced: list[str] = plan["prev_synced"]
+    resolved_entries: list[tuple[str, str]] = plan["resolved_entries"]
+    resolved_dests: list[str] = plan["resolved_dests"]
+    resolved_dest_set = set(resolved_dests)
+    new_mods: list = plan["new_mods"]
+    copied_licenses: list[tuple[str, str]] = plan["copied_licenses"]
+
+    # Persist expanded dependencies and managed library destinations in kernels.json
+    if (
+        plan["force_write_manifest"]
+        or manifest_data.get("modules") != new_mods
+        or manifest_data.get("synced_libraries") != resolved_dests
+    ):
         manifest_data["modules"] = new_mods
         manifest_data["synced_libraries"] = resolved_dests
         manifest_path.write_text(json.dumps(manifest_data, indent=2) + "\n", encoding="utf-8")
 
-    copied_licenses: set[tuple[str, str]] = set()
-    subscribed_hashes: set[str] = set()
     for mid, dest in resolved_entries:
         meta = modules[mid]
         src_path = root / meta["source"]
         src_hash = sha256_file(src_path)
-        subscribed_hashes.add(src_hash)
         dst_path = prog_dir / dest
         dst_path.parent.mkdir(parents=True, exist_ok=True)
         if dst_path.is_symlink():
@@ -352,10 +452,7 @@ def sync_program(root: Path, prog_id: str, manifest_path: Path, modules: dict) -
             shutil.copyfile(src_path, dst_path)
             print(f"sync: {prog_id}: updated {dest} <- {meta['source']}")
 
-        if meta.get("license_file") and meta.get("license_dest"):
-            copied_licenses.add((meta["license_file"], meta["license_dest"]))
-
-    for lic_file, lic_dest in sorted(copied_licenses):
+    for lic_file, lic_dest in copied_licenses:
         src_lic = root / lic_file
         dst_lic = prog_dir / lic_dest
         dst_lic.parent.mkdir(parents=True, exist_ok=True)
@@ -365,40 +462,25 @@ def sync_program(root: Path, prog_id: str, manifest_path: Path, modules: dict) -
             shutil.copyfile(src_lic, dst_lic)
             print(f"sync: {prog_id}: updated {lic_dest} <- {lic_file}")
 
-    # Update model.json libraries: remove stale managed registrations and add missing ones
-    all_registry_dests = {meta["dest"] for meta in modules.values()}
-    prev_synced_set = set(prev_synced)
-    card_path = prog_dir / "model.json"
-    if card_path.is_file():
-        card = load_json(card_path)
+    # Restrict automatic cleanup strictly to paths previously managed by this manifest
+    stale_managed = set(prev_synced) - resolved_dest_set
+    for stale in sorted(stale_managed):
+        stale_path = prog_dir / stale
+        if stale_path.is_file() or stale_path.is_symlink():
+            stale_path.unlink()
+
+    # Update model.json libraries: remove only stale managed registrations and add missing ones
+    card_path: Path = plan["card_path"]
+    card: dict | None = plan["card_data"]
+    if card is not None:
         prog_block = (card.get("programs") or {}).get(prog_key)
         if isinstance(prog_block, dict):
             libs = list(prog_block.get("libraries", []))
             kept_libs: list[str] = []
             removed: list[str] = []
             for lib in libs:
-                if lib in resolved_dest_set:
-                    kept_libs.append(lib)
-                    continue
-                lib_path = prog_dir / lib if is_safe_relpath(lib) else None
-                is_stale = (
-                    lib in prev_synced_set
-                    or lib in all_registry_dests
-                    or (lib_path is not None and not lib_path.exists())
-                    or (
-                        lib_path is not None
-                        and lib_path.is_file()
-                        and not lib_path.is_symlink()
-                        and sha256_file(lib_path) in subscribed_hashes
-                    )
-                )
-                if is_stale:
+                if lib in stale_managed:
                     removed.append(lib)
-                    if lib_path is not None and (lib_path.is_file() or lib_path.is_symlink()):
-                        if lib in prev_synced_set or lib in all_registry_dests or (
-                            lib_path.is_file() and sha256_file(lib_path) in subscribed_hashes
-                        ):
-                            lib_path.unlink()
                 else:
                     kept_libs.append(lib)
             added = [dest for dest in resolved_dests if dest not in kept_libs]
@@ -411,6 +493,12 @@ def sync_program(root: Path, prog_id: str, manifest_path: Path, modules: dict) -
                 if added:
                     print(f"sync: {prog_id}: registered {len(added)} library path(s) in model.json")
 
+
+def sync_program(root: Path, prog_id: str, manifest_path: Path, modules: dict) -> list[str]:
+    plan, errors = plan_sync_program(root, prog_id, manifest_path, modules)
+    if errors or plan is None:
+        return errors
+    apply_sync_plan(plan, modules)
     return []
 
 
@@ -456,13 +544,20 @@ def cmd_sync(root: Path, modules: dict, targets: list[str]) -> int:
         if missing:
             print(f"sync-kernels: no kernels.json found for: {', '.join(missing)}", file=sys.stderr)
             return 1
+    plans: list[dict] = []
     errors: list[str] = []
     for prog_id, manifest_path in manifests:
-        errors.extend(sync_program(root, prog_id, manifest_path, modules))
+        plan, prog_errors = plan_sync_program(root, prog_id, manifest_path, modules)
+        if prog_errors or plan is None:
+            errors.extend(prog_errors)
+        else:
+            plans.append(plan)
     if errors:
         for err in errors:
             print(f"sync-kernels: {err}", file=sys.stderr)
         return 1
+    for plan in plans:
+        apply_sync_plan(plan, modules)
     return cmd_check(root, modules, [])
 
 
@@ -477,8 +572,7 @@ def cmd_init(root: Path, modules: dict, prog_id: str, requested: list[str], prog
         return 1
 
     manifest_path = prog_dir / "kernels.json"
-    existing_ids: list[str] = []
-    custom_dests: dict[str, str] = {}
+    existing_entries: list[tuple[str, str]] = []
     existing_synced: list[str] = []
     effective_key = program_key or "source"
     if manifest_path.is_file():
@@ -489,35 +583,51 @@ def cmd_init(root: Path, modules: dict, prog_id: str, requested: list[str], prog
             return 1
         if program_key is None:
             effective_key = existing_key
-        existing_ids = [mid for mid, _ in existing_entries]
-        custom_dests = {
-            mid: dest for mid, dest in existing_entries if dest != modules[mid]["dest"]
-        }
         existing_data = load_json(manifest_path)
+        raw_synced = existing_data.get("synced_libraries", [])
+        if not isinstance(raw_synced, list):
+            print(f"sync-kernels: {manifest_path}: synced_libraries must be an array of paths", file=sys.stderr)
+            return 1
         existing_synced = [
-            p for p in existing_data.get("synced_libraries", [])
+            p for p in raw_synced
             if isinstance(p, str) and is_safe_relpath(p)
         ]
 
-    ordered = resolve_closure(existing_ids + requested, modules)
-    new_mods = [
+    merged_ids: list[str] = []
+    custom_dests: dict[str, str] = {}
+    seen_ids: set[str] = set()
+    for mid, dest in existing_entries:
+        merged_ids.append(mid)
+        seen_ids.add(mid)
+        if dest != modules[mid]["dest"]:
+            custom_dests[mid] = dest
+    for mid in requested:
+        if mid not in seen_ids:
+            merged_ids.append(mid)
+            seen_ids.add(mid)
+
+    merged_mods = [
         mid if mid not in custom_dests else {"id": mid, "dest": custom_dests[mid]}
-        for mid in ordered
+        for mid in merged_ids
     ]
-    manifest: dict = {
+    proposed_manifest: dict = {
         "schema": 1,
         "program_key": effective_key,
-        "modules": new_mods,
+        "modules": merged_mods,
     }
     if existing_synced:
-        manifest["synced_libraries"] = existing_synced
-    manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-    print(f"init: wrote programs/{prog_id}/kernels.json with {len(ordered)} module(s)")
-    errs = sync_program(root, prog_id, manifest_path, modules)
-    if errs:
+        proposed_manifest["synced_libraries"] = existing_synced
+
+    plan, errs = plan_sync_program(
+        root, prog_id, manifest_path, modules, manifest_override=proposed_manifest
+    )
+    if errs or plan is None:
         for err in errs:
             print(f"sync-kernels: {err}", file=sys.stderr)
         return 1
+
+    apply_sync_plan(plan, modules)
+    print(f"init: wrote programs/{prog_id}/kernels.json with {len(plan['resolved_entries'])} module(s)")
     # Check remaining provenance reminders
     post_errs = check_program(root, prog_id, manifest_path, modules)
     if post_errs:

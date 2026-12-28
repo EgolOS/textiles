@@ -104,6 +104,17 @@ def make_fixture(tmp: Path) -> Path:
     return root
 
 
+def snapshot_tree(root: Path) -> dict[str, bytes]:
+    snap: dict[str, bytes] = {}
+    for path in sorted(root.rglob("*")):
+        rel = path.relative_to(root).as_posix()
+        if path.is_symlink():
+            snap[rel] = b"SYMLINK:" + str(path.readlink()).encode("utf-8")
+        elif path.is_file():
+            snap[rel] = path.read_bytes()
+    return snap
+
+
 class TestSyncKernels(unittest.TestCase):
     def test_real_repo_passes_check_and_list(self) -> None:
         res = run_sync("--check", str(REPO_ROOT))
@@ -262,6 +273,90 @@ class TestSyncKernels(unittest.TestCase):
 
             chk = run_sync("--check", str(root))
             self.assertEqual(chk.returncode, 0, chk.stderr + chk.stdout)
+
+    def test_init_preserves_unmanaged_library_matching_registry_dest(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = make_fixture(Path(td))
+            prog = root / "programs" / "tester" / "demo"
+            custom_path = prog / "motif" / "rmsnorm.loom"
+            custom_path.parent.mkdir(parents=True, exist_ok=True)
+            custom_content = "// custom unmanaged rmsnorm implementation\n"
+            custom_path.write_text(custom_content, encoding="utf-8")
+
+            card_path = prog / "model.json"
+            card = json.loads(card_path.read_text(encoding="utf-8"))
+            card["programs"]["source"]["libraries"].append("motif/rmsnorm.loom")
+            card_path.write_text(json.dumps(card, indent=2), encoding="utf-8")
+
+            res = run_sync("--init", "tester/demo", "linear/bf16", "--root", str(root))
+            self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
+
+            # Custom unmanaged file and its model.json registration must survive intact
+            self.assertTrue(custom_path.is_file(), "unmanaged motif/rmsnorm.loom was deleted")
+            self.assertEqual(custom_path.read_text(encoding="utf-8"), custom_content)
+            card_after = json.loads(card_path.read_text(encoding="utf-8"))
+            libs = card_after["programs"]["source"]["libraries"]
+            self.assertIn("motif/rmsnorm.loom", libs)
+            self.assertIn("motif/bf16.loom", libs)
+            self.assertIn("program/llm.loom", libs)
+
+            # Re-running --sync must also keep unmanaged files and registrations intact
+            res2 = run_sync("--sync", "tester/demo", "--root", str(root))
+            self.assertEqual(res2.returncode, 0, res2.stderr + res2.stdout)
+            self.assertEqual(custom_path.read_text(encoding="utf-8"), custom_content)
+            libs2 = json.loads(card_path.read_text(encoding="utf-8"))["programs"]["source"]["libraries"]
+            self.assertIn("motif/rmsnorm.loom", libs2)
+
+            chk = run_sync("--check", str(root))
+            self.assertEqual(chk.returncode, 0, chk.stderr + chk.stdout)
+
+    def test_sync_rejects_expanded_destination_collision_without_writes(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = make_fixture(Path(td))
+            prog = root / "programs" / "tester" / "demo"
+            manifest = {
+                "schema": 1,
+                "program_key": "source",
+                "modules": [
+                    {"id": "motif/rotary", "dest": "motif/rmsnorm.loom"},
+                ],
+            }
+            (prog / "kernels.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+
+            before = snapshot_tree(root)
+            res = run_sync("--sync", "tester/demo", "--root", str(root))
+            self.assertNotEqual(res.returncode, 0, "expected destination collision to fail")
+            self.assertIn("collision", res.stderr.lower())
+            self.assertEqual(
+                snapshot_tree(root),
+                before,
+                "failed --sync modified the fixture on disk",
+            )
+
+    def test_init_rejects_expanded_destination_collision_without_writes(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = make_fixture(Path(td))
+            prog = root / "programs" / "tester" / "demo"
+            manifest = {
+                "schema": 1,
+                "program_key": "source",
+                "modules": [
+                    {"id": "linear/bf16", "dest": "motif/rmsnorm.loom"},
+                ],
+            }
+            (prog / "kernels.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+            r1 = run_sync("--sync", "tester/demo", "--root", str(root))
+            self.assertEqual(r1.returncode, 0, r1.stderr + r1.stdout)
+
+            before = snapshot_tree(root)
+            r2 = run_sync("--init", "tester/demo", "motif/rotary", "--root", str(root))
+            self.assertNotEqual(r2.returncode, 0, "expected --init destination collision to fail")
+            self.assertIn("collision", r2.stderr.lower())
+            self.assertEqual(
+                snapshot_tree(root),
+                before,
+                "failed --init modified the fixture on disk",
+            )
 
 
 if __name__ == "__main__":
