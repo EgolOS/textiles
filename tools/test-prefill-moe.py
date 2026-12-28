@@ -48,6 +48,16 @@ def check_graph(src):
     assert all([op for op, _ in panel] == ["route"] * 28 for panel in routes)
     paired = re.findall(r"kernel.launch @pp_moe8_(\w+)\(([^)]+)\)", src)
     assert [op for op, _ in paired] == stages[1:] * 28
+    lookup = "%pp_relu2" in src
+    if lookup:
+        # Shared dense projections use the table even before the first routed layer.
+        assert int(sizes["%pp_relu2_bytes"]) == 65536*2
+        users = re.findall(r"kernel.launch @(\w+)\([^\n)]*%pp_relu2\b", src)
+        assert users[0] == "pp_fill_relu2" and len(users) == 1 + 2*32 + 28
+        assert users.count("pp_fill_relu2") == 1 and users.count("pp_moe8_w1") == 28
+        assert sum(name.startswith("shared_pp_linear_") for name in users) == 2*32
+        init = src.index("kernel.launch @pp_fill_relu2(%pp_relu2)")
+        assert "command.concurrent" not in src[src.index("scf.if %pp_wide_advance {"):init]
     for i in range(0, len(paired), 6):
         hist, sort, scatter, up, down, mix = [a.split(", ") for _, a in paired[i:i+6]]
         for field, base in ((2, hist[0]), (3, mix[1])):
@@ -56,10 +66,11 @@ def check_graph(src):
             for panel, offset in zip(routes, ("%pp_zero", base+"_mid")):
                 assert views[panel[i // 6][1][field]] == (base, offset)
         assert hist == scatter and hist[1:] == [up[3], "%pp_joint_meta"]
-        assert sort == [up[3]] and down[3] == up[3] and down[0] == up[-1]
+        assert up[5:] == (["%pp_relu2"] if lookup else [])
+        assert sort == [up[3]] and down[3] == up[3] and down[0] == up[4]
         assert mix[0] == down[-1] and mix[-1] == "%pp_joint_meta"
         assert int(sizes[up[3]+"_sz"]) == (1152*4 + 81920 + 512 + 80*512)*4
-        assert int(sizes[up[-1]+"_sz"]) == 81920*4096*2
+        assert int(sizes[up[4]+"_sz"]) == 81920*4096*2
         assert int(sizes[down[-1]+"_sz"]) == 81920*768*2
 
 
@@ -156,6 +167,11 @@ def module(src, tag, tmp, benchmark, s1_name="s1", paired=False, inputs=""):
              "w2": "mid w2 s2 perm y", "mix_norm_pack": "y coeff norm out meta"}
     lines = re.findall(r"^amdgpu\.target<[^>]+> @qt_km_pf_w32 \{[^\n]*\}", src, re.M)
     lines += re.findall(r"^(?:low\.)?func\.def inline [^\n]*@(?:pp_moe8?_|qt_pf_|qt_wide_).*?^}", src, re.M | re.S)
+    lookup = paired and "kernel.launch @pp_fill_relu2(%pp_relu2)" in src
+    if lookup:
+        lines.append(_extract_kernel(src, "pp_fill_relu2"))
+        shapes["table"] = 65536 // 2
+        names["w1"] += " table"
     for op, _ in steps:
         lines.append(_extract_kernel(src, prefix + op))
     lines.append(f"check.case public @{tag}_case {{")
@@ -167,9 +183,11 @@ def module(src, tag, tmp, benchmark, s1_name="s1", paired=False, inputs=""):
             fname += "_pair" if paired else inputs
         if paired and name == "meta":
             fname = "meta_pair"
-        init = ("check.generate.fill value(-1)" if name in ("perm", "mid", "y", "out")
+        init = ("check.generate.fill value(-1)" if name in ("perm", "mid", "y", "out", "table")
                 else f'check.file.read.npy path("{tmp / fname}.npy")')
         lines.append(f"  %{name} = {init} : tensor<{n}xi32>")
+    if lookup:
+        lines.append("  kernel.launch @pp_fill_relu2(%table) : (tensor<32768xi32>)")
     for op, _ in steps:
         keys = names[op].split()
         values = ", ".join("%"+key for key in keys)
@@ -187,6 +205,8 @@ def module(src, tag, tmp, benchmark, s1_name="s1", paired=False, inputs=""):
     text = text.replace("qt_km_pf_w32", tag + "_qt_km_pf_w32")
     text = text.replace("qt_pf_", tag + "_qt_pf_")
     text = text.replace("qt_wide_", tag + "_qt_wide_")
+    if lookup:
+        text = text.replace("pp_fill_relu2", tag + "_pp_fill_relu2")
     return text
 
 
