@@ -3,8 +3,8 @@
   "hardware": ["AMD Strix Halo", "gfx1151"],
   "charts": {
     "decode": {
-      "title": "From 131 to 248 tokens per second",
-      "subtitle": "Four sessions took NemoChonk to the edge of 180. Eight sessions took it to 248.",
+      "title": "From 131 to 367 tokens per second",
+      "subtitle": "Four sessions reached 180, eight reached 248, and sixteen sessions with hot-WMMA MoE W1 reached 367.",
       "metric": "Aggregate decode",
       "unit": "tokens per second",
       "milestones": [
@@ -13,15 +13,16 @@
         {"value": 175.49, "date": "2026-12-23", "pr": 17, "author": "Quat3rnion", "label": "WMMA decode", "stage": "4 sessions"},
         {"value": 179.7, "date": "2026-12-25", "pr": 23, "author": "OffsiteGuru", "label": "Faster draft head", "stage": "4 sessions",
          "also": [{"pr": 28, "author": "jaberrio", "label": "DFlash2 gained 3% solo."}]},
-        {"value": 247.67, "date": "2026-12-26", "pr": 29, "author": "OffsiteGuru", "label": "Eight sessions", "stage": "8 sessions"}
+        {"value": 247.67, "date": "2026-12-26", "pr": 29, "author": "OffsiteGuru", "label": "Eight sessions", "stage": "8 sessions"},
+        {"value": 366.65, "date": "2026-12-27", "pr": 43, "author": "OffsiteGuru", "label": "Hot-WMMA W1", "stage": "16 sessions"}
       ],
       "callouts": [
         {"near": 17, "title": "Four sessions, one last push", "text": "From #17 to #23, the reported peak rose by just 4.21 tokens/s."},
         {"near": 29, "title": "Twice the sessions", "text": "The reported peak rose by 67.97 tokens/s.", "width": 290}
       ],
       "footer": [
-        "Selected PR benchmarks  •  4 sessions through #23, 8 at #29. Workloads differ. The steps show milestones, not controlled speedups.",
-        "github.com/peonist-ai/textiles   /   247.67 tok/s with 8 sessions, default drafting"
+        "Selected PR benchmarks  •  4 sessions through #23, 8 at #29, 16 at #43. Workloads differ. The steps show milestones, not controlled speedups.",
+        "github.com/peonist-ai/textiles   /   #43: 366.65 tok/s mean of 16-session prose (352.03) and code (381.26) batches, DFlash2 on 120 W Strix Halo"
       ]
     },
     "prefill": {

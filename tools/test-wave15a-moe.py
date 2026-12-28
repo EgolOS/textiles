@@ -91,15 +91,19 @@ def check_graph(src: str) -> None:
         fn = _extract_func(src, f"qt_km_dec_blk_cons4_c{c}_nx3")
         assert "kernel.assert" not in fn
 
-    # Verify indirect launch config on v16_moe_w1, v16_moe_w2_cold, v16_moe_w2_hot_wmma
-    assert re.search(r'export\("v16_moe_w1"\) @v16_moe_w1\(%lc_cnt: buffer\)', src)
+    # Verify indirect launch config on v16_moe_w1_cold, v16_moe_w1_hot_wmma, v16_moe_w2_cold, v16_moe_w2_hot_wmma
+    assert re.search(r'export\("v16_moe_w1_cold"\) @v16_moe_w1_cold\(%lc_cnt: buffer\)', src)
+    assert re.search(r'export\("v16_moe_w1_hot_wmma"\) @v16_moe_w1_hot_wmma\(%lc_cnt: buffer\)', src)
     assert re.search(r'export\("v16_moe_w2_cold"\) @v16_moe_w2_cold\(%lc_cnt: buffer\)', src)
     assert re.search(r'export\("v16_moe_w2_hot_wmma"\) @v16_moe_w2_hot_wmma\(%lc_cnt: buffer\)', src)
 
-    # Verify all 28 v16c MoE layers use the fused Wave 15A pipeline
+    # Verify all 28 v16c MoE layers use the fused Wave 15A + concurrent cold/hot W1 & W2 pipeline
     pat = re.compile(
         r"  kernel\.launch @v16_moe_route_dedup\((%v16_t\d+), (%w\d+), %v16_row, (%v16_t\d+), %v16_plan, %v16_plan_cold, %v16_plan_hot, %v16_plan_cnt\) : \(buffer, view<2048xi8>, buffer, buffer, buffer, buffer, buffer, buffer\)\n"
-        r"  kernel\.launch @v16_moe_w1\[%v16_plan_cnt\]\((%v16_t\d+), (%w\d+), (%w\d+), %v16_plan, (%v16_t\d+)\) : \[buffer\]\(buffer, view<805306368xi8>, view<50333696xi8>, buffer, buffer\)\n"
+        r"  command\.concurrent \{\n"
+        r"  kernel\.launch @v16_moe_w1_cold\[%v16_plan_cnt\]\((%v16_t\d+), (%w\d+), (%w\d+), %v16_plan_cold, (%v16_t\d+)\) : \[buffer\]\(buffer, view<805306368xi8>, view<50333696xi8>, buffer, buffer\)\n"
+        r"  kernel\.launch @v16_moe_w1_hot_wmma\[%v16_plan_cnt\]\(\4, \5, \6, %v16_plan_hot, \7\) : \[buffer\]\(buffer, view<805306368xi8>, view<50333696xi8>, buffer, buffer\)\n"
+        r"  \}\n"
         r"  command\.concurrent \{\n"
         r"  kernel\.launch @v16_moe_w2_cold\[%v16_plan_cnt\]\(\7, (%w\d+), (%w\d+), %v16_plan_cold, (%v16_t\d+)\) : \[buffer\]\(buffer, view<805306368xi8>, view<50331648xi8>, buffer, buffer\)\n"
         r"  kernel\.launch @v16_moe_w2_hot_wmma\[%v16_plan_cnt\]\(\7, \8, \9, %v16_plan_hot, \10\) : \[buffer\]\(buffer, view<805306368xi8>, view<50331648xi8>, buffer, buffer\)\n"

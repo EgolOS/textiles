@@ -168,9 +168,8 @@ def check_graph(src: str) -> None:
     assert "vector<16xf16>" in k_dsa and "vector<16xbf16>" in k_dsa
     assert "0.04419417382415922" in k_dsa
 
-    # Ensure v16_moe_w1_hot_wmma was NOT added (ablation proved @v16_moe_w1 is faster at C=8)
-    assert "v16_moe_w1_hot_wmma" not in src, "v16_moe_w1_hot_wmma must not be present"
-    assert "v16_moe_w1_cold" not in src, "v16_moe_w1_cold must not be present"
+    # Verify concurrent cold/hot W1 split is wired cleanly on v16c + p8 + p16
+    assert "v16_moe_w1_hot_wmma" in src and "v16_moe_w1_cold" in src
 
     # Verify all 28 v16c MoE layers launch @v16c_pre_512_768_round_wmma
     assert len(re.findall(r"kernel\.launch @v16c_pre_512_768_round_wmma\(", src)) == 28
@@ -188,12 +187,13 @@ def check_graph(src: str) -> None:
     assert len(re.findall(r"kernel\.launch @v8_q4_linear_3072x6144_wmma\(", src)) == 1
     assert len(re.findall(r"kernel\.launch @v8_q4_linear_3072x6144\(", src)) == 0
 
-    # Verify p8 MoE uses @v16_moe_route_dedup + @v16_moe_w1[%p8_plan_cnt] + concurrent W2 cold/hot
+    # Verify p8 MoE uses @v16_moe_route_dedup + concurrent W1 & W2 cold/hot
     p8_pat = re.compile(
         r"  kernel\.launch @v16_moe_route_dedup\(%p8_d26, %mtp14, %p8_row, %p8_d28, %p8_plan, %p8_plan_cold, %p8_plan_hot, %p8_plan_cnt\)\n?"
     )
     assert p8_pat.search(src), "p8 missing @v16_moe_route_dedup wiring"
-    assert "kernel.launch @v16_moe_w1[%p8_plan_cnt](%p8_d30, %mtp5, %mtp6, %p8_plan, %p8_d31)" in src
+    assert "kernel.launch @v16_moe_w1_cold[%p8_plan_cnt](%p8_d30, %mtp5, %mtp6, %p8_plan_cold, %p8_d31)" in src
+    assert "kernel.launch @v16_moe_w1_hot_wmma[%p8_plan_cnt](%p8_d30, %mtp5, %mtp6, %p8_plan_hot, %p8_d31)" in src
     assert "kernel.launch @v16_moe_w2_cold[%p8_plan_cnt](%p8_d31, %mtp7, %mtp8, %p8_plan_cold, %p8_d32)" in src
     assert "kernel.launch @v16_moe_w2_hot_wmma[%p8_plan_cnt](%p8_d31, %mtp7, %mtp8, %p8_plan_hot, %p8_d32)" in src
     k_prep8 = _extract_kernel(src, "mtp_prep_8")
