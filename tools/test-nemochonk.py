@@ -83,8 +83,53 @@ expected = [{"type": "function", "function": {"name": name, "arguments": args}}
 calls = response.split("[/THINK]")[1]
 module = (package / "program/control.loom").read_text()
 for key, text in {"calls": calls, "reply": response, "partial": "ok[TOOL_CA",
-                  "expected": json.dumps(expected, separators=(",", ":"))}.items():
+                  "expected": json.dumps(expected, separators=(",", ":")),
+                  "bad_mixed": '[TOOL_CALLS]bad[ARGS]{"k" "v"}[TOOL_CALLS]good[ARGS]{"id":1}',
+                  "want_good": json.dumps([{"type": "function", "function": {"name": "good", "arguments": '{"id":1}'}}],
+                                          separators=(",", ":")),
+                  "bad_only": '[TOOL_CALLS]bad[ARGS]{"a": 1, "b"}',
+                  "want_empty": "[]",
+                  "fn_name": "read_file",
+                  "bad_arg": '{"path" "/tmp/foo"}',
+                  "want_fallback": '[TOOL_CALLS]read_file[ARGS]{"path" "/tmp/foo"}',
+                  "empty_arg": "",
+                  "want_empty_fallback": "[TOOL_CALLS]read_file[ARGS]"}.items():
     module += f'\nglobal.rodata.def @test_{key} = bytes("{text.encode().hex()}")\n'
+
+_valid_json_samples = [
+    b"{}",
+    b'{"a":1,"b":true,"c":false,"d":null,"e":[1,-2.5e+10,0,-0,0.25]}',
+    b'  {\n\t"key \\"quoted\\"": "val\\\\/\\b\\f\\n\\r\\t\\u0041\\ud83d\\ude00"\n}  ',
+    '{"utf8":"zażółć gęślą jaźń — → 🚀"}'.encode("utf-8"),
+    b"[" * 128 + b"]" * 128,
+    b'{"nested":' * 127 + b"{}" + b"}" * 127,
+]
+_invalid_json_samples = [
+    b"",
+    b'{"path" "/tmp/foo"}',
+    b'{"a": 1, "b"}',
+    b'{"key"',
+    b'{"a": 1,}',
+    b"{a: 1}",
+    b'{"a": 1} {"b": 2}',
+    b'{"a": "raw\nnewline"}',
+    b'{"a": "\\q"}',
+    b'{"a": "\\ud800"}',
+    b'{"a": "\\udc00"}',
+    b'{"a": "\\ud800\\u0041"}',
+    b'{"a": "\xff"}',
+    b'{"a": "\xc0\xaf"}',
+    b'{"a": "\xed\xa0\x80"}',
+    b'{"a": 01}',
+    b'{"a": 1.}',
+    b'{"a": 1e}',
+    b'{"a": truefalse}',
+    b"[" * 129 + b"]" * 129,
+]
+for idx, raw in enumerate(_valid_json_samples):
+    module += f'global.rodata.def @test_jv_{idx} = bytes("{raw.hex()}")\n'
+for idx, raw in enumerate(_invalid_json_samples):
+    module += f'global.rodata.def @test_ji_{idx} = bytes("{raw.hex()}")\n'
 
 
 def pack_plan(spans):
@@ -197,6 +242,60 @@ check.case public @mixed_verify_boundaries {
   check.expect.equal actual(%f_ovf) expected(%one) : i32
   check.return
 }
+"""
+module += "func.def public @test_tool_json_guard() -> (i32, i32, i32, i32, i32, i32) {\n"
+module += "  %sv0 = scalar.constant 0 : i32\n  %si0 = scalar.constant 0 : i32\n  %z64 = scalar.constant 0 : i64\n"
+for idx in range(len(_valid_json_samples)):
+    module += (
+        f"  %v{idx} = global.load @test_jv_{idx} : buffer\n"
+        f"  %vb{idx} = func.call @nc_is_valid_json(%v{idx}) : (buffer) -> (i1)\n"
+        f"  %vi{idx} = scalar.extui %vb{idx} : i1 to i32\n"
+        f"  %sv{idx + 1} = scalar.addi %sv{idx}, %vi{idx} : i32\n"
+    )
+for idx in range(len(_invalid_json_samples)):
+    module += (
+        f"  %iv{idx} = global.load @test_ji_{idx} : buffer\n"
+        f"  %ib{idx} = func.call @nc_is_valid_json(%iv{idx}) : (buffer) -> (i1)\n"
+        f"  %ii{idx} = scalar.extui %ib{idx} : i1 to i32\n"
+        f"  %si{idx + 1} = scalar.addi %si{idx}, %ii{idx} : i32\n"
+    )
+module += f"""  %bm = global.load @test_bad_mixed : buffer
+  %wg = global.load @test_want_good : buffer
+  %gm = func.call @parse_tools(%wg, %bm, %z64) : (buffer, buffer, i64) -> (buffer)
+  %em = func.call @equal(%gm, %wg) : (buffer, buffer) -> (i1)
+  %em32 = scalar.extui %em : i1 to i32
+  %bo = global.load @test_bad_only : buffer
+  %we = global.load @test_want_empty : buffer
+  %go = func.call @parse_tools(%we, %bo, %z64) : (buffer, buffer, i64) -> (buffer)
+  %eo = func.call @equal(%go, %we) : (buffer, buffer) -> (i1)
+  %eo32 = scalar.extui %eo : i1 to i32
+  %fn = global.load @test_fn_name : buffer
+  %ba = global.load @test_bad_arg : buffer
+  %wf = global.load @test_want_fallback : buffer
+  %rf, %rl = func.call @render_tool(%fn, %ba, %z64) : (buffer, buffer, i64) -> (buffer, i64)
+  %ef = func.call @equal(%rf, %wf) : (buffer, buffer) -> (i1)
+  %ef32 = scalar.extui %ef : i1 to i32
+  %ea = global.load @test_empty_arg : buffer
+  %wef = global.load @test_want_empty_fallback : buffer
+  %ref, %rel = func.call @render_tool(%fn, %ea, %z64) : (buffer, buffer, i64) -> (buffer, i64)
+  %eef = func.call @equal(%ref, %wef) : (buffer, buffer) -> (i1)
+  %eef32 = scalar.extui %eef : i1 to i32
+  func.return %sv{len(_valid_json_samples)}, %si{len(_invalid_json_samples)}, %em32, %eo32, %ef32, %eef32 : i32, i32, i32, i32, i32, i32
+}}
+
+check.case public @tool_json_validation {{
+  %nv, %ni, %pm, %po, %rf, %ref = func.call @test_tool_json_guard() : () -> (i32, i32, i32, i32, i32, i32)
+  %want_v = check.literal value({len(_valid_json_samples)}) : i32
+  %zero = check.literal value(0) : i32
+  %one = check.literal value(1) : i32
+  check.expect.equal actual(%nv) expected(%want_v) : i32
+  check.expect.equal actual(%ni) expected(%zero) : i32
+  check.expect.equal actual(%pm) expected(%one) : i32
+  check.expect.equal actual(%po) expected(%one) : i32
+  check.expect.equal actual(%rf) expected(%one) : i32
+  check.expect.equal actual(%ref) expected(%one) : i32
+  check.return
+}}
 """
 subprocess.run([loom_test_bin(), "-"], input=module, text=True, check=True)
 
