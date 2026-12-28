@@ -25,17 +25,50 @@ HQ_OFF, HK_OFF, HV_OFF, ST_OFF, LANE_BYTES = 0, 36864, 147456, 202752, 989184
 
 def check_graph(src):
     sizes = dict(re.findall(r"(%\w+) = index.constant (\d+) : offset", src))
-    calls = re.findall(r"kernel.launch @pp_res_dual_pack\(([^)]+)\)", src)
+    # Locate the packed output by its argument. A pair of non-overlapping
+    # row slices may now produce the pack that feeds the two projections.
+    writers = {}
+    for sig in re.finditer(r"^} launch\(([^\n]*%buf_npack: buffer[^\n]*)\) \{", src, re.M):
+        head = src[src.rindex("kernel.def ", 0, sig.start()):sig.start()]
+        name = re.search(r'export\("(\w+)"\)', head)[1]
+        body = src[sig.end():src.index("\n}", sig.end())]
+        limits = dict(re.findall(r"%(\w+) = index.constant (\d+) : index", head+body))
+        assert "workgroups(%groups, %c1, %c1)" in head
+        if "stride_rows" in limits:
+            assert limits["stride_rows"] == limits["groups"]
+            assert "scf.for %row = [%first_row to %max_rows step %stride_rows]" in body
+            if "slice_base" in limits:
+                assert "%slice_id = kernel.workgroup.id<x> : index" in body
+                assert "%first_row = index.add %slice_base, %slice_id : index" in body
+            else:
+                assert "%first_row = kernel.workgroup.id<x> : index" in body
+        else:
+            assert "%row = kernel.workgroup.id<x> : index" in body
+        span = (int(limits.get("slice_base", 0)), int(limits.get("max_rows", limits["groups"])))
+        writers[name] = sig[1].split(", ").index("%buf_npack: buffer"), span
+    packs = {}
+    for call in re.finditer(r"kernel.launch @(\w+)\(([^)]+)\)", src):
+        if call[1] in writers:
+            arg, span = writers[call[1]]
+            pack = call[2].split(", ")[arg]
+            packs.setdefault(pack, []).append((*span, call.start()))
     stages = re.findall(r"kernel.launch @(" + "|".join((WY1, WY2, NORM)) + r")(?:\[%\w+\])?\(([^)]+)\)", src)
     for path, meta in (("apf", "%metadata"), ("vpf", "%vpf_meta"),
                        ("left_apf", "%pp_left_meta"), ("right_apf", "%pp_right_meta")):
-        packs = [call.split(", ")[9] for call in calls if f"%{path}_" in call]
-        assert len(set(packs)) == len(packs) == 28
-        for pack in packs:
+        panel = [pack for pack in packs if pack.startswith(f"%{path}_")]
+        assert len(panel) == 28, path
+        for pack in panel:
+            cursor = 0
+            for start, end, _ in sorted(packs[pack]):
+                assert start == cursor < end, (pack, start, end)
+                cursor = end
+            assert cursor == 4096, pack
             assert int(sizes[pack+"b"]) == 4096*3072*2, pack
             assert f"buffer.view {pack}[" not in src
             for op in ("512x3072_2048", "768x3072_2048_bf16"):
-                assert src.count(f"kernel.launch @pp_linear_{op}({pack},") == 1
+                consumer = f"kernel.launch @pp_linear_{op}({pack},"
+                assert src.count(consumer) == 1
+                assert max(pos for _, _, pos in packs[pack]) < src.index(consumer)
         chain = [(op, args.split(", ")) for op, args in stages if f"%{path}_" in args]
         assert [op for op, _ in chain] == [WY1, WY2, NORM]*32
         for i in range(0, len(chain), 3):

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" role="img" aria-labelledby="t d">
-<title id="t">From 1,032 to 2,762 prefill tokens per second</title>
-<desc id="d">NemoChonk prefill at 32k went from 1,032.37 to 2,761.65 tokens per second, Dec 18–27, 2026.</desc>
+<title id="t">From 1,032 to 3,127 prefill tokens per second</title>
+<desc id="d">NemoChonk prefill at 32k went from 1,032.37 to 3,126.58 tokens per second, Dec 18–28, 2026.</desc>
 <style>.s{font-family:Arial, 'Liberation Sans', Helvetica, sans-serif}.m{font-family:Consolas, Menlo, 'DejaVu Sans Mono', 'Liberation Mono', monospace}.b{font-weight:700}</style>
 <defs>
 <linearGradient id="g0" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#4eecd8" stop-opacity=".2"/><stop offset="1" stop-color="#4eecd8" stop-opacity="0"/></linearGradient>
@@ -9,84 +9,95 @@
 <linearGradient id="g3" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#ff85b8" stop-opacity=".2"/><stop offset="1" stop-color="#ff85b8" stop-opacity="0"/></linearGradient>
 <linearGradient id="g4" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#ff85b8" stop-opacity=".2"/><stop offset="1" stop-color="#ff85b8" stop-opacity="0"/></linearGradient>
 <linearGradient id="g5" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#ff85b8" stop-opacity=".2"/><stop offset="1" stop-color="#ff85b8" stop-opacity="0"/></linearGradient>
-<linearGradient id="g6" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#ffcb66" stop-opacity=".2"/><stop offset="1" stop-color="#ffcb66" stop-opacity="0"/></linearGradient>
+<linearGradient id="g6" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#7ab8ff" stop-opacity=".2"/><stop offset="1" stop-color="#7ab8ff" stop-opacity="0"/></linearGradient>
+<linearGradient id="g7" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#ffcb66" stop-opacity=".2"/><stop offset="1" stop-color="#ffcb66" stop-opacity="0"/></linearGradient>
 </defs>
 <rect width="1920" height="1080" fill="#080e1f"/>
-<rect x="170.0" y="739.6" width="223.6" height="130.4" fill="url(#g0)"/>
-<rect x="393.6" y="418.1" width="223.6" height="451.9" fill="url(#g1)"/>
-<rect x="617.2" y="383.6" width="223.6" height="486.4" fill="url(#g2)"/>
-<rect x="840.7" y="363.4" width="223.6" height="506.6" fill="url(#g3)"/>
-<rect x="1064.3" y="357.3" width="243.9" height="512.7" fill="url(#g4)"/>
-<rect x="1308.2" y="353.7" width="243.9" height="516.3" fill="url(#g5)"/>
-<rect x="1552.1" y="316.0" width="288.9" height="554.0" fill="url(#g6)"/>
+<rect x="170.0" y="757.7" width="204.8" height="112.3" fill="url(#g0)"/>
+<rect x="374.8" y="480.8" width="204.8" height="389.2" fill="url(#g1)"/>
+<rect x="579.6" y="451.2" width="204.8" height="418.8" fill="url(#g2)"/>
+<rect x="784.4" y="433.8" width="204.8" height="436.2" fill="url(#g3)"/>
+<rect x="989.1" y="428.5" width="204.8" height="441.5" fill="url(#g4)"/>
+<rect x="1193.9" y="425.4" width="204.8" height="444.6" fill="url(#g5)"/>
+<rect x="1398.7" y="393.0" width="204.8" height="477.0" fill="url(#g6)"/>
+<rect x="1603.5" y="316.0" width="237.5" height="554.0" fill="url(#g7)"/>
 <path d="M132.0 870.0L1841.0 870.0" stroke="#26324d" stroke-width="2"/>
-<path d="M132.0 747.5L1841.0 747.5" stroke="#26324d" stroke-width="2"/>
-<path d="M132.0 625.0L1841.0 625.0" stroke="#26324d" stroke-width="2"/>
-<path d="M132.0 502.6L398.6 502.6" stroke="#26324d" stroke-width="2"/>
-<path d="M497.3 502.6L1841.0 502.6" stroke="#26324d" stroke-width="2"/>
-<path d="M132.0 380.1L379.6 380.1" stroke="#26324d" stroke-width="2"/>
-<path d="M578.6 380.1L1069.3 380.1" stroke="#26324d" stroke-width="2"/>
-<path d="M1301.2 380.1L1313.2 380.1" stroke="#26324d" stroke-width="2"/>
-<path d="M1545.1 380.1L1557.1 380.1" stroke="#26324d" stroke-width="2"/>
-<path d="M1745.2 380.1L1841.0 380.1" stroke="#26324d" stroke-width="2"/>
+<path d="M132.0 764.5L1841.0 764.5" stroke="#26324d" stroke-width="2"/>
+<path d="M132.0 659.1L1841.0 659.1" stroke="#26324d" stroke-width="2"/>
+<path d="M132.0 553.6L1841.0 553.6" stroke="#26324d" stroke-width="2"/>
+<path d="M132.0 448.2L360.8 448.2" stroke="#26324d" stroke-width="2"/>
+<path d="M524.0 448.2L994.1 448.2" stroke="#26324d" stroke-width="2"/>
+<path d="M1183.7 448.2L1198.9 448.2" stroke="#26324d" stroke-width="2"/>
+<path d="M1388.5 448.2L1403.7 448.2" stroke="#26324d" stroke-width="2"/>
+<path d="M1558.2 448.2L1841.0 448.2" stroke="#26324d" stroke-width="2"/>
+<path d="M132.0 342.7L1384.7 342.7" stroke="#26324d" stroke-width="2"/>
+<path d="M1547.9 342.7L1608.5 342.7" stroke="#26324d" stroke-width="2"/>
+<path d="M1766.2 342.7L1841.0 342.7" stroke="#26324d" stroke-width="2"/>
 <path d="M85.0 958.0L1841.0 958.0" stroke="#26324d" stroke-width="2"/>
-<path d="M170.0 739.6H393.6" stroke="#4eecd8" stroke-width="7" fill="none" stroke-linejoin="round"/>
-<path d="M393.6 739.6V418.1H617.2" stroke="#ff85b8" stroke-width="7" fill="none" stroke-linejoin="round"/>
-<path d="M617.2 418.1V383.6H840.7" stroke="#ff85b8" stroke-width="7" fill="none" stroke-linejoin="round"/>
-<path d="M840.7 383.6V363.4H1064.3" stroke="#ff85b8" stroke-width="7" fill="none" stroke-linejoin="round"/>
-<path d="M1064.3 363.4V357.3H1308.2" stroke="#ff85b8" stroke-width="7" fill="none" stroke-linejoin="round"/>
-<path d="M1308.2 357.3V353.7H1552.1" stroke="#ff85b8" stroke-width="7" fill="none" stroke-linejoin="round"/>
-<path d="M1552.1 353.7V316.0H1841.0" stroke="#ffcb66" stroke-width="7" fill="none" stroke-linejoin="round"/>
-<circle cx="170.0" cy="739.6" r="20" fill="#4eecd8" opacity=".16"/><circle cx="170.0" cy="739.6" r="9" fill="#f5f5ff" stroke="#4eecd8" stroke-width="4"/>
-<circle cx="393.6" cy="418.1" r="20" fill="#ff85b8" opacity=".16"/><circle cx="393.6" cy="418.1" r="9" fill="#f5f5ff" stroke="#ff85b8" stroke-width="4"/>
-<circle cx="617.2" cy="383.6" r="20" fill="#ff85b8" opacity=".16"/><circle cx="617.2" cy="383.6" r="9" fill="#f5f5ff" stroke="#ff85b8" stroke-width="4"/>
-<circle cx="840.7" cy="363.4" r="20" fill="#ff85b8" opacity=".16"/><circle cx="840.7" cy="363.4" r="9" fill="#f5f5ff" stroke="#ff85b8" stroke-width="4"/>
-<circle cx="1064.3" cy="357.3" r="20" fill="#ff85b8" opacity=".16"/><circle cx="1064.3" cy="357.3" r="9" fill="#f5f5ff" stroke="#ff85b8" stroke-width="4"/>
-<circle cx="1308.2" cy="353.7" r="20" fill="#ff85b8" opacity=".16"/><circle cx="1308.2" cy="353.7" r="9" fill="#f5f5ff" stroke="#ff85b8" stroke-width="4"/>
-<circle cx="1552.1" cy="316.0" r="20" fill="#ffcb66" opacity=".16"/><circle cx="1552.1" cy="316.0" r="9" fill="#f5f5ff" stroke="#ffcb66" stroke-width="4"/>
-<text x="85.0" y="72.0" class="m b" font-size="24" fill="#4eecd8">NEMOCHONK    /    DEC 18–27, 2026</text>
+<path d="M170.0 757.7H374.8" stroke="#4eecd8" stroke-width="7" fill="none" stroke-linejoin="round"/>
+<path d="M374.8 757.7V480.8H579.6" stroke="#ff85b8" stroke-width="7" fill="none" stroke-linejoin="round"/>
+<path d="M579.6 480.8V451.2H784.4" stroke="#ff85b8" stroke-width="7" fill="none" stroke-linejoin="round"/>
+<path d="M784.4 451.2V433.8H989.1" stroke="#ff85b8" stroke-width="7" fill="none" stroke-linejoin="round"/>
+<path d="M989.1 433.8V428.5H1193.9" stroke="#ff85b8" stroke-width="7" fill="none" stroke-linejoin="round"/>
+<path d="M1193.9 428.5V425.4H1398.7" stroke="#ff85b8" stroke-width="7" fill="none" stroke-linejoin="round"/>
+<path d="M1398.7 425.4V393.0H1603.5" stroke="#7ab8ff" stroke-width="7" fill="none" stroke-linejoin="round"/>
+<path d="M1603.5 393.0V316.0H1841.0" stroke="#ffcb66" stroke-width="7" fill="none" stroke-linejoin="round"/>
+<circle cx="170.0" cy="757.7" r="20" fill="#4eecd8" opacity=".16"/><circle cx="170.0" cy="757.7" r="9" fill="#f5f5ff" stroke="#4eecd8" stroke-width="4"/>
+<circle cx="374.8" cy="480.8" r="20" fill="#ff85b8" opacity=".16"/><circle cx="374.8" cy="480.8" r="9" fill="#f5f5ff" stroke="#ff85b8" stroke-width="4"/>
+<circle cx="579.6" cy="451.2" r="20" fill="#ff85b8" opacity=".16"/><circle cx="579.6" cy="451.2" r="9" fill="#f5f5ff" stroke="#ff85b8" stroke-width="4"/>
+<circle cx="784.4" cy="433.8" r="20" fill="#ff85b8" opacity=".16"/><circle cx="784.4" cy="433.8" r="9" fill="#f5f5ff" stroke="#ff85b8" stroke-width="4"/>
+<circle cx="989.1" cy="428.5" r="20" fill="#ff85b8" opacity=".16"/><circle cx="989.1" cy="428.5" r="9" fill="#f5f5ff" stroke="#ff85b8" stroke-width="4"/>
+<circle cx="1193.9" cy="425.4" r="20" fill="#ff85b8" opacity=".16"/><circle cx="1193.9" cy="425.4" r="9" fill="#f5f5ff" stroke="#ff85b8" stroke-width="4"/>
+<circle cx="1398.7" cy="393.0" r="20" fill="#7ab8ff" opacity=".16"/><circle cx="1398.7" cy="393.0" r="9" fill="#f5f5ff" stroke="#7ab8ff" stroke-width="4"/>
+<circle cx="1603.5" cy="316.0" r="20" fill="#ffcb66" opacity=".16"/><circle cx="1603.5" cy="316.0" r="9" fill="#f5f5ff" stroke="#ffcb66" stroke-width="4"/>
+<text x="85.0" y="72.0" class="m b" font-size="24" fill="#4eecd8">NEMOCHONK    /    DEC 18–28, 2026</text>
 <text x="1841.0" y="72.0" class="m b" font-size="24" fill="#4eecd8" text-anchor="end">AMD STRIX HALO    •    GFX1151</text>
-<text x="81.0" y="184.0" class="s b" font-size="82" fill="#f5f5ff">From 1,032 to 2,762 prefill tokens per second</text>
-<text x="85.0" y="246.0" class="s" font-size="33" fill="#a3aed0">WMMA brought the largest gain. Sharing expert work across two 4K panels raised throughput again.</text>
+<text x="81.0" y="184.0" class="s b" font-size="82" fill="#f5f5ff">From 1,032 to 3,127 prefill tokens per second</text>
+<text x="85.0" y="246.0" class="s" font-size="33" fill="#a3aed0">WMMA brought the largest gain. Two 4K panels now overlap residual updates and projections.</text>
 <text x="154.0" y="306.0" class="m b" font-size="20" fill="#a3aed0">PREFILL AT 32K  /  TOKENS PER SECOND</text>
-<text x="166.0" y="717.6" class="s b" font-size="46" fill="#4eecd8">1,032.37</text>
-<text x="185.0" y="781.6" class="m b" font-size="22" fill="#4eecd8">#1  Quat3rnion</text>
-<text x="185.0" y="813.6" class="s b" font-size="24" fill="#f5f5ff">Exact baseline</text>
-<text x="185.0" y="909.0" class="m b" font-size="22" fill="#a3aed0">DEC 18</text>
-<text x="389.6" y="396.1" class="s b" font-size="46" fill="#ff85b8">2,345.03</text>
-<text x="408.6" y="460.1" class="m b" font-size="22" fill="#ff85b8">#1  Quat3rnion</text>
-<text x="408.6" y="492.1" class="s b" font-size="24" fill="#f5f5ff">WMMA by</text>
-<text x="408.6" y="524.1" class="s b" font-size="24" fill="#f5f5ff">default</text>
-<text x="408.6" y="909.0" class="m b" font-size="22" fill="#a3aed0">DEC 19</text>
-<text x="613.2" y="361.6" class="s b" font-size="46" fill="#ff85b8">2,485.8</text>
-<text x="632.2" y="425.6" class="m b" font-size="22" fill="#ff85b8">#1  Quat3rnion</text>
-<text x="632.2" y="457.6" class="s b" font-size="24" fill="#f5f5ff">4,096-token</text>
-<text x="632.2" y="489.6" class="s b" font-size="24" fill="#f5f5ff">chunks</text>
-<text x="632.2" y="909.0" class="m b" font-size="22" fill="#a3aed0">DEC 19</text>
-<text x="836.7" y="341.4" class="s b" font-size="46" fill="#ff85b8">2,568</text>
-<text x="855.7" y="405.4" class="m b" font-size="22" fill="#ff85b8">#6  Quat3rnion</text>
-<text x="855.7" y="437.4" class="s b" font-size="24" fill="#f5f5ff">Leaner dense</text>
-<text x="855.7" y="469.4" class="s b" font-size="24" fill="#f5f5ff">prefill</text>
-<text x="855.7" y="909.0" class="m b" font-size="22" fill="#a3aed0">DEC 21</text>
-<text x="1060.3" y="335.3" class="s b" font-size="46" fill="#ff85b8">2,593</text>
-<text x="1079.3" y="399.3" class="m b" font-size="22" fill="#ff85b8">#18  OffsiteGuru</text>
-<text x="1079.3" y="431.3" class="s b" font-size="24" fill="#f5f5ff">Fused GDP</text>
-<text x="1079.3" y="463.3" class="s b" font-size="24" fill="#f5f5ff">recurrence</text>
-<text x="1079.3" y="909.0" class="m b" font-size="22" fill="#a3aed0">DEC 24</text>
-<text x="1304.2" y="331.7" class="s b" font-size="46" fill="#ff85b8">2,607.7</text>
-<text x="1323.2" y="395.7" class="m b" font-size="22" fill="#ff85b8">#29  OffsiteGuru</text>
-<text x="1323.2" y="427.7" class="s b" font-size="24" fill="#f5f5ff">More prefill</text>
-<text x="1323.2" y="459.7" class="s b" font-size="24" fill="#f5f5ff">overlap</text>
-<text x="1323.2" y="909.0" class="m b" font-size="22" fill="#a3aed0">DEC 26</text>
-<text x="1841.0" y="294.0" class="s b" font-size="66" fill="#ffcb66" text-anchor="end">2,761.65</text>
-<text x="1567.1" y="358.0" class="m b" font-size="22" fill="#ffcb66">#44  jaberrio</text>
-<text x="1567.1" y="390.0" class="s b" font-size="24" fill="#f5f5ff">Two 4K panels</text>
-<text x="1567.1" y="909.0" class="m b" font-size="22" fill="#a3aed0">DEC 27</text>
+<text x="166.0" y="735.7" class="s b" font-size="36.8" fill="#4eecd8">1,032.37</text>
+<text x="185.0" y="791.3" class="m b" font-size="17.6" fill="#4eecd8">#1  Quat3rnion</text>
+<text x="185.0" y="816.9" class="s b" font-size="19.2" fill="#f5f5ff">Exact baseline</text>
+<text x="185.0" y="909.0" class="m b" font-size="17.6" fill="#a3aed0">DEC 18</text>
+<text x="370.8" y="458.8" class="s b" font-size="36.8" fill="#ff85b8">2,345.03</text>
+<text x="389.8" y="514.4" class="m b" font-size="17.6" fill="#ff85b8">#1  Quat3rnion</text>
+<text x="389.8" y="540.0" class="s b" font-size="19.2" fill="#f5f5ff">WMMA by default</text>
+<text x="389.8" y="909.0" class="m b" font-size="17.6" fill="#a3aed0">DEC 19</text>
+<text x="575.6" y="429.2" class="s b" font-size="36.8" fill="#ff85b8">2,485.8</text>
+<text x="594.6" y="484.8" class="m b" font-size="17.6" fill="#ff85b8">#1  Quat3rnion</text>
+<text x="594.6" y="510.4" class="s b" font-size="19.2" fill="#f5f5ff">4,096-token</text>
+<text x="594.6" y="536.0" class="s b" font-size="19.2" fill="#f5f5ff">chunks</text>
+<text x="594.6" y="909.0" class="m b" font-size="17.6" fill="#a3aed0">DEC 19</text>
+<text x="780.4" y="411.8" class="s b" font-size="36.8" fill="#ff85b8">2,568</text>
+<text x="799.4" y="467.4" class="m b" font-size="17.6" fill="#ff85b8">#6  Quat3rnion</text>
+<text x="799.4" y="493.0" class="s b" font-size="19.2" fill="#f5f5ff">Leaner dense</text>
+<text x="799.4" y="518.6" class="s b" font-size="19.2" fill="#f5f5ff">prefill</text>
+<text x="799.4" y="909.0" class="m b" font-size="17.6" fill="#a3aed0">DEC 21</text>
+<text x="985.1" y="406.5" class="s b" font-size="36.8" fill="#ff85b8">2,593</text>
+<text x="1004.1" y="462.1" class="m b" font-size="17.6" fill="#ff85b8">#18  OffsiteGuru</text>
+<text x="1004.1" y="487.7" class="s b" font-size="19.2" fill="#f5f5ff">Fused GDP</text>
+<text x="1004.1" y="513.3" class="s b" font-size="19.2" fill="#f5f5ff">recurrence</text>
+<text x="1004.1" y="909.0" class="m b" font-size="17.6" fill="#a3aed0">DEC 24</text>
+<text x="1189.9" y="403.4" class="s b" font-size="36.8" fill="#ff85b8">2,607.7</text>
+<text x="1208.9" y="459.0" class="m b" font-size="17.6" fill="#ff85b8">#29  OffsiteGuru</text>
+<text x="1208.9" y="484.6" class="s b" font-size="19.2" fill="#f5f5ff">More prefill</text>
+<text x="1208.9" y="510.2" class="s b" font-size="19.2" fill="#f5f5ff">overlap</text>
+<text x="1208.9" y="909.0" class="m b" font-size="17.6" fill="#a3aed0">DEC 26</text>
+<text x="1394.7" y="371.0" class="s b" font-size="36.8" fill="#7ab8ff">2,761.65</text>
+<text x="1413.7" y="426.6" class="m b" font-size="17.6" fill="#7ab8ff">#44  jaberrio</text>
+<text x="1413.7" y="452.2" class="s b" font-size="19.2" fill="#f5f5ff">Two 4K panels</text>
+<text x="1413.7" y="909.0" class="m b" font-size="17.6" fill="#a3aed0">DEC 27</text>
+<text x="1841.0" y="294.0" class="s b" font-size="52.8" fill="#ffcb66" text-anchor="end">3,126.58</text>
+<text x="1618.5" y="349.6" class="m b" font-size="17.6" fill="#ffcb66">#46  jaberrio</text>
+<text x="1618.5" y="375.2" class="s b" font-size="19.2" fill="#f5f5ff">Overlap panel</text>
+<text x="1618.5" y="400.8" class="s b" font-size="19.2" fill="#f5f5ff">projections</text>
+<text x="1618.5" y="909.0" class="m b" font-size="17.6" fill="#a3aed0">DEC 28</text>
 <text x="105.0" y="877.0" class="m b" font-size="22" fill="#a3aed0" text-anchor="end">500</text>
-<text x="105.0" y="754.5" class="m b" font-size="22" fill="#a3aed0" text-anchor="end">1,000</text>
-<text x="105.0" y="632.0" class="m b" font-size="22" fill="#a3aed0" text-anchor="end">1,500</text>
-<text x="105.0" y="509.6" class="m b" font-size="22" fill="#a3aed0" text-anchor="end">2,000</text>
-<text x="105.0" y="387.1" class="m b" font-size="22" fill="#a3aed0" text-anchor="end">2,500</text>
+<text x="105.0" y="771.5" class="m b" font-size="22" fill="#a3aed0" text-anchor="end">1,000</text>
+<text x="105.0" y="666.1" class="m b" font-size="22" fill="#a3aed0" text-anchor="end">1,500</text>
+<text x="105.0" y="560.6" class="m b" font-size="22" fill="#a3aed0" text-anchor="end">2,000</text>
+<text x="105.0" y="455.2" class="m b" font-size="22" fill="#a3aed0" text-anchor="end">2,500</text>
+<text x="105.0" y="349.7" class="m b" font-size="22" fill="#a3aed0" text-anchor="end">3,000</text>
 <text x="85.0" y="1001.0" class="s" font-size="24" fill="#a3aed0">One uncached prompt of about 32K tokens. Benchmark methods vary across submissions.</text>
-<text x="85.0" y="1040.0" class="m" font-size="21" fill="#a3aed0">github.com/peonist-ai/textiles   /   #44 used 8K chunks and DFlash2 on ZFlow at 70 W.</text>
+<text x="85.0" y="1040.0" class="m" font-size="21" fill="#a3aed0">github.com/peonist-ai/textiles   /   #44 and #46 used 8K chunks and DFlash2 on ZFlow at 70 W.</text>
 </svg>
