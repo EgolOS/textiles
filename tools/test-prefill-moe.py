@@ -155,7 +155,7 @@ def module(src, tag, tmp, benchmark, s1_name="s1", paired=False, inputs=""):
              "scatter": "ids perm meta", "w1": "x w1 s1 perm mid",
              "w2": "mid w2 s2 perm y", "mix_norm_pack": "y coeff norm out meta"}
     lines = re.findall(r"^amdgpu\.target<[^>]+> @qt_km_pf_w32 \{[^\n]*\}", src, re.M)
-    lines += re.findall(r"^(?:low\.)?func\.def inline [^\n]*@(?:pp_moe8?_|qt_pf_).*?^}", src, re.M | re.S)
+    lines += re.findall(r"^(?:low\.)?func\.def inline [^\n]*@(?:pp_moe8?_|qt_pf_|qt_wide_).*?^}", src, re.M | re.S)
     for op, _ in steps:
         lines.append(_extract_kernel(src, prefix + op))
     lines.append(f"check.case public @{tag}_case {{")
@@ -186,6 +186,7 @@ def module(src, tag, tmp, benchmark, s1_name="s1", paired=False, inputs=""):
     text = re.sub(r"pp_moe8?_", lambda m: tag + "_" + m[0], text)
     text = text.replace("qt_km_pf_w32", tag + "_qt_km_pf_w32")
     text = text.replace("qt_pf_", tag + "_qt_pf_")
+    text = text.replace("qt_wide_", tag + "_qt_wide_")
     return text
 
 
