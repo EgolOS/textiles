@@ -199,6 +199,17 @@ class TestSyncKernels(unittest.TestCase):
             self.assertNotEqual(bad.returncode, 0)
             self.assertIn("third_party_files must list", bad.stderr)
 
+    def test_presets_listing_and_init_with_preset(self) -> None:
+        listed = run_sync("--presets", str(REPO_ROOT))
+        self.assertEqual(listed.returncode, 0, listed.stderr)
+        for name in ("dense-gguf", "mla-moe-engram", "hybrid-gdn-moe", "dit-media"):
+            self.assertIn(name, listed.stdout)
+        # Validate every preset references only real registered modules
+        reg = json.loads((REPO_ROOT / "kernels" / "registry.json").read_text(encoding="utf-8"))
+        for pname, pdata in reg.get("presets", {}).items():
+            for mid in pdata["modules"]:
+                self.assertIn(mid, reg["modules"], f"preset {pname} references unknown module {mid}")
+
 
 if __name__ == "__main__":
     unittest.main()

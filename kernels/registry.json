@@ -2,6 +2,58 @@
   "schema": 1,
   "loom_version": "0.3.0",
   "description": "Canonical catalog of reusable Loom kernel modules vendored into textiles programs via tools/sync-kernels.py.",
+  "presets": {
+    "dense-gguf": {
+      "description": "Dense GGUF Q4_K/Q6_K LLM with dual-target RDNA3+RDNA4 WMMA prefill and Q8_1 activation quantizer",
+      "modules": [
+        "linear/q8_quant",
+        "linear/q4_k_wmma",
+        "linear/q6_k_wmma",
+        "norm_rope/xielu"
+      ]
+    },
+    "mla-moe-engram": {
+      "description": "MLA + MoE + mHC4 + Engram + speculative 6-gram/compact-verify LLM (DeepSeek/Hy4 family)",
+      "modules": [
+        "linear/q4_k",
+        "linear/q4_0",
+        "linear/fp8_block",
+        "linear/lds12_ht5",
+        "norm_rope/wht",
+        "norm_rope/mhc4",
+        "moe/route_sort",
+        "moe/reduce",
+        "runtime/recurrent_fork",
+        "runtime/compact_logits",
+        "runtime/ngram6",
+        "runtime/engram"
+      ]
+    },
+    "hybrid-gdn-moe": {
+      "description": "Hybrid Gated DeltaNet + MoE + Q4_0 + rolling 6-gram speculative LLM (NemoChonk/Qwen3.5 family)",
+      "modules": [
+        "linear/q4_0",
+        "attention/gdn_wy",
+        "moe/route_sort",
+        "moe/reduce",
+        "runtime/recurrent_fork",
+        "runtime/ngram6"
+      ]
+    },
+    "dit-media": {
+      "description": "BF16 DiT / Audio / Media generator using verified ROCm/hrx-loom-library motifs + BF16 WMMA",
+      "modules": [
+        "motif/attention_expanded",
+        "motif/embedding",
+        "motif/linear_tiled",
+        "motif/pointwise",
+        "motif/random",
+        "motif/rmsnorm",
+        "motif/rotary",
+        "linear/bf16_wmma"
+      ]
+    }
+  },
   "modules": {
     "motif/embedding": {
       "family": "embedding",
@@ -447,9 +499,10 @@
       ],
       "requires": [],
       "templates": [
-        "@moe.weighted_reduce"
+        "@moe.weighted_reduce",
+        "@moe.weighted_reduce_bf16_live"
       ],
-      "summary": "Format-agnostic MoE top-k expert weighted reduction with optional shared expert sum and BF16 rounding."
+      "summary": "Format-agnostic MoE top-k expert weighted reduction (F32 with optional shared sum, or live-masked BF16)."
     },
     "runtime/compact_logits": {
       "family": "runtime",
@@ -482,6 +535,22 @@
         "@runtime.ngram6_match_ring"
       ],
       "summary": "6-gram-only speculative proposer & composable search brick over a 65,536-token rolling carry ring (0 B LDS, 512 threads)."
+    },
+    "runtime/engram": {
+      "family": "runtime",
+      "status": "ready",
+      "source": "kernels/runtime/engram.loom",
+      "dest": "motif/engram.loom",
+      "license": "Apache-2.0",
+      "targets": [
+        "device:wave32"
+      ],
+      "requires": [],
+      "templates": [
+        "@runtime.engram_gate_add_f32",
+        "@runtime.engram_gate_add_masked"
+      ],
+      "summary": "File-backed Engram residual gating & update (wave32 cosine-gated F32 and 128-thread masked BF16)."
     },
     "attention/gdn_wy": {
       "family": "attention",

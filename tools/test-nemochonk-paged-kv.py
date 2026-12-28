@@ -66,6 +66,10 @@ def functions(text):
         names = re.findall(r"(%\w+): (\w+)", body[head:body.index("{\n", head + 2)])
         grid = parse(body[:head].split("\n")[1:])[0] if head else None
         out[m[1]] = (names, body[body.index("{\n", head + 2) + 2:], grid, body)
+    for m in re.finditer(r'^template\.def<@([\w.]+)> [^\n]*?@\w+\((.*?)^\}$', text, re.M | re.S):
+        body = m[0]
+        names = re.findall(r"(%\w+): (\w+)", body[:body.index("{\n")])
+        out[m[1]] = (names, body[body.index("{\n") + 2:], None, body)
     # Model the exact byte selectors used by the two gfx11 permutes.
     if "@pp_q8_to_half_bits(" in text:
         asm = re.search(r"@pp_q8_to_half_bits\([^}]+?asm \{(.*?)\n}", text, re.S)[1]
@@ -119,11 +123,14 @@ class Group:
 
     def region(self, ops, env, on):
         for outs, op, tag, rest, names, regions in ops:
-            if op in ("scf.yield", "func.return"):
+            if op in ("scf.yield", "func.return", "template.return"):
                 return [env[n] for n in names]
             if op == "kernel.return" or op == "kernel.barrier":
                 continue
             a = [env.get(n) for n in names]
+            if op == "buffer.assume.noalias":
+                env.update(zip(outs, a))
+                continue
             if op == "scf.if":
                 cond, result = a[0].astype(bool), None
                 for body, live in zip(regions, (on & cond, on & ~cond)):
@@ -176,6 +183,14 @@ class Group:
                 body = parse(body.split("\n"))[0]
                 self.code[re.match(r"@(\w+)", rest)[1]] = (names, body, None, None)
             return self.region(body, dict(zip([n for n, _ in names], a)), on)[0]
+        if op == "template.apply":
+            tname = tag.lstrip("@")
+            names, body, _, _ = self.code[tname]
+            if isinstance(body, str):
+                body = parse(body.split("\n"))[0]
+                self.code[tname] = (names, body, None, None)
+            ret = self.region(body, dict(zip([n for n, _ in names], a)), on)
+            return ret[0] if ret else None
         if op == "config.get":
             return self.full(self.config[re.match(r"@([\w.]+)", rest)[1]], "index")
         if op == "buffer.alloca":

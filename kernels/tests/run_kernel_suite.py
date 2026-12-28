@@ -1820,6 +1820,207 @@ check.benchmark<@bench_q4k_wmma_case> @bench_q4k_wmma {{}}
     }
 
 
+def gen_wave6_case(work: Path) -> dict:
+    rng = np.random.default_rng(601)
+    # 1. runtime/engram: engram_gate_add_f32 (T=4, S=4, H=512)
+    T_e, S_e, H_e = 4, 4, 512
+    res_in = rng.normal(0.0, 0.5, size=(T_e, S_e, H_e)).astype(np.float32)
+    kv_in = rng.normal(0.0, 0.5, size=(T_e, S_e + 1, H_e)).astype(np.float32)
+    qw_in = rng.uniform(0.5, 1.5, size=(S_e, H_e)).astype(np.float32)
+    kw_in = rng.uniform(0.5, 1.5, size=(S_e, H_e)).astype(np.float32)
+    inv_sh = float(1.0 / np.sqrt(H_e))
+
+    def bf16_rne(arr: np.ndarray) -> np.ndarray:
+        return bf16_u16_to_f32(f32_to_bf16_u16(arr))
+
+    ref_res = res_in.copy()
+    for t in range(T_e):
+        v = bf16_rne(kv_in[t, S_e])
+        for s in range(S_e):
+            h = res_in[t, s]
+            k = bf16_rne(kv_in[t, s])
+            h_rsq = 1.0 / np.sqrt(np.mean(h * h) + 1e-20)
+            k_rsq = 1.0 / np.sqrt(np.mean(k * k) + 1e-20)
+            dot = np.sum(h * qw_in[s] * kw_in[s] * k) * h_rsq * k_rsq * inv_sh
+            sq = np.sqrt(max(abs(dot), 1e-6))
+            signed_sq = -sq if dot < 0 else sq
+            gate = 1.0 / (1.0 + np.exp(-signed_sq))
+            ref_res[t, s] = bf16_rne(h + gate * v)
+
+    np.save(work / "w6_eg_res.npy", res_in.reshape(-1))
+    np.save(work / "w6_eg_kv.npy", kv_in.reshape(-1))
+    np.save(work / "w6_eg_qw.npy", qw_in.reshape(-1))
+    np.save(work / "w6_eg_kw.npy", kw_in.reshape(-1))
+
+    # 2. runtime/engram: engram_gate_add_masked (T=4, S=4, c=1, H=512; tok 2 masked!)
+    toks_m = np.array([10, 20, 120002, 30], dtype=np.int32)
+    eg_k_m = rng.normal(0.0, 0.4, size=(T_e, H_e)).astype(np.float32)
+    eg_v_m = rng.normal(0.0, 0.4, size=(T_e, H_e)).astype(np.float32)
+    str_m = rng.normal(0.0, 0.4, size=(T_e, S_e, H_e)).astype(np.float32)
+    kb_m = f32_to_bf16_u16(rng.normal(0.0, 0.1, size=(S_e, H_e)).astype(np.float32))
+    nk_m = f32_to_bf16_u16(rng.uniform(0.5, 1.5, size=(S_e, H_e)).astype(np.float32))
+    nq_m = f32_to_bf16_u16(rng.uniform(0.5, 1.5, size=(S_e, H_e)).astype(np.float32))
+    sc_m = f32_to_bf16_u16(rng.normal(0.0, 0.1, size=(S_e, H_e)).astype(np.float32))
+
+    ref_str = str_m.copy()
+    c_sel = 1
+    for t in range(T_e):
+        if toks_m[t] in (120002, 120120, 120124):
+            continue
+        k = bf16_rne(eg_k_m[t] + bf16_u16_to_f32(kb_m[c_sel]))
+        q = str_m[t, c_sel]
+        kr = 1.0 / np.sqrt(np.mean(k * k) + 1.1920928955078125e-7)
+        qr = 1.0 / np.sqrt(np.mean(q * q) + 1.1920928955078125e-7)
+        a = bf16_rne(k * kr * bf16_u16_to_f32(nk_m[c_sel]))
+        b = bf16_rne(q * qr * bf16_u16_to_f32(nq_m[c_sel]))
+        dot = bf16_rne(np.array([np.sum(bf16_rne(a * b))], dtype=np.float32))[0]
+        d = bf16_rne(np.array([dot * inv_sh], dtype=np.float32))[0]
+        if d == 0.0:
+            z = 0.0
+        else:
+            sq = bf16_rne(np.array([np.sqrt(max(abs(d), 1.0021030902862549e-6))], dtype=np.float32))[0]
+            z = -sq if d < 0 else sq
+        gate = bf16_rne(np.array([1.0 / (1.0 + np.exp(-z))], dtype=np.float32))[0]
+        gs = gate + bf16_u16_to_f32(sc_m[c_sel])
+        term = bf16_rne(gs * eg_v_m[t])
+        ref_str[t, c_sel] = bf16_rne(q + term)
+
+    np.save(work / "w6_m_toks.npy", toks_m)
+    np.save(work / "w6_m_k.npy", eg_k_m.reshape(-1))
+    np.save(work / "w6_m_v.npy", eg_v_m.reshape(-1))
+    np.save(work / "w6_m_str.npy", str_m.reshape(-1))
+    np.save(work / "w6_m_kb.npy", kb_m.view(np.int8).reshape(-1))
+    np.save(work / "w6_m_nk.npy", nk_m.view(np.int8).reshape(-1))
+    np.save(work / "w6_m_nq.npy", nq_m.view(np.int8).reshape(-1))
+    np.save(work / "w6_m_sc.npy", sc_m.view(np.int8).reshape(-1))
+
+    # 3. moe/reduce: weighted_reduce_bf16_live (T=4, R=8, H=512; tok 2 dead!)
+    T_r, R_r, H_r = 4, 8, 512
+    desc_r = np.zeros((T_r, 4), dtype=np.int32)
+    desc_r[:, 3] = [1, 1, 0, 1]
+    dn_f32 = rng.normal(0.0, 0.5, size=(T_r, R_r, H_r)).astype(np.float32)
+    dn_bf16 = f32_to_bf16_u16(dn_f32)
+    rw_r = rng.uniform(0.05, 0.25, size=(T_r, R_r)).astype(np.float32)
+    ref_red = np.zeros((T_r, H_r), dtype=np.float32)
+    for t in range(T_r):
+        if desc_r[t, 3] != 0:
+            s = np.sum(bf16_u16_to_f32(dn_bf16[t]) * rw_r[t, :, None], axis=0)
+            ref_red[t] = bf16_rne(s)
+    np.save(work / "w6_r_desc.npy", desc_r.reshape(-1))
+    np.save(work / "w6_r_dn.npy", dn_bf16.view(np.int8).reshape(-1))
+    np.save(work / "w6_r_rw.npy", rw_r.reshape(-1))
+
+    loom = f"""
+amdgpu.target<gfx11-generic> @test_w6_w32 {{subgroup_size = 32}}
+
+template.decl @runtime.engram_gate_add_f32(%tokens: index, %n_streams: index, %hidden: index, %inv_sqrt_h: f32, %residual: buffer, %kv: buffer, %qw: buffer, %kw: buffer)
+template.decl @runtime.engram_gate_add_masked(%tokens: index, %n_streams: index, %stream_c: index, %hidden: index, %inv_sqrt_h: f32, %mask0: i32, %mask1: i32, %mask2: i32, %toks: buffer, %eg_k: buffer, %eg_v: buffer, %streams: buffer, %kbias: buffer, %nk: buffer, %nq: buffer, %hc_sc: buffer)
+template.decl @moe.weighted_reduce_bf16_live(%tokens: index, %hidden: index, %routes: index, %desc: buffer, %moe_dn: buffer, %route_w: buffer, %out: buffer)
+
+kernel.def target(@test_w6_w32) @test_engram_f32() {{
+  %t = index.constant {T_e} : index
+  %s = index.constant {S_e} : index
+  %c1 = index.constant 1 : index
+  %c32 = index.constant 32 : index
+  kernel.launch.config workgroups(%t, %s, %c1) workgroup_size(%c32, %c1, %c1) : index
+}} launch(%res: buffer, %kv: buffer, %qw: buffer, %kw: buffer) {{
+  %t = index.constant {T_e} : index
+  %s = index.constant {S_e} : index
+  %h = index.constant {H_e} : index
+  %inv = scalar.constant {inv_sh} : f32
+  template.apply<@runtime.engram_gate_add_f32>(%t, %s, %h, %inv, %res, %kv, %qw, %kw) : (index, index, index, f32, buffer, buffer, buffer, buffer)
+  kernel.return
+}}
+
+kernel.def @test_engram_masked() {{
+  %t = index.constant {T_e} : index
+  %c1 = index.constant 1 : index
+  %c128 = index.constant 128 : index
+  kernel.launch.config workgroups(%t, %c1, %c1) workgroup_size(%c128, %c1, %c1) : index
+}} launch(%toks: buffer, %k: buffer, %v: buffer, %str: buffer, %kb: buffer, %nk: buffer, %nq: buffer, %sc: buffer) {{
+  %t = index.constant {T_e} : index
+  %s = index.constant {S_e} : index
+  %c = index.constant {c_sel} : index
+  %h = index.constant {H_e} : index
+  %inv = scalar.constant {inv_sh} : f32
+  %m0 = scalar.constant 120002 : i32
+  %m1 = scalar.constant 120120 : i32
+  %m2 = scalar.constant 120124 : i32
+  template.apply<@runtime.engram_gate_add_masked>(%t, %s, %c, %h, %inv, %m0, %m1, %m2, %toks, %k, %v, %str, %kb, %nk, %nq, %sc) : (index, index, index, index, f32, i32, i32, i32, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+  kernel.return
+}}
+
+kernel.def @test_moe_red_bf16() {{
+  %gx = index.constant {H_r // 256} : index
+  %t = index.constant {T_r} : index
+  %c1 = index.constant 1 : index
+  %c256 = index.constant 256 : index
+  kernel.launch.config workgroups(%gx, %t, %c1) workgroup_size(%c256, %c1, %c1) : index
+}} launch(%desc: buffer, %dn: buffer, %rw: buffer, %out: buffer) {{
+  %t = index.constant {T_r} : index
+  %h = index.constant {H_r} : index
+  %r = index.constant {R_r} : index
+  template.apply<@moe.weighted_reduce_bf16_live>(%t, %h, %r, %desc, %dn, %rw, %out) : (index, index, index, buffer, buffer, buffer, buffer)
+  kernel.return
+}}
+
+check.case public @test_wave6_parity {{
+  %res = check.file.read.npy path("{work / 'w6_eg_res.npy'}") : tensor<{res_in.size}xf32>
+  %kv = check.file.read.npy path("{work / 'w6_eg_kv.npy'}") : tensor<{kv_in.size}xf32>
+  %qw = check.file.read.npy path("{work / 'w6_eg_qw.npy'}") : tensor<{qw_in.size}xf32>
+  %kw = check.file.read.npy path("{work / 'w6_eg_kw.npy'}") : tensor<{kw_in.size}xf32>
+  kernel.launch @test_engram_f32(%res, %kv, %qw, %kw) : (tensor<{res_in.size}xf32>, tensor<{kv_in.size}xf32>, tensor<{qw_in.size}xf32>, tensor<{kw_in.size}xf32>)
+  check.file.write.npy value(%res) path("w6_eg_res_out.npy") mode(always) : tensor<{res_in.size}xf32>
+
+  %toks = check.file.read.npy path("{work / 'w6_m_toks.npy'}") : tensor<{T_e}xi32>
+  %mk = check.file.read.npy path("{work / 'w6_m_k.npy'}") : tensor<{eg_k_m.size}xf32>
+  %mv = check.file.read.npy path("{work / 'w6_m_v.npy'}") : tensor<{eg_v_m.size}xf32>
+  %ms = check.file.read.npy path("{work / 'w6_m_str.npy'}") : tensor<{str_m.size}xf32>
+  %kb = check.file.read.npy path("{work / 'w6_m_kb.npy'}") : tensor<{kb_m.nbytes}xi8>
+  %nk = check.file.read.npy path("{work / 'w6_m_nk.npy'}") : tensor<{nk_m.nbytes}xi8>
+  %nq = check.file.read.npy path("{work / 'w6_m_nq.npy'}") : tensor<{nq_m.nbytes}xi8>
+  %sc = check.file.read.npy path("{work / 'w6_m_sc.npy'}") : tensor<{sc_m.nbytes}xi8>
+  kernel.launch @test_engram_masked(%toks, %mk, %mv, %ms, %kb, %nk, %nq, %sc) : (tensor<{T_e}xi32>, tensor<{eg_k_m.size}xf32>, tensor<{eg_v_m.size}xf32>, tensor<{str_m.size}xf32>, tensor<{kb_m.nbytes}xi8>, tensor<{nk_m.nbytes}xi8>, tensor<{nq_m.nbytes}xi8>, tensor<{sc_m.nbytes}xi8>)
+  check.file.write.npy value(%ms) path("w6_m_str_out.npy") mode(always) : tensor<{str_m.size}xf32>
+
+  %desc = check.file.read.npy path("{work / 'w6_r_desc.npy'}") : tensor<{desc_r.size}xi32>
+  %dn = check.file.read.npy path("{work / 'w6_r_dn.npy'}") : tensor<{dn_bf16.nbytes}xi8>
+  %rw = check.file.read.npy path("{work / 'w6_r_rw.npy'}") : tensor<{rw_r.size}xf32>
+  %ro = check.generate.fill value(0.0) : tensor<{T_r * H_r}xf32>
+  kernel.launch @test_moe_red_bf16(%desc, %dn, %rw, %ro) : (tensor<{desc_r.size}xi32>, tensor<{dn_bf16.nbytes}xi8>, tensor<{rw_r.size}xf32>, tensor<{T_r * H_r}xf32>)
+  check.file.write.npy value(%ro) path("w6_r_out.npy") mode(always) : tensor<{T_r * H_r}xf32>
+  check.return
+}}
+"""
+    p = work / "test_wave6.loom"
+    p.write_text(loom, encoding="utf-8")
+
+    def verify() -> str:
+        e_f32 = float(np.max(np.abs(np.load(work / "w6_eg_res_out.npy").reshape(T_e, S_e, H_e) - ref_res)))
+        got_m = np.load(work / "w6_m_str_out.npy").reshape(T_e, S_e, H_e)
+        # Masked token 2 must be untouched bitwise!
+        assert np.array_equal(got_m[2], str_m[2]), "masked token 2 was modified!"
+        e_msk = float(np.max(np.abs(got_m - ref_str)))
+        got_r = np.load(work / "w6_r_out.npy").reshape(T_r, H_r)
+        assert np.all(got_r[2] == 0.0), "dead token 2 was written!"
+        e_red = float(np.max(np.abs(got_r - ref_red)))
+        assert e_f32 < 2e-2 and e_msk < 2e-2 and e_red < 1e-3, (
+            f"wave6 mismatch: eg_f32={e_f32}, eg_masked={e_msk}, moe_red_bf16={e_red}"
+        )
+        return f"engram_f32={e_f32:.2e}, engram_masked={e_msk:.2e}, moe_reduce_bf16_live={e_red:.2e}"
+
+    return {
+        "name": "wave6 (engram_f32 + engram_masked + moe_reduce_bf16_live)",
+        "file": p,
+        "libraries": [
+            REPO_ROOT / "kernels/runtime/engram.loom",
+            REPO_ROOT / "kernels/moe/reduce.loom",
+        ],
+        "test_cases": ["@test_wave6_parity"],
+        "verify": verify,
+    }
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--loom-bin", default="/arboretum/zaya-loom.*", help="Path or glob to Loom bin dir")
@@ -1853,6 +2054,7 @@ def main() -> int:
             gen_wave3_case(work),
             gen_wave4_case(work),
             gen_wave5_case(work),
+            gen_wave6_case(work),
         ]
 
         for meta in cases:

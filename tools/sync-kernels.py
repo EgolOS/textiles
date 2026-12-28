@@ -463,9 +463,11 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--list", action="store_true", help="List registered kernel modules and consumers")
+    mode.add_argument("--presets", action="store_true", help="List plug-and-play architecture presets")
     mode.add_argument("--check", action="store_true", help="Verify registry and vendored program parity")
     mode.add_argument("--sync", nargs="*", metavar="PROGRAM", help="Sync vendored kernels to subscribed programs")
-    mode.add_argument("--init", nargs="+", metavar="ARG", help="Init <author/program> <module_id ...>")
+    mode.add_argument("--init", nargs="+", metavar="ARG", help="Init <author/program> [module_id ...] (use with --preset or explicit IDs)")
+    parser.add_argument("--preset", action="append", default=[], metavar="NAME", help="Architecture preset(s) to include with --init")
     parser.add_argument("--program-key", default="source", help="model.json programs key (default: source)")
     parser.add_argument("--root", type=Path, default=None, help="Repository root directory")
     parser.add_argument("positional_root", nargs="?", type=Path, help="Optional repo root for --list/--check")
@@ -474,6 +476,7 @@ def main(argv: list[str] | None = None) -> int:
     root = (args.root or args.positional_root or default_root).resolve()
     reg, reg_errors = load_registry(root)
     modules = reg.get("modules", {}) if isinstance(reg, dict) else {}
+    presets = reg.get("presets", {}) if isinstance(reg, dict) and isinstance(reg.get("presets"), dict) else {}
 
     if args.check:
         return cmd_check(root, modules, reg_errors)
@@ -483,12 +486,28 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     if args.list:
         return cmd_list(root, modules)
+    if args.presets:
+        print(f"Architecture presets ({len(presets)}):")
+        for name in sorted(presets):
+            p = presets[name]
+            mods = ", ".join(p.get("modules", []))
+            print(f"  {name:18s}: {p.get('description', '')}")
+            print(f"    modules: {mods}")
+        return 0
     if args.sync is not None:
         return cmd_sync(root, modules, args.sync)
     if args.init:
-        if len(args.init) < 2:
-            parser.error("--init requires <author/program> followed by at least one <module_id>")
-        return cmd_init(root, modules, args.init[0], args.init[1:], args.program_key)
+        requested = list(args.init[1:])
+        for pname in args.preset:
+            if pname not in presets:
+                print(f"sync-kernels: unknown preset {pname!r} (available: {', '.join(sorted(presets))})", file=sys.stderr)
+                return 1
+            for mid in presets[pname].get("modules", []):
+                if mid not in requested:
+                    requested.append(mid)
+        if not requested:
+            parser.error("--init requires <author/program> followed by at least one <module_id> or --preset <name>")
+        return cmd_init(root, modules, args.init[0], requested, args.program_key)
     return 0
 
 
