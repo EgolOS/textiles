@@ -1,0 +1,31 @@
+// Top-level FLUX.3 Image Klein image v1 command chaining Stage 0 -> Stage 1 -> Stage 2.
+config.decl @flux3.height : %value: index where [range(%value, 128, 2048), multiple_of(%value, 16)]
+config.decl @flux3.width : %value: index where [range(%value, 128, 2048), multiple_of(%value, 16)]
+config.decl @flux3.txt_len : %value: index where [range(%value, 80, 4096), multiple_of(%value, 80)]
+
+command.decl @qwen3_vl_encode() launch(%te_weights: buffer, %request: buffer, %prompt_embeds: buffer)
+command.decl @flux3_dit_sample() launch(%dit_weights: buffer, %request: buffer, %prompt_embeds: buffer, %latents_out: buffer)
+command.decl @flux2_vae_decode() launch(%vae_weights: buffer, %latents_bf16: buffer, %rgba_out: buffer)
+
+command.def public @generate_image() launch(%te_weights: buffer, %dit_weights: buffer, %vae_weights: buffer, %request: buffer, %rgba: buffer) {
+  %h = config.get @flux3.height : index
+  %w = config.get @flux3.width : index
+  %s_txt = config.get @flux3.txt_len : index
+  %c16 = index.constant 16 : index
+  %hl = index.div %h, %c16 : index
+  %wl = index.div %w, %c16 : index
+  %s_img = index.mul %hl, %wl : index
+
+  %b_txt = index.constant 40960 : offset
+  %b_lat = index.constant 256 : offset
+  %sz_txt = index.scale %s_txt, %b_txt : index, offset -> offset
+  %sz_lat = index.scale %s_img, %b_lat : index, offset -> offset
+
+  %prompt_embeds = buffer.alloca<global> align(256) %sz_txt : buffer
+  %latents = buffer.alloca<global> align(256) %sz_lat : buffer
+
+  command.launch @qwen3_vl_encode(%te_weights, %request, %prompt_embeds) : (buffer, buffer, buffer)
+  command.launch @flux3_dit_sample(%dit_weights, %request, %prompt_embeds, %latents) : (buffer, buffer, buffer, buffer)
+  command.launch @flux2_vae_decode(%vae_weights, %latents, %rgba) : (buffer, buffer, buffer)
+  command.return
+}

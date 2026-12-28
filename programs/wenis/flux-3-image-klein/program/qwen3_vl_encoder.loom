@@ -1,0 +1,435 @@
+// Stage 0: Qwen3-VL-4B-Instruct Text Encoder (layers 0..31, BF16, H=2560, I=9728, 32Q/8KV, D=128, theta=5e6).
+// Extracts hidden states after layers 3, 7, 11, 15, 19, 23, 27, 31 (1-indexed 4, 8, 12, 16, 20, 24, 28, 32)
+// and concatenates them along channels into [S_txt, 20480] BF16 for Flux3Transformer2DModel.
+// Vision tower weights stay untouched in shard 2 and are not bound for text-only image v1.
+
+config.decl @flux3.txt_len : %value: index where [range(%value, 80, 4096), multiple_of(%value, 80)]
+
+amdgpu.target<gfx11-generic> @tensor_projection_tiled_rdna3
+amdgpu.target<gfx11-generic> @tensor_expanded_attention_rdna3
+amdgpu.target<gfx11-generic> @qwen3vl_wave32 {subgroup_size = 32}
+amdgpu.target<gfx11-generic> @qwen3vl_wave64 {subgroup_size = 64}
+
+template.decl @embedding.lookup_bf16(%vocabulary: index, %width: index, %token_id: i32, %channel: index, %weight: buffer) -> (bf16)
+template.decl @normalization.scaled_rows_bf16(%rows: index, %width: index, %threads: index, %epsilon: f32, %input: buffer, %weight: buffer, %output: buffer)
+template.decl @attention.normalize_half_rotary_bf16(%tokens: index, %heads: index, %width: index, %epsilon: f32, %input: buffer, %weight: buffer, %cosine: buffer, %sine: buffer, %output: buffer)
+template.decl @attention.expanded_masked_gqa_128_bf16(%tokens: index, %query_heads: index, %key_value_heads: index, %causal: i1, %value_layout: encoding<layout>, %query: buffer, %key: buffer, %value: buffer, %mask: buffer) -> (vector<8xbf16>)
+template.decl @attention.store_128_bf16(%tokens: index, %heads: index, %values: vector<8xbf16>, %output: buffer)
+template.decl @activation.silu_bf16(%value: bf16) -> (bf16)
+template.decl @flux3.linear_64x128_k64_ra(%rows: index, %inputs: index, %outputs: index, %group_size: index, %output_layout: encoding<layout>, %input: buffer, %weight: buffer, %output: buffer)
+
+// Build byte attention mask [S_txt]xi8 (1 for pos < real_len, 0 else) and half-split RoPE cos/sin [S_txt, 128]xbf16.
+// Matches Flux3TextEncoderStep: pos_id = pos for pos < real_len, and pos_id = 1 for pad positions!
+kernel.def target(@qwen3vl_wave32) @qwen3vl_prep_mask_rope() {
+  %rows = config.get @flux3.txt_len : index
+  %c1 = index.constant 1 : index
+  %th = index.constant 64 : index
+  kernel.launch.config workgroups(%rows, %c1, %c1) workgroup_size(%th, %c1, %c1) : index
+} launch(%request: buffer, %mask: buffer, %cosine: buffer, %sine: buffer) {
+  %rows = config.get @flux3.txt_len : index
+  %origin = index.constant 0 : offset
+  %c0 = index.constant 0 : index
+  %half = index.constant 64 : index
+  %pos = kernel.workgroup.id<x> : index
+  %j = kernel.workitem.id<x> : index
+  %j_right = index.add %j, %half : index
+
+  // Request header starts at byte offset 16 (after 16B range prefix); real_len is i64 at index 3 (byte 40)
+  %hdr_off = index.constant 16 : offset
+  %hdr = buffer.view %request[%hdr_off] : buffer -> view<6xi64>
+  %rl64 = view.load %hdr[3] : view<6xi64> -> i64
+  %rl_b = scalar.assume %rl64 [range(%rl64, 1, 4096)] : i64
+  %real_len = index.cast %rl_b : i64 to index
+
+  %is_real = index.cmp ult, %pos, %real_len : index
+  %is_j0 = index.cmp eq, %j, %c0 : index
+  scf.if %is_j0 {
+    %m_one = scalar.constant 1 : i8
+    %m_zero = scalar.constant 0 : i8
+    %m_val = scf.select %is_real, %m_one, %m_zero : i8
+    %mv = buffer.view %mask[%origin] : buffer -> view<[%rows]xi8>
+    view.store %m_val, %mv[%pos] : i8, view<[%rows]xi8>
+  }
+
+  %c1_idx = index.constant 1 : index
+  %eff_pos = scf.select %is_real, %pos, %c1_idx : index
+  %eff_i32 = index.cast %eff_pos : index to i32
+  %eff_f32 = scalar.uitofp %eff_i32 : i32 to f32
+
+  %j_i32 = index.cast %j : index to i32
+  %j_f32 = scalar.uitofp %j_i32 : i32 to f32
+  %half_f32 = scalar.constant 64.0 : f32
+  // -ln(5_000_000) = -15.424948470398375
+  %neg_log_theta = scalar.constant -15.424948470398375 : f32
+  %ratio = scalar.divf %j_f32, %half_f32 : f32
+  %exponent = scalar.mulf %neg_log_theta, %ratio : f32
+  %inv_freq = scalar.expf<afn> %exponent : f32
+  %angle = scalar.mulf %eff_f32, %inv_freq : f32
+  %c_f32 = scalar.cosf<afn> %angle : f32
+  %s_f32 = scalar.sinf<afn> %angle : f32
+  %c_bf16 = scalar.fptrunc %c_f32 : f32 to bf16
+  %s_bf16 = scalar.fptrunc %s_f32 : f32 to bf16
+
+  %cv = buffer.view %cosine[%origin] : buffer -> view<[%rows]x128xbf16>
+  %sv = buffer.view %sine[%origin] : buffer -> view<[%rows]x128xbf16>
+  view.store %c_bf16, %cv[%pos, %j] : bf16, view<[%rows]x128xbf16>
+  view.store %c_bf16, %cv[%pos, %j_right] : bf16, view<[%rows]x128xbf16>
+  view.store %s_bf16, %sv[%pos, %j] : bf16, view<[%rows]x128xbf16>
+  view.store %s_bf16, %sv[%pos, %j_right] : bf16, view<[%rows]x128xbf16>
+  kernel.return
+}
+
+// Token embedding lookup from request payload tokens (at byte offset 64 = 16B ranges + 48B header) -> [S_txt, 2560]xbf16.
+kernel.def target(@qwen3vl_wave32) @qwen3vl_embedding() {
+  %rows = config.get @flux3.txt_len : index
+  %cols = index.constant 10 : index
+  %c1 = index.constant 1 : index
+  %th = index.constant 256 : index
+  kernel.launch.config workgroups(%rows, %cols, %c1) workgroup_size(%th, %c1, %c1) : index
+} launch(%request: buffer, %weight: buffer, %output: buffer) {
+  %rows = config.get @flux3.txt_len : index
+  %origin = index.constant 0 : offset
+  %tok_off = index.constant 64 : offset
+  %vocab = index.constant 151936 : index
+  %width = index.constant 2560 : index
+  %th = index.constant 256 : index
+  %row = kernel.workgroup.id<x> : index
+  %grp = kernel.workgroup.id<y> : index
+  %lane = kernel.workitem.id<x> : index
+  %ch = index.madd %grp, %th, %lane : index
+  %ids = buffer.view %request[%tok_off] : buffer -> view<[%rows]xi32>
+  %ov = buffer.view %output[%origin] : buffer -> view<[%rows]x2560xbf16>
+  %id = view.load %ids[%row] : view<[%rows]xi32> -> i32
+  %val = template.apply<@embedding.lookup_bf16>(%vocab, %width, %id, %ch, %weight) : (index, index, i32, index, buffer) -> (bf16)
+  view.store %val, %ov[%row, %ch] : bf16, view<[%rows]x2560xbf16>
+  kernel.return
+}
+
+// RMSNorm [S_txt, 2560] BF16, eps=1e-6
+kernel.def target(@qwen3vl_wave32) @qwen3vl_rms_norm() {
+  %rows = config.get @flux3.txt_len : index
+  %c1 = index.constant 1 : index
+  %th = index.constant 256 : index
+  kernel.launch.config workgroups(%rows, %c1, %c1) workgroup_size(%th, %c1, %c1) : index
+} launch(%input: buffer, %weight: buffer, %output: buffer) {
+  %rows = config.get @flux3.txt_len : index
+  %width = index.constant 2560 : index
+  %th = index.constant 256 : index
+  %eps = scalar.constant 9.9999999999999995e-07 : f32
+  template.apply<@normalization.scaled_rows_bf16>(%rows, %width, %th, %eps, %input, %weight, %output) : (index, index, index, f32, buffer, buffer, buffer)
+  kernel.return
+}
+
+// Tiled 64x128 K64 RA WMMA GEMMs for Qwen3-VL-4B (all dims exact multiples of 128!)
+kernel.def target(@qwen3vl_wave32) @qwen3vl_linear_2560_4096() {
+  %rows = config.get @flux3.txt_len : index
+  %c63 = index.constant 63 : index
+  %c64 = index.constant 64 : index
+  %rp = index.add %rows, %c63 : index
+  %rt = index.div %rp, %c64 : index
+  %ot = index.constant 32 : index
+  %c1 = index.constant 1 : index
+  %th = index.constant 128 : index
+  kernel.launch.config workgroups(%rt, %ot, %c1) workgroup_size(%th, %c1, %c1) : index
+} launch(%input: buffer, %weight: buffer, %output: buffer) {
+  %rows = config.get @flux3.txt_len : index
+  %in_d = index.constant 2560 : index
+  %out_d = index.constant 4096 : index
+  %grp = index.constant 4 : index
+  %layout = encoding.layout.dense : encoding<layout>
+  template.apply<@flux3.linear_64x128_k64_ra>(%rows, %in_d, %out_d, %grp, %layout, %input, %weight, %output) : (index, index, index, index, encoding<layout>, buffer, buffer, buffer)
+  kernel.return
+}
+
+kernel.def target(@qwen3vl_wave32) @qwen3vl_linear_2560_1024() {
+  %rows = config.get @flux3.txt_len : index
+  %c63 = index.constant 63 : index
+  %c64 = index.constant 64 : index
+  %rp = index.add %rows, %c63 : index
+  %rt = index.div %rp, %c64 : index
+  %ot = index.constant 8 : index
+  %c1 = index.constant 1 : index
+  %th = index.constant 128 : index
+  kernel.launch.config workgroups(%rt, %ot, %c1) workgroup_size(%th, %c1, %c1) : index
+} launch(%input: buffer, %weight: buffer, %output: buffer) {
+  %rows = config.get @flux3.txt_len : index
+  %in_d = index.constant 2560 : index
+  %out_d = index.constant 1024 : index
+  %grp = index.constant 4 : index
+  %layout = encoding.layout.dense : encoding<layout>
+  template.apply<@flux3.linear_64x128_k64_ra>(%rows, %in_d, %out_d, %grp, %layout, %input, %weight, %output) : (index, index, index, index, encoding<layout>, buffer, buffer, buffer)
+  kernel.return
+}
+
+kernel.def target(@qwen3vl_wave32) @qwen3vl_linear_4096_2560() {
+  %rows = config.get @flux3.txt_len : index
+  %c63 = index.constant 63 : index
+  %c64 = index.constant 64 : index
+  %rp = index.add %rows, %c63 : index
+  %rt = index.div %rp, %c64 : index
+  %ot = index.constant 20 : index
+  %c1 = index.constant 1 : index
+  %th = index.constant 128 : index
+  kernel.launch.config workgroups(%rt, %ot, %c1) workgroup_size(%th, %c1, %c1) : index
+} launch(%input: buffer, %weight: buffer, %output: buffer) {
+  %rows = config.get @flux3.txt_len : index
+  %in_d = index.constant 4096 : index
+  %out_d = index.constant 2560 : index
+  %grp = index.constant 4 : index
+  %layout = encoding.layout.dense : encoding<layout>
+  template.apply<@flux3.linear_64x128_k64_ra>(%rows, %in_d, %out_d, %grp, %layout, %input, %weight, %output) : (index, index, index, index, encoding<layout>, buffer, buffer, buffer)
+  kernel.return
+}
+
+kernel.def target(@qwen3vl_wave32) @qwen3vl_linear_2560_9728() {
+  %rows = config.get @flux3.txt_len : index
+  %c63 = index.constant 63 : index
+  %c64 = index.constant 64 : index
+  %rp = index.add %rows, %c63 : index
+  %rt = index.div %rp, %c64 : index
+  %ot = index.constant 76 : index
+  %c1 = index.constant 1 : index
+  %th = index.constant 128 : index
+  kernel.launch.config workgroups(%rt, %ot, %c1) workgroup_size(%th, %c1, %c1) : index
+} launch(%input: buffer, %weight: buffer, %output: buffer) {
+  %rows = config.get @flux3.txt_len : index
+  %in_d = index.constant 2560 : index
+  %out_d = index.constant 9728 : index
+  %grp = index.constant 4 : index
+  %layout = encoding.layout.dense : encoding<layout>
+  template.apply<@flux3.linear_64x128_k64_ra>(%rows, %in_d, %out_d, %grp, %layout, %input, %weight, %output) : (index, index, index, index, encoding<layout>, buffer, buffer, buffer)
+  kernel.return
+}
+
+kernel.def target(@qwen3vl_wave32) @qwen3vl_linear_9728_2560() {
+  %rows = config.get @flux3.txt_len : index
+  %c63 = index.constant 63 : index
+  %c64 = index.constant 64 : index
+  %rp = index.add %rows, %c63 : index
+  %rt = index.div %rp, %c64 : index
+  %ot = index.constant 20 : index
+  %c1 = index.constant 1 : index
+  %th = index.constant 128 : index
+  kernel.launch.config workgroups(%rt, %ot, %c1) workgroup_size(%th, %c1, %c1) : index
+} launch(%input: buffer, %weight: buffer, %output: buffer) {
+  %rows = config.get @flux3.txt_len : index
+  %in_d = index.constant 9728 : index
+  %out_d = index.constant 2560 : index
+  %grp = index.constant 4 : index
+  %layout = encoding.layout.dense : encoding<layout>
+  template.apply<@flux3.linear_64x128_k64_ra>(%rows, %in_d, %out_d, %grp, %layout, %input, %weight, %output) : (index, index, index, index, encoding<layout>, buffer, buffer, buffer)
+  kernel.return
+}
+
+// Q/K per-head RMSNorm + half-split RoPE (32 Q heads, 8 KV heads, D=128)
+kernel.def target(@qwen3vl_wave32) @qwen3vl_q_rotary() {
+  %rows = config.get @flux3.txt_len : index
+  %c32 = index.constant 32 : index
+  %wg = index.mul %rows, %c32 : index
+  %c1 = index.constant 1 : index
+  %th = index.constant 64 : index
+  kernel.launch.config workgroups(%wg, %c1, %c1) workgroup_size(%th, %c1, %c1) : index
+} launch(%input: buffer, %weight: buffer, %cosine: buffer, %sine: buffer, %output: buffer) {
+  %rows = config.get @flux3.txt_len : index
+  %heads = index.constant 32 : index
+  %width = index.constant 128 : index
+  %eps = scalar.constant 9.9999999999999995e-07 : f32
+  template.apply<@attention.normalize_half_rotary_bf16>(%rows, %heads, %width, %eps, %input, %weight, %cosine, %sine, %output) : (index, index, index, f32, buffer, buffer, buffer, buffer, buffer)
+  kernel.return
+}
+
+kernel.def target(@qwen3vl_wave32) @qwen3vl_k_rotary() {
+  %rows = config.get @flux3.txt_len : index
+  %c8 = index.constant 8 : index
+  %wg = index.mul %rows, %c8 : index
+  %c1 = index.constant 1 : index
+  %th = index.constant 64 : index
+  kernel.launch.config workgroups(%wg, %c1, %c1) workgroup_size(%th, %c1, %c1) : index
+} launch(%input: buffer, %weight: buffer, %cosine: buffer, %sine: buffer, %output: buffer) {
+  %rows = config.get @flux3.txt_len : index
+  %heads = index.constant 8 : index
+  %width = index.constant 128 : index
+  %eps = scalar.constant 9.9999999999999995e-07 : f32
+  template.apply<@attention.normalize_half_rotary_bf16>(%rows, %heads, %width, %eps, %input, %weight, %cosine, %sine, %output) : (index, index, index, f32, buffer, buffer, buffer, buffer, buffer)
+  kernel.return
+}
+
+// Causal masked GQA attention (32Q / 8KV, D=128)
+kernel.def target(@qwen3vl_wave64) @qwen3vl_attention() {
+  %rows = config.get @flux3.txt_len : index
+  %c16 = index.constant 16 : index
+  %groups = index.div %rows, %c16 : index
+  %heads = index.constant 32 : index
+  %c1 = index.constant 1 : index
+  %th = index.constant 256 : index
+  kernel.launch.config workgroups(%groups, %heads, %c1) workgroup_size(%th, %c1, %c1) : index
+} launch(%query: buffer, %key: buffer, %value: buffer, %mask: buffer, %output: buffer) {
+  %rows = config.get @flux3.txt_len : index
+  %q_heads = index.constant 32 : index
+  %kv_heads = index.constant 8 : index
+  %causal = scalar.constant true : i1
+  %layout = encoding.layout.dense : encoding<layout>
+  %res = template.apply<@attention.expanded_masked_gqa_128_bf16>(%rows, %q_heads, %kv_heads, %causal, %layout, %query, %key, %value, %mask) : (index, index, index, i1, encoding<layout>, buffer, buffer, buffer, buffer) -> (vector<8xbf16>)
+  template.apply<@attention.store_128_bf16>(%rows, %q_heads, %res, %output) : (index, index, vector<8xbf16>, buffer)
+  kernel.return
+}
+
+// Residual add in-place: dst[row, col] += src[row, col] (2560 cols = 10 * 256)
+kernel.def target(@qwen3vl_wave32) @qwen3vl_add_residual() {
+  %rows = config.get @flux3.txt_len : index
+  %cols = index.constant 10 : index
+  %c1 = index.constant 1 : index
+  %th = index.constant 256 : index
+  kernel.launch.config workgroups(%rows, %cols, %c1) workgroup_size(%th, %c1, %c1) : index
+} launch(%dst: buffer, %src: buffer) {
+  %rows = config.get @flux3.txt_len : index
+  %origin = index.constant 0 : offset
+  %th = index.constant 256 : index
+  %row = kernel.workgroup.id<x> : index
+  %grp = kernel.workgroup.id<y> : index
+  %lane = kernel.workitem.id<x> : index
+  %col = index.madd %grp, %th, %lane : index
+  %dv = buffer.view %dst[%origin] : buffer -> view<[%rows]x2560xbf16>
+  %sv = buffer.view %src[%origin] : buffer -> view<[%rows]x2560xbf16>
+  %a = view.load %dv[%row, %col] : view<[%rows]x2560xbf16> -> bf16
+  %b = view.load %sv[%row, %col] : view<[%rows]x2560xbf16> -> bf16
+  %af = scalar.extf %a : bf16 to f32
+  %bf = scalar.extf %b : bf16 to f32
+  %sf = scalar.addf %af, %bf : f32
+  %sb = scalar.fptrunc %sf : f32 to bf16
+  view.store %sb, %dv[%row, %col] : bf16, view<[%rows]x2560xbf16>
+  kernel.return
+}
+
+// SwiGLU in-place: gate = silu(gate) * up (9728 cols = 38 * 256)
+kernel.def target(@qwen3vl_wave32) @qwen3vl_swiglu() {
+  %rows = config.get @flux3.txt_len : index
+  %cols = index.constant 38 : index
+  %c1 = index.constant 1 : index
+  %th = index.constant 256 : index
+  kernel.launch.config workgroups(%rows, %cols, %c1) workgroup_size(%th, %c1, %c1) : index
+} launch(%gate: buffer, %up: buffer) {
+  %rows = config.get @flux3.txt_len : index
+  %origin = index.constant 0 : offset
+  %th = index.constant 256 : index
+  %row = kernel.workgroup.id<x> : index
+  %grp = kernel.workgroup.id<y> : index
+  %lane = kernel.workitem.id<x> : index
+  %col = index.madd %grp, %th, %lane : index
+  %gv = buffer.view %gate[%origin] : buffer -> view<[%rows]x9728xbf16>
+  %uv = buffer.view %up[%origin] : buffer -> view<[%rows]x9728xbf16>
+  %g = view.load %gv[%row, %col] : view<[%rows]x9728xbf16> -> bf16
+  %u = view.load %uv[%row, %col] : view<[%rows]x9728xbf16> -> bf16
+  %sg = template.apply<@activation.silu_bf16>(%g) : (bf16) -> (bf16)
+  %sgf = scalar.extf %sg : bf16 to f32
+  %uf = scalar.extf %u : bf16 to f32
+  %pf = scalar.mulf %sgf, %uf : f32
+  %pb = scalar.fptrunc %pf : f32 to bf16
+  view.store %pb, %gv[%row, %col] : bf16, view<[%rows]x9728xbf16>
+  kernel.return
+}
+
+// Scatter layer hidden [S_txt, 2560] into stacked prompt_embeds [S_txt, 20480] at slot 0..7
+kernel.def target(@qwen3vl_wave32) @qwen3vl_scatter_hidden() {
+  %rows = config.get @flux3.txt_len : index
+  %cols = index.constant 10 : index
+  %c1 = index.constant 1 : index
+  %th = index.constant 256 : index
+  kernel.launch.config workgroups(%rows, %cols, %c1) workgroup_size(%th, %c1, %c1) : index
+} launch(%slot: index, %src: buffer, %dst: buffer) {
+  %rows = config.get @flux3.txt_len : index
+  %origin = index.constant 0 : offset
+  %th = index.constant 256 : index
+  %c2560 = index.constant 2560 : index
+  %row = kernel.workgroup.id<x> : index
+  %grp = kernel.workgroup.id<y> : index
+  %lane = kernel.workitem.id<x> : index
+  %col = index.madd %grp, %th, %lane : index
+  %slot_off = index.mul %slot, %c2560 : index
+  %dst_col = index.add %slot_off, %col : index
+  %sv = buffer.view %src[%origin] : buffer -> view<[%rows]x2560xbf16>
+  %dv = buffer.view %dst[%origin] : buffer -> view<[%rows]x20480xbf16>
+  %v = view.load %sv[%row, %col] : view<[%rows]x2560xbf16> -> bf16
+  view.store %v, %dv[%row, %dst_col] : bf16, view<[%rows]x20480xbf16>
+  kernel.return
+}
+
+// Full Stage 0 Qwen3-VL-4B text encoder command (layers 0..31 -> [S_txt, 20480] BF16)
+command.def public @qwen3_vl_encode() launch(%te_weights: buffer, %request: buffer, %prompt_embeds: buffer) {
+  %rows = config.get @flux3.txt_len : index
+  %b_2560 = index.constant 5120 : offset
+  %b_4096 = index.constant 8192 : offset
+  %b_1024 = index.constant 2048 : offset
+  %b_9728 = index.constant 19456 : offset
+  %b_128 = index.constant 256 : offset
+  %b_1 = index.constant 1 : offset
+
+  %sz_h = index.scale %rows, %b_2560 : index, offset -> offset
+  %sz_q = index.scale %rows, %b_4096 : index, offset -> offset
+  %sz_kv = index.scale %rows, %b_1024 : index, offset -> offset
+  %sz_mlp = index.scale %rows, %b_9728 : index, offset -> offset
+  %sz_rope = index.scale %rows, %b_128 : index, offset -> offset
+  %sz_mask = index.scale %rows, %b_1 : index, offset -> offset
+
+  %hidden = buffer.alloca<global> align(256) %sz_h : buffer
+  %normed = buffer.alloca<global> align(256) %sz_h : buffer
+  %q_buf = buffer.alloca<global> align(256) %sz_q : buffer
+  %k_buf = buffer.alloca<global> align(256) %sz_kv : buffer
+  %v_buf = buffer.alloca<global> align(256) %sz_kv : buffer
+  %q_rot = buffer.alloca<global> align(256) %sz_q : buffer
+  %k_rot = buffer.alloca<global> align(256) %sz_kv : buffer
+  %attn_out = buffer.alloca<global> align(256) %sz_q : buffer
+  %proj_tmp = buffer.alloca<global> align(256) %sz_h : buffer
+  %gate_buf = buffer.alloca<global> align(256) %sz_mlp : buffer
+  %up_buf = buffer.alloca<global> align(256) %sz_mlp : buffer
+  %cos_buf = buffer.alloca<global> align(256) %sz_rope : buffer
+  %sin_buf = buffer.alloca<global> align(256) %sz_rope : buffer
+  %mask_buf = buffer.alloca<global> align(256) %sz_mask : buffer
+
+  kernel.launch @qwen3vl_prep_mask_rope(%request, %mask_buf, %cos_buf, %sin_buf) : (buffer, buffer, buffer, buffer)
+
+  %w_emb = command.parameter %te_weights, "model.language_model.embed_tokens.weight" : view<151936x2560xbf16>
+  kernel.launch @qwen3vl_embedding(%request, %w_emb, %hidden) : (buffer, view<151936x2560xbf16>, buffer)
+
+  // 8 groups of 4 layers = 32 layers (0..31); extract after layer 4*g + 3 into slot g (0..7)
+  %c0 = index.constant 0 : index
+  %c1 = index.constant 1 : index
+  %c4 = index.constant 4 : index
+  %c8 = index.constant 8 : index
+  scf.for %g = [%c0 to %c8 step %c1] unroll {
+    %base = index.mul %g, %c4 : index
+    scf.for %sub = [%c0 to %c4 step %c1] unroll {
+      %layer = index.add %base, %sub : index
+      %w_in_ln = command.parameter %te_weights, "model.language_model.layers.{}.input_layernorm.weight"[%layer] : view<2560xbf16>
+      %w_q = command.parameter %te_weights, "model.language_model.layers.{}.self_attn.q_proj.weight"[%layer] : view<4096x2560xbf16>
+      %w_k = command.parameter %te_weights, "model.language_model.layers.{}.self_attn.k_proj.weight"[%layer] : view<1024x2560xbf16>
+      %w_v = command.parameter %te_weights, "model.language_model.layers.{}.self_attn.v_proj.weight"[%layer] : view<1024x2560xbf16>
+      %w_qn = command.parameter %te_weights, "model.language_model.layers.{}.self_attn.q_norm.weight"[%layer] : view<128xbf16>
+      %w_kn = command.parameter %te_weights, "model.language_model.layers.{}.self_attn.k_norm.weight"[%layer] : view<128xbf16>
+      %w_o = command.parameter %te_weights, "model.language_model.layers.{}.self_attn.o_proj.weight"[%layer] : view<2560x4096xbf16>
+      %w_post_ln = command.parameter %te_weights, "model.language_model.layers.{}.post_attention_layernorm.weight"[%layer] : view<2560xbf16>
+      %w_gate = command.parameter %te_weights, "model.language_model.layers.{}.mlp.gate_proj.weight"[%layer] : view<9728x2560xbf16>
+      %w_up = command.parameter %te_weights, "model.language_model.layers.{}.mlp.up_proj.weight"[%layer] : view<9728x2560xbf16>
+      %w_down = command.parameter %te_weights, "model.language_model.layers.{}.mlp.down_proj.weight"[%layer] : view<2560x9728xbf16>
+
+      kernel.launch @qwen3vl_rms_norm(%hidden, %w_in_ln, %normed) : (buffer, view<2560xbf16>, buffer)
+      kernel.launch @qwen3vl_linear_2560_4096(%normed, %w_q, %q_buf) : (buffer, view<4096x2560xbf16>, buffer)
+      kernel.launch @qwen3vl_linear_2560_1024(%normed, %w_k, %k_buf) : (buffer, view<1024x2560xbf16>, buffer)
+      kernel.launch @qwen3vl_linear_2560_1024(%normed, %w_v, %v_buf) : (buffer, view<1024x2560xbf16>, buffer)
+      kernel.launch @qwen3vl_q_rotary(%q_buf, %w_qn, %cos_buf, %sin_buf, %q_rot) : (buffer, view<128xbf16>, buffer, buffer, buffer)
+      kernel.launch @qwen3vl_k_rotary(%k_buf, %w_kn, %cos_buf, %sin_buf, %k_rot) : (buffer, view<128xbf16>, buffer, buffer, buffer)
+      kernel.launch @qwen3vl_attention(%q_rot, %k_rot, %v_buf, %mask_buf, %attn_out) : (buffer, buffer, buffer, buffer, buffer)
+      kernel.launch @qwen3vl_linear_4096_2560(%attn_out, %w_o, %proj_tmp) : (buffer, view<2560x4096xbf16>, buffer)
+      kernel.launch @qwen3vl_add_residual(%hidden, %proj_tmp) : (buffer, buffer)
+
+      kernel.launch @qwen3vl_rms_norm(%hidden, %w_post_ln, %normed) : (buffer, view<2560xbf16>, buffer)
+      kernel.launch @qwen3vl_linear_2560_9728(%normed, %w_gate, %gate_buf) : (buffer, view<9728x2560xbf16>, buffer)
+      kernel.launch @qwen3vl_linear_2560_9728(%normed, %w_up, %up_buf) : (buffer, view<9728x2560xbf16>, buffer)
+      kernel.launch @qwen3vl_swiglu(%gate_buf, %up_buf) : (buffer, buffer)
+      kernel.launch @qwen3vl_linear_9728_2560(%gate_buf, %w_down, %proj_tmp) : (buffer, view<2560x9728xbf16>, buffer)
+      kernel.launch @qwen3vl_add_residual(%hidden, %proj_tmp) : (buffer, buffer)
+    }
+    kernel.launch @qwen3vl_scatter_hidden(%g, %hidden, %prompt_embeds) : (index, buffer, buffer)
+  }
+  command.return
+}

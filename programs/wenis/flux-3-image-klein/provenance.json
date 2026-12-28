@@ -1,0 +1,81 @@
+{
+  "schema": 1,
+  "program": "wenis/flux-3-image-klein",
+  "authors": [
+    {
+      "github": "wenis"
+    }
+  ],
+  "license": "Apache-2.0",
+  "derived_from": [
+    {
+      "source": "https://github.com/ROCm/hrx-loom-library",
+      "revision": "8966651c36f2895cd53ac904e32954f9213a4c55",
+      "license": "MIT",
+      "changes": "Used unmodified BF16 tensor motifs under motif/ for the Qwen3-VL-4B text encoder, tiled GEMM swizzling, and Philox4x32-10 Box-Muller RNG."
+    },
+    {
+      "source": "https://github.com/huggingface/diffusers",
+      "revision": "0fe91f0368fa636e43701120873fd4270a2e0915",
+      "license": "Apache-2.0",
+      "changes": "Architecture and numerical reference for Flux3Transformer2DModel (5 mode + 28 single blocks, 16-step distilled flow-map schedule, 4D axial RoPE) and AutoencoderKLFlux2 (BN denorm + 2x2 unpatchify + 4-stage decoder)."
+    },
+    {
+      "source": "https://huggingface.co/Qwen/Qwen3-VL-4B-Instruct",
+      "revision": "ebb281ec70b05090aa6165b016eac8ec08e71b17",
+      "license": "Apache-2.0",
+      "changes": "Architecture reference for the 32-layer Qwen3-VL-4B text backbone (2560 hidden, 32Q/8KV GQA, QK-Norm, RoPE theta=5e6, 8-layer hidden state concatenation)."
+    }
+  ],
+  "weights": [
+    {
+      "repository": "black-forest-labs/flux-3-image-klein",
+      "revision": "3b767ff9b5261d71645e2ec49d87d298d955238d",
+      "license": "FLUX Kommunity License 1.0"
+    }
+  ],
+  "third_party_files": [
+    {
+      "path": "ROCM-LOOM-LICENSE",
+      "source": "https://github.com/ROCm/hrx-loom-library/blob/8966651c36f2895cd53ac904e32954f9213a4c55/LICENSE",
+      "license": "MIT"
+    },
+    {
+      "path": "motif/embedding.loom",
+      "source": "https://github.com/ROCm/hrx-loom-library/blob/8966651c36f2895cd53ac904e32954f9213a4c55/motif/embedding.loom",
+      "license": "MIT"
+    },
+    {
+      "path": "motif/linear_tiled.loom",
+      "source": "https://github.com/ROCm/hrx-loom-library/blob/8966651c36f2895cd53ac904e32954f9213a4c55/motif/linear_tiled.loom",
+      "license": "MIT"
+    },
+    {
+      "path": "motif/rmsnorm.loom",
+      "source": "https://github.com/ROCm/hrx-loom-library/blob/8966651c36f2895cd53ac904e32954f9213a4c55/motif/rmsnorm.loom",
+      "license": "MIT"
+    },
+    {
+      "path": "motif/rotary.loom",
+      "source": "https://github.com/ROCm/hrx-loom-library/blob/8966651c36f2895cd53ac904e32954f9213a4c55/motif/rotary.loom",
+      "license": "MIT"
+    },
+    {
+      "path": "motif/attention_expanded.loom",
+      "source": "https://github.com/ROCm/hrx-loom-library/blob/8966651c36f2895cd53ac904e32954f9213a4c55/motif/attention_expanded.loom",
+      "license": "MIT"
+    },
+    {
+      "path": "motif/pointwise.loom",
+      "source": "https://github.com/ROCm/hrx-loom-library/blob/8966651c36f2895cd53ac904e32954f9213a4c55/motif/pointwise.loom",
+      "license": "MIT"
+    },
+    {
+      "path": "motif/random.loom",
+      "source": "https://github.com/ROCm/hrx-loom-library/blob/8966651c36f2895cd53ac904e32954f9213a4c55/motif/random.loom",
+      "license": "MIT"
+    }
+  ],
+  "loom_version": "0.3.0 (image v1 + v2)",
+  "tested_with": "loom-serve and halogen-flash-server 0.25.0 (image v1 render + image v2 edit, AMD Strix Halo gfx1151, 512x512 / 768x768 / 1024x768 / 1024x1024 / 1280x768)"
+}

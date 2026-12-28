@@ -1,0 +1,221 @@
+// FLUX.3 Image Klein request validation, Qwen3-VL chat tokenization, dynamic shape dispatch, and execution driver.
+type.decl import("hal", "buffer") @HalBuffer
+
+func.decl import("input") @encode(%text: buffer, %flags: i32, %capacity: i64) -> (buffer, i64)
+func.decl import("input") @require(%condition: i32, %diagnostic: buffer)
+func.decl import("prepare") @stage(%root: buffer, %tag: i64) -> (i32)
+func.decl import("prepare") @config_i64(%stage: i32, %key: buffer, %value: i64)
+func.decl import("prepare") @workspace_limit(%stage: i32, %byte_length: i64)
+func.decl import("runner") @execute_3(%stage: i32, %request: ptr<@HalBuffer>, %rgba: ptr<@HalBuffer>, %workspace: ptr<@HalBuffer>) -> (i64)
+func.decl import("runner") @feedback(%slot: i32, %source: ptr<@HalBuffer>, %offset: i64, %length: i64) -> (i64)
+
+// Request payload layout (after Loom's 16-byte [offset, length] range prefix for count=1):
+//   byte  0.. 7: seed (i64)
+//   byte  8..15: height (i64)
+//   byte 16..23: width (i64)
+//   byte 24..31: real_len (i64)   - chat-formatted token count (before right-padding)
+//   byte 32..39: padded_len (i64) - ceil(real_len / 80) * 80
+//   byte 40..47: reserved (0)
+//   byte 48..48+4*padded_len-1: token_ids ([padded_len]xi32), right-padded with 151643 (<|endoftext|>)
+func.def public @prepare_request(%state: buffer, %height: i64, %width: i64, %prompt: buffer, %seed: i64, %loras: buffer) -> (buffer, i64, i64) {
+  %origin = index.constant 0 : offset
+  %sv = buffer.view %state[%origin] : buffer -> view<5xi64>
+  %txt_cap = view.load %sv[0] : view<5xi64> -> i64
+
+  // 1. Validate geometry: 128..2048, multiples of 16
+  %zero64 = scalar.constant 0 : i64
+  %min_dim = scalar.constant 128 : i64
+  %max_dim = scalar.constant 2048 : i64
+  %c16 = scalar.constant 16 : i64
+  %h_ge = scalar.cmpi uge, %height, %min_dim : i64
+  %h_le = scalar.cmpi ule, %height, %max_dim : i64
+  %h_rem = scalar.remui %height, %c16 : i64
+  %h_mul = scalar.cmpi eq, %h_rem, %zero64 : i64
+  %h_ok0 = scalar.andi %h_ge, %h_le : i1
+  %h_ok = scalar.andi %h_ok0, %h_mul : i1
+
+  %w_ge = scalar.cmpi uge, %width, %min_dim : i64
+  %w_le = scalar.cmpi ule, %width, %max_dim : i64
+  %w_rem = scalar.remui %width, %c16 : i64
+  %w_mul = scalar.cmpi eq, %w_rem, %zero64 : i64
+  %w_ok0 = scalar.andi %w_ge, %w_le : i1
+  %w_ok = scalar.andi %w_ok0, %w_mul : i1
+  %hw_ok = scalar.andi %h_ok, %w_ok : i1
+  %hw_ok32 = scalar.extui %hw_ok : i1 to i32
+  %shape_err = buffer.constant utf8("flux-3-image-klein requires width and height in 128..2048 (multiples of 16)") : buffer
+  func.call @require(%hw_ok32, %shape_err) : (i32, buffer)
+
+  // 2. Validate loras ABI hook: reject any unregistered adapter cleanly
+  %lora_len = buffer.length %loras
+  %no_loras = index.cmp eq, %lora_len, %origin : offset
+  %no_loras32 = scalar.extui %no_loras : i1 to i32
+  %lora_err = buffer.constant utf8("flux-3-image-klein has no registered LoRA adapters") : buffer
+  func.call @require(%no_loras32, %lora_err) : (i32, buffer)
+
+  // 3. Tokenize prompt and wrap in Qwen3-VL chat template:
+  //    prefix: [151644 (<|im_start|>), 872 (user), 198 (\n)]
+  //    suffix: [151645 (<|im_end|>), 198 (\n), 151644 (<|im_start|>), 77091 (assistant), 198 (\n)]
+  %c0_32 = scalar.constant 0 : i32
+  %c8_64 = scalar.constant 8 : i64
+  %max_inner = scalar.subi %txt_cap, %c8_64 : i64
+  %c1_64 = scalar.constant 1 : i64
+  %enc_bound = scalar.addi %max_inner, %c1_64 : i64
+  %raw_ids, %inner_cnt = func.call @encode(%prompt, %c0_32, %enc_bound) : (buffer, i32, i64) -> (buffer, i64)
+  %fits = scalar.cmpi ule, %inner_cnt, %max_inner : i64
+  %fits32 = scalar.extui %fits : i1 to i32
+  %tok_err = buffer.constant utf8("prompt exceeds configured text token capacity") : buffer
+  func.call @require(%fits32, %tok_err) : (i32, buffer)
+
+  // real_len = inner_cnt + 8; padded_len = ceil(real_len / 80) * 80
+  %real_len = scalar.addi %inner_cnt, %c8_64 : i64
+  %c79 = scalar.constant 79 : i64
+  %c80 = scalar.constant 80 : i64
+  %rl_p79 = scalar.addi %real_len, %c79 : i64
+  %blocks = scalar.divui %rl_p79, %c80 : i64
+  %padded_raw = scalar.muli %blocks, %c80 : i64
+  %cap_blocks = scalar.divui %txt_cap, %c80 : i64
+  %max_padded = scalar.muli %cap_blocks, %c80 : i64
+  %pad_ok = scalar.cmpi ule, %padded_raw, %max_padded : i64
+  %pad_ok32 = scalar.extui %pad_ok : i1 to i32
+  func.call @require(%pad_ok32, %tok_err) : (i32, buffer)
+
+  // Allocate payload: 48B header + 4 * padded_len bytes
+  %c4_64 = scalar.constant 4 : i64
+  %c48_64 = scalar.constant 48 : i64
+  %tok_bytes64 = scalar.muli %padded_raw, %c4_64 : i64
+  %total_bytes64 = scalar.addi %c48_64, %tok_bytes64 : i64
+  %total_bounded = scalar.assume %total_bytes64 [range(%total_bytes64, 368, 32768)] : i64
+  %total_off = index.cast %total_bounded : i64 to offset
+  %payload = buffer.alloca<private> align(8) %total_off : buffer
+
+  %hdr = buffer.view %payload[%origin] : buffer -> view<6xi64>
+  view.store %seed, %hdr[0] : i64, view<6xi64>
+  view.store %height, %hdr[1] : i64, view<6xi64>
+  view.store %width, %hdr[2] : i64, view<6xi64>
+  view.store %real_len, %hdr[3] : i64, view<6xi64>
+  view.store %padded_raw, %hdr[4] : i64, view<6xi64>
+  view.store %zero64, %hdr[5] : i64, view<6xi64>
+
+  %tok_off = index.constant 48 : offset
+  %b4 = index.constant 4 : offset
+  %c3_off = index.constant 12 : offset
+  %inner_b = scalar.assume %inner_cnt [range(%inner_cnt, 0, 4088)] : i64
+  %inner_idx = index.cast %inner_b : i64 to index
+  %inner_bytes = index.scale %inner_idx, %b4 : index, offset -> offset
+
+  // Prefix: [151644, 872, 198] at payload[48..60)
+  %tok_im_start = scalar.constant 151644 : i32
+  %tok_user = scalar.constant 872 : i32
+  %tok_nl = scalar.constant 198 : i32
+  %tok_im_end = scalar.constant 151645 : i32
+  %tok_asst = scalar.constant 77091 : i32
+  %tok_pad = scalar.constant 151643 : i32
+  %pfx_v = buffer.view %payload[%tok_off] : buffer -> view<3xi32>
+  view.store %tok_im_start, %pfx_v[0] : i32, view<3xi32>
+  view.store %tok_user, %pfx_v[1] : i32, view<3xi32>
+  view.store %tok_nl, %pfx_v[2] : i32, view<3xi32>
+
+  // Copy prompt tokens directly to payload[60 .. 60 + inner_bytes)
+  %mid_off = index.add %tok_off, %c3_off : offset
+  buffer.copy %raw_ids[%origin], %payload[%mid_off], %inner_bytes
+
+  // Suffix at payload[60 + inner_bytes .. +20): [151645, 198, 151644, 77091, 198]
+  %sfx_off = index.add %mid_off, %inner_bytes : offset
+  %sfx_v = buffer.view %payload[%sfx_off] : buffer -> view<5xi32>
+  view.store %tok_im_end, %sfx_v[0] : i32, view<5xi32>
+  view.store %tok_nl, %sfx_v[1] : i32, view<5xi32>
+  view.store %tok_im_start, %sfx_v[2] : i32, view<5xi32>
+  view.store %tok_asst, %sfx_v[3] : i32, view<5xi32>
+  view.store %tok_nl, %sfx_v[4] : i32, view<5xi32>
+
+  // Right-pad [real_len .. padded_len) with 151643
+  %c20_off = index.constant 20 : offset
+  %pad_off = index.add %sfx_off, %c20_off : offset
+  %pad_cnt64 = scalar.subi %padded_raw, %real_len : i64
+  %pad_cnt_b = scalar.assume %pad_cnt64 [range(%pad_cnt64, 0, 4096)] : i64
+  %pad_cnt = index.cast %pad_cnt_b : i64 to index
+  %pad_v = buffer.view %payload[%pad_off] : buffer -> view<[%pad_cnt]xi32>
+  %idx0 = index.constant 0 : index
+  %idx1 = index.constant 1 : index
+  scf.for %p = [%idx0 to %pad_cnt step %idx1] {
+    view.store %tok_pad, %pad_v[%p] : i32, view<[%pad_cnt]xi32>
+  }
+
+  // Pack shape tag = (height << 32) | (width << 16) | padded_len
+  %sh32 = scalar.constant 32 : i64
+  %sh16 = scalar.constant 16 : i64
+  %h_sh = scalar.shli %height, %sh32 : i64
+  %w_sh = scalar.shli %width, %sh16 : i64
+  %hw_tag = scalar.ori %h_sh, %w_sh : i64
+  %tag = scalar.ori %hw_tag, %padded_raw : i64
+  func.return %payload, %c1_64, %tag : buffer, i64, i64
+}
+
+func.def public @prepare_batch(%state: buffer, %tags: buffer, %ranges: buffer, %payload: buffer) -> (i32, buffer) {
+  %origin = index.constant 0 : offset
+  %rv = buffer.view %ranges[%origin] : buffer -> view<1x2xi64>
+  %first = view.load %rv[0, 0] : view<1x2xi64> -> i64
+  %first_b = scalar.assume %first [range(%first, 0, 9223372036854775807)] : i64
+  %req_off = index.cast %first_b : i64 to offset
+
+  %sv = buffer.view %state[%origin] : buffer -> view<5xi64>
+  %cold_h = view.load %sv[1] : view<5xi64> -> i64
+  %cold_w = view.load %sv[2] : view<5xi64> -> i64
+  %cold_t = view.load %sv[3] : view<5xi64> -> i64
+  %steps = view.load %sv[4] : view<5xi64> -> i64
+
+  %hdr = buffer.view %payload[%req_off] : buffer -> view<6xi64>
+  %h = view.load %hdr[1] : view<6xi64> -> i64
+  %w = view.load %hdr[2] : view<6xi64> -> i64
+  %t = view.load %hdr[4] : view<6xi64> -> i64
+
+  %eq_h = scalar.cmpi eq, %h, %cold_h : i64
+  %eq_w = scalar.cmpi eq, %w, %cold_w : i64
+  %eq_t = scalar.cmpi eq, %t, %cold_t : i64
+  %eq_hw = scalar.andi %eq_h, %eq_w : i1
+  %is_cold = scalar.andi %eq_hw, %eq_t : i1
+
+  %c0 = scalar.constant 0 : i32
+  %selected = scf.if %is_cold -> (i32) {
+    scf.yield %c0 : i32
+  } else {
+    %sh32 = scalar.constant 32 : i64
+    %sh16 = scalar.constant 16 : i64
+    %h_sh = scalar.shli %h, %sh32 : i64
+    %w_sh = scalar.shli %w, %sh16 : i64
+    %hw_tag = scalar.ori %h_sh, %w_sh : i64
+    %tag = scalar.ori %hw_tag, %t : i64
+    %root = buffer.constant utf8("generate_image") : buffer
+    %stage = func.call @stage(%root, %tag) : (buffer, i64) -> (i32)
+    %ws_limit = scalar.constant 4294967296 : i64
+    func.call @workspace_limit(%stage, %ws_limit) : (i32, i64)
+    %k_h = buffer.constant utf8("flux3.height") : buffer
+    %k_w = buffer.constant utf8("flux3.width") : buffer
+    %k_t = buffer.constant utf8("flux3.txt_len") : buffer
+    %k_s = buffer.constant utf8("flux3.steps") : buffer
+    func.call @config_i64(%stage, %k_h, %h) : (i32, buffer, i64)
+    func.call @config_i64(%stage, %k_w, %w) : (i32, buffer, i64)
+    func.call @config_i64(%stage, %k_t, %t) : (i32, buffer, i64)
+    func.call @config_i64(%stage, %k_s, %steps) : (i32, buffer, i64)
+    scf.yield %stage : i32
+  }
+  func.return %selected, %payload : i32, buffer
+}
+
+func.def public @generate(%first_part: i32, %part_count: i32, %cursor: i32, %output_bytes: i64, %request: ptr<@HalBuffer>, %rgba: ptr<@HalBuffer>, %workspace: ptr<@HalBuffer>) -> (i32) {
+  %part = scalar.addi %first_part, %cursor : i32
+  %work = func.call @execute_3(%part, %request, %rgba, %workspace) : (i32, ptr<@HalBuffer>, ptr<@HalBuffer>, ptr<@HalBuffer>) -> (i64)
+  %c1 = scalar.constant 1 : i32
+  %next = scalar.addi %cursor, %c1 : i32
+  %more = scalar.cmpi slt, %next, %part_count : i32
+  %result = scf.if %more -> (i32) {
+    scf.yield %next : i32
+  } else {
+    %c0 = scalar.constant 0 : i32
+    %offset = scalar.constant 0 : i64
+    %done = func.call @feedback(%c0, %rgba, %offset, %output_bytes) : (i32, ptr<@HalBuffer>, i64, i64) -> (i64)
+    %terminal = scalar.constant -1 : i32
+    scf.yield %terminal : i32
+  }
+  func.return %result : i32
+}

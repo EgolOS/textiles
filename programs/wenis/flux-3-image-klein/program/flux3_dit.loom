@@ -1,0 +1,2407 @@
+// Stage 1: Flux3Transformer2DModel (5.55B BF16, 5 mode + 28 single blocks, 16-step distilled flow-map, CFG=1.0).
+// Consumes unmodified black-forest-labs/flux-3-image-klein model.safetensors directly (zero-copy).
+// Structured around [TEXT, IMAGE, REFS] with REFS=0 for image v1; Phase 4 REFS>0 plugs into the same joint blocks.
+
+config.decl @flux3.height : %value: index where [range(%value, 128, 2048), multiple_of(%value, 16)]
+config.decl @flux3.width : %value: index where [range(%value, 128, 2048), multiple_of(%value, 16)]
+config.decl @flux3.txt_len : %value: index where [range(%value, 80, 4096), multiple_of(%value, 80)]
+config.decl @flux3.steps : %value: index where [range(%value, 1, 50)]
+config.decl @flux3.ref_tokens : %value: index where [range(%value, 0, 16384)]
+config.decl @flux3.ref_height : %value: index where [range(%value, 128, 2048), multiple_of(%value, 16)]
+config.decl @flux3.ref_width : %value: index where [range(%value, 128, 2048), multiple_of(%value, 16)]
+
+target.decl @flux3_rdna3
+target.decl @flux3_wave32
+target.decl @flux3_wave64
+
+template.decl @random.philox4x32(%counter0: i32, %counter1: i32, %counter2: i32, %counter3: i32, %seed0: i32, %seed1: i32) -> (i32, i32, i32, i32)
+template.decl @random.normal_pair(%radius_word: i32, %angle_word: i32) -> (f32, f32)
+template.decl @flux3.linear_64x128_k64_ra(%rows: index, %inputs: index, %outputs: index, %group_size: index, %output_layout: encoding<layout>, %input: buffer, %weight: buffer, %output: buffer)
+template.decl @flux3.linear_128x128_k64_ra(%rows: index, %inputs: index, %outputs: index, %group_size: index, %output_layout: encoding<layout>, %input: buffer, %weight: buffer, %output: buffer)
+template.decl @flux3.matvec_bf16(%inputs: index, %outputs: index, %apply_silu: i1, %input: buffer, %weight: buffer, %output: buffer)
+
+// ============================================================================
+// 1. Philox4x32-10 Box-Muller initial Gaussian latents [S_img, 128] BF16 (drawn in F32 then cast)
+//    Reads 64-bit seed from request payload header (byte offset 16, index 0).
+// ============================================================================
+kernel.def target(@flux3_wave32) @flux3_init_latents_philox() {
+  %h = config.get @flux3.height : index
+  %w = config.get @flux3.width : index
+  %c15 = index.constant 15 : index
+  %c16 = index.constant 16 : index
+  %hl = index.div %h, %c16 : index
+  %wl = index.div %w, %c16 : index
+  %s_img = index.mul %hl, %wl : index
+  %si_p15 = index.add %s_img, %c15 : index
+  %si_blk = index.div %si_p15, %c16 : index
+  %s_img_pad = index.mul %si_blk, %c16 : index
+  %c1 = index.constant 1 : index
+  // 32 threads/WG, each thread generates 4 floats (1 Philox quad) -> 128 channels per token!
+  %th = index.constant 32 : index
+  kernel.launch.config workgroups(%s_img_pad, %c1, %c1) workgroup_size(%th, %c1, %c1) : index
+} launch(%request: buffer, %latents_bf16: buffer) {
+  %h = config.get @flux3.height : index
+  %w = config.get @flux3.width : index
+  %c15 = index.constant 15 : index
+  %c16 = index.constant 16 : index
+  %hl = index.div %h, %c16 : index
+  %wl = index.div %w, %c16 : index
+  %s_img = index.mul %hl, %wl : index
+  %si_p15 = index.add %s_img, %c15 : index
+  %si_blk = index.div %si_p15, %c16 : index
+  %s_img_pad = index.mul %si_blk, %c16 : index
+  %origin = index.constant 0 : offset
+  %hdr_off = index.constant 16 : offset
+  %hdr = buffer.view %request[%hdr_off] : buffer -> view<6xi64>
+  %seed64 = view.load %hdr[0] : view<6xi64> -> i64
+  %sh32 = scalar.constant 32 : i64
+  %seed_hi64 = scalar.shrui %seed64, %sh32 : i64
+  %seed0 = scalar.trunci %seed64 : i64 to i32
+  %seed1 = scalar.trunci %seed_hi64 : i64 to i32
+
+  %tok_raw = kernel.workgroup.id<x> : index
+  %tok = index.assume %tok_raw [ge(%tok_raw, 0), lt(%tok_raw, %s_img_pad)] : index
+  %lane = kernel.workitem.id<x> : index
+  %c32 = index.constant 32 : index
+  %c4 = index.constant 4 : index
+  %c1 = index.constant 1 : index
+  %c2 = index.constant 2 : index
+  %c3 = index.constant 3 : index
+  %ch0 = index.mul %lane, %c4 : index
+  %ch1 = index.add %ch0, %c1 : index
+  %ch2 = index.add %ch0, %c2 : index
+  %ch3 = index.add %ch0, %c3 : index
+  %ov = buffer.view %latents_bf16[%origin] : buffer -> view<[%s_img_pad]x128xbf16>
+  %in_img = index.cmp ult, %tok, %s_img : index
+  scf.if %in_img {
+    %quad_idx = index.madd %tok, %c32, %lane : index
+    %c0_i32 = index.cast %quad_idx : index to i32
+    %z32 = scalar.constant 0 : i32
+    %w0, %w1, %w2, %w3 = template.apply<@random.philox4x32>(%c0_i32, %z32, %z32, %z32, %seed0, %seed1) : (i32, i32, i32, i32, i32, i32) -> (i32, i32, i32, i32)
+    %x0, %x1 = template.apply<@random.normal_pair>(%w0, %w1) : (i32, i32) -> (f32, f32)
+    %x2, %x3 = template.apply<@random.normal_pair>(%w2, %w3) : (i32, i32) -> (f32, f32)
+    %b0 = scalar.fptrunc %x0 : f32 to bf16
+    %b1 = scalar.fptrunc %x1 : f32 to bf16
+    %b2 = scalar.fptrunc %x2 : f32 to bf16
+    %b3 = scalar.fptrunc %x3 : f32 to bf16
+    view.store %b0, %ov[%tok, %ch0] : bf16, view<[%s_img_pad]x128xbf16>
+    view.store %b1, %ov[%tok, %ch1] : bf16, view<[%s_img_pad]x128xbf16>
+    view.store %b2, %ov[%tok, %ch2] : bf16, view<[%s_img_pad]x128xbf16>
+    view.store %b3, %ov[%tok, %ch3] : bf16, view<[%s_img_pad]x128xbf16>
+  } else {
+    %zb = scalar.constant 0.0 : bf16
+    view.store %zb, %ov[%tok, %ch0] : bf16, view<[%s_img_pad]x128xbf16>
+    view.store %zb, %ov[%tok, %ch1] : bf16, view<[%s_img_pad]x128xbf16>
+    view.store %zb, %ov[%tok, %ch2] : bf16, view<[%s_img_pad]x128xbf16>
+    view.store %zb, %ov[%tok, %ch3] : bf16, view<[%s_img_pad]x128xbf16>
+  }
+  kernel.return
+}
+
+// ============================================================================
+// 2. 4D Axial RoPE cos/sin table [S_txt + S_img, 64] F32 (interleaved pairs; axes_dims=(32,32,32,32), theta=10000)
+//    Rows [0..S_txt): (0, 0, 0, l)
+//    Rows [S_txt..S_txt+S_img): (0, 0.5*h, 0.5*w, 0)
+// ============================================================================
+kernel.def target(@flux3_wave32) @flux3_build_rope_4d() {
+  %h = config.get @flux3.height : index
+  %w = config.get @flux3.width : index
+  %s_txt = config.get @flux3.txt_len : index
+  %c16 = index.constant 16 : index
+  %hl = index.div %h, %c16 : index
+  %wl = index.div %w, %c16 : index
+  %s_img = index.mul %hl, %wl : index
+  %s_all = index.add %s_txt, %s_img : index
+  %c1 = index.constant 1 : index
+  %th = index.constant 64 : index
+  kernel.launch.config workgroups(%s_all, %c1, %c1) workgroup_size(%th, %c1, %c1) : index
+} launch(%cos_out: buffer, %sin_out: buffer) {
+  %h = config.get @flux3.height : index
+  %w = config.get @flux3.width : index
+  %s_txt = config.get @flux3.txt_len : index
+  %c16 = index.constant 16 : index
+  %hl = index.div %h, %c16 : index
+  %wl = index.div %w, %c16 : index
+  %s_img = index.mul %hl, %wl : index
+  %s_all = index.add %s_txt, %s_img : index
+  %origin = index.constant 0 : offset
+
+  %row = kernel.workgroup.id<x> : index
+  %j = kernel.workitem.id<x> : index
+  // axis = j / 16 (0=t, 1=h, 2=w, 3=l), k = j % 16 (0..15)
+  %ax = index.div %j, %c16 : index
+  %k = index.rem %j, %c16 : index
+
+  %k_i32 = index.cast %k : index to i32
+  %k_f32 = scalar.uitofp %k_i32 : i32 to f32
+  %c16_f = scalar.constant 16.0 : f32
+  // -ln(10000) = -9.210340371976184
+  %neg_log_th = scalar.constant -9.210340371976184 : f32
+  %ratio = scalar.divf %k_f32, %c16_f : f32
+  %exp_arg = scalar.mulf %neg_log_th, %ratio : f32
+  %inv_freq = scalar.expf<afn> %exp_arg : f32
+
+  %is_txt = index.cmp ult, %row, %s_txt : index
+  %c1 = index.constant 1 : index
+  %c2 = index.constant 2 : index
+  %c3 = index.constant 3 : index
+  %z_f = scalar.constant 0.0 : f32
+  %half_f = scalar.constant 0.5 : f32
+
+  %coord = scf.if %is_txt -> (f32) {
+    %is_ax3 = index.cmp eq, %ax, %c3 : index
+    %row_i32 = index.cast %row : index to i32
+    %row_f = scalar.uitofp %row_i32 : i32 to f32
+    %res = scf.select %is_ax3, %row_f, %z_f : f32
+    scf.yield %res : f32
+  } else {
+    %img_idx = index.sub %row, %s_txt : index
+    %iy = index.div %img_idx, %wl : index
+    %ix = index.rem %img_idx, %wl : index
+    %iy_i32 = index.cast %iy : index to i32
+    %ix_i32 = index.cast %ix : index to i32
+    %iy_f = scalar.uitofp %iy_i32 : i32 to f32
+    %ix_f = scalar.uitofp %ix_i32 : i32 to f32
+    %sy = scalar.mulf %iy_f, %half_f : f32
+    %sx = scalar.mulf %ix_f, %half_f : f32
+    %is_ax1 = index.cmp eq, %ax, %c1 : index
+    %is_ax2 = index.cmp eq, %ax, %c2 : index
+    %v1 = scf.select %is_ax1, %sy, %z_f : f32
+    %v2 = scf.select %is_ax2, %sx, %v1 : f32
+    scf.yield %v2 : f32
+  }
+
+  %ang = scalar.mulf %coord, %inv_freq : f32
+  %cv = scalar.cosf<afn> %ang : f32
+  %sv = scalar.sinf<afn> %ang : f32
+  %cos_v = buffer.view %cos_out[%origin] : buffer -> view<[%s_all]x64xf32>
+  %sin_v = buffer.view %sin_out[%origin] : buffer -> view<[%s_all]x64xf32>
+  view.store %cv, %cos_v[%row, %j] : f32, view<[%s_all]x64xf32>
+  view.store %sv, %sin_v[%row, %j] : f32, view<[%s_all]x64xf32>
+  kernel.return
+}
+
+// ============================================================================
+// 3. Timestep Sinusoidal Embedding & Flow-Map Modulation Helpers
+// ============================================================================
+// Computes 256-dim BF16 sinusoidal embedding for t_scaled = t * 1000.0 (flip_sin_to_cos=True).
+// mode: 0 = current sigma_step * 1000, 1 = 0.0, 2 = target sigma_{step+1} * 1000.
+kernel.def target(@flux3_wave32) @flux3_sinusoidal_time_emb() {
+  %c1 = index.constant 1 : index
+  %th = index.constant 128 : index
+  kernel.launch.config workgroups(%c1, %c1, %c1) workgroup_size(%th, %c1, %c1) : index
+} launch(%step: index, %mode: index, %out: buffer) {
+  %origin = index.constant 0 : offset
+  %steps = config.get @flux3.steps : index
+  %c0 = index.constant 0 : index
+  %c1 = index.constant 1 : index
+  %c128 = index.constant 128 : index
+  %k = kernel.workitem.id<x> : index
+
+  %is_cur = index.cmp eq, %mode, %c0 : index
+  %is_zero = index.cmp eq, %mode, %c1 : index
+  %z_f = scalar.constant 0.0 : f32
+  %t_val = scf.if %is_zero -> (f32) {
+    scf.yield %z_f : f32
+  } else {
+    %eff_step = scf.if %is_cur -> (index) {
+      scf.yield %step : index
+    } else {
+      %sp1 = index.add %step, %c1 : index
+      scf.yield %sp1 : index
+    }
+    %has_sigma = index.cmp ult, %eff_step, %steps : index
+    %sig = scf.if %has_sigma -> (f32) {
+      %rem = index.sub %steps, %eff_step : index
+      %rem_i32 = index.cast %rem : index to i32
+      %rem_f = scalar.uitofp %rem_i32 : i32 to f32
+      %steps_i32 = index.cast %steps : index to i32
+      %steps_f = scalar.uitofp %steps_i32 : i32 to f32
+      %u = scalar.divf %rem_f, %steps_f : f32
+      // shift = 6.93: sigma = 6.93 * u / (1.0 + 5.93 * u)
+      %sh = scalar.constant 6.93 : f32
+      %shm1 = scalar.constant 5.93 : f32
+      %one = scalar.constant 1.0 : f32
+      %num = scalar.mulf %sh, %u : f32
+      %du = scalar.mulf %shm1, %u : f32
+      %den = scalar.addf %one, %du : f32
+      %s = scalar.divf %num, %den : f32
+      // Match diffusers: timestep = (t/1000).to(bf16) -> * 1000
+      %s_bf16 = scalar.fptrunc %s : f32 to bf16
+      %s_r = scalar.extf %s_bf16 : bf16 to f32
+      %c1000 = scalar.constant 1000.0 : f32
+      %s1000 = scalar.mulf %s_r, %c1000 : f32
+      scf.yield %s1000 : f32
+    } else {
+      scf.yield %z_f : f32
+    }
+    scf.yield %sig : f32
+  }
+
+  %k_i32 = index.cast %k : index to i32
+  %k_f = scalar.uitofp %k_i32 : i32 to f32
+  %half_f = scalar.constant 128.0 : f32
+  %neg_log_th = scalar.constant -9.210340371976184 : f32
+  %ratio = scalar.divf %k_f, %half_f : f32
+  %exp_arg = scalar.mulf %neg_log_th, %ratio : f32
+  %freq = scalar.expf<afn> %exp_arg : f32
+  %ang = scalar.mulf %t_val, %freq : f32
+  %cf = scalar.cosf<afn> %ang : f32
+  %sf = scalar.sinf<afn> %ang : f32
+  %cb = scalar.fptrunc %cf : f32 to bf16
+  %sb = scalar.fptrunc %sf : f32 to bf16
+
+  %ov = buffer.view %out[%origin] : buffer -> view<256xbf16>
+  %k_sin = index.add %k, %c128 : index
+  view.store %cb, %ov[%k] : bf16, view<256xbf16>
+  view.store %sb, %ov[%k_sin] : bf16, view<256xbf16>
+  kernel.return
+}
+
+kernel.def target(@flux3_wave32) @flux3_matvec_256_3072_silu() {
+  %wg = index.constant 384 : index
+  %c1 = index.constant 1 : index
+  %th = index.constant 256 : index
+  kernel.launch.config workgroups(%wg, %c1, %c1) workgroup_size(%th, %c1, %c1) : index
+} launch(%input: buffer, %weight: buffer, %output: buffer) {
+  %in_d = index.constant 256 : index
+  %out_d = index.constant 3072 : index
+  %yes = scalar.constant true : i1
+  template.apply<@flux3.matvec_bf16>(%in_d, %out_d, %yes, %input, %weight, %output) : (index, index, i1, buffer, buffer, buffer)
+  kernel.return
+}
+
+kernel.def target(@flux3_wave32) @flux3_matvec_3072_3072() {
+  %wg = index.constant 384 : index
+  %c1 = index.constant 1 : index
+  %th = index.constant 256 : index
+  kernel.launch.config workgroups(%wg, %c1, %c1) workgroup_size(%th, %c1, %c1) : index
+} launch(%input: buffer, %weight: buffer, %output: buffer) {
+  %in_d = index.constant 3072 : index
+  %out_d = index.constant 3072 : index
+  %no = scalar.constant false : i1
+  template.apply<@flux3.matvec_bf16>(%in_d, %out_d, %no, %input, %weight, %output) : (index, index, i1, buffer, buffer, buffer)
+  kernel.return
+}
+
+kernel.def target(@flux3_wave32) @flux3_matvec_3072_9216() {
+  %wg = index.constant 1152 : index
+  %c1 = index.constant 1 : index
+  %th = index.constant 256 : index
+  kernel.launch.config workgroups(%wg, %c1, %c1) workgroup_size(%th, %c1, %c1) : index
+} launch(%input: buffer, %weight: buffer, %output: buffer) {
+  %in_d = index.constant 3072 : index
+  %out_d = index.constant 9216 : index
+  %no = scalar.constant false : i1
+  template.apply<@flux3.matvec_bf16>(%in_d, %out_d, %no, %input, %weight, %output) : (index, index, i1, buffer, buffer, buffer)
+  kernel.return
+}
+
+kernel.def target(@flux3_wave32) @flux3_matvec_3072_6144() {
+  %wg = index.constant 768 : index
+  %c1 = index.constant 1 : index
+  %th = index.constant 256 : index
+  kernel.launch.config workgroups(%wg, %c1, %c1) workgroup_size(%th, %c1, %c1) : index
+} launch(%input: buffer, %weight: buffer, %output: buffer) {
+  %in_d = index.constant 3072 : index
+  %out_d = index.constant 6144 : index
+  %no = scalar.constant false : i1
+  template.apply<@flux3.matvec_bf16>(%in_d, %out_d, %no, %input, %weight, %output) : (index, index, i1, buffer, buffer, buffer)
+  kernel.return
+}
+
+// out = silu(a + b) for 3072-dim BF16 timestep vectors
+kernel.def target(@flux3_wave32) @flux3_add_silu_3072() {
+  %wg = index.constant 12 : index
+  %c1 = index.constant 1 : index
+  %th = index.constant 256 : index
+  kernel.launch.config workgroups(%wg, %c1, %c1) workgroup_size(%th, %c1, %c1) : index
+} launch(%a: buffer, %b: buffer, %out: buffer) {
+  %origin = index.constant 0 : offset
+  %th = index.constant 256 : index
+  %g = kernel.workgroup.id<x> : index
+  %l = kernel.workitem.id<x> : index
+  %idx = index.madd %g, %th, %l : index
+  %av = buffer.view %a[%origin] : buffer -> view<3072xbf16>
+  %bv = buffer.view %b[%origin] : buffer -> view<3072xbf16>
+  %ov = buffer.view %out[%origin] : buffer -> view<3072xbf16>
+  %va = view.load %av[%idx] : view<3072xbf16> -> bf16
+  %vb = view.load %bv[%idx] : view<3072xbf16> -> bf16
+  %af = scalar.extf %va : bf16 to f32
+  %bf = scalar.extf %vb : bf16 to f32
+  %sf = scalar.addf %af, %bf : f32
+  %sb = scalar.fptrunc %sf : f32 to bf16
+  %se = scalar.extf %sb : bf16 to f32
+  %neg = scalar.negf %se : f32
+  %ex = scalar.expf<afn> %neg : f32
+  %one = scalar.constant 1.0 : f32
+  %den = scalar.addf %one, %ex : f32
+  %sig = scalar.divf<arcp> %one, %den : f32
+  %res = scalar.mulf %se, %sig : f32
+  %rb = scalar.fptrunc %res : f32 to bf16
+  view.store %rb, %ov[%idx] : bf16, view<3072xbf16>
+  kernel.return
+}
+
+// Tiny vectorized BF16 buffer copy (1024 bf16 = 2 KiB per WG)
+kernel.def target(@flux3_wave32) @flux3_copy_bf16(%wgs: index) {
+  %c1 = index.constant 1 : index
+  %th = index.constant 128 : index
+  kernel.launch.config workgroups(%wgs, %c1, %c1) workgroup_size(%th, %c1, %c1) : index
+} launch(%elems: index, %src: buffer, %dst: buffer) {
+  %origin = index.constant 0 : offset
+  %c8 = index.constant 8 : index
+  %c128 = index.constant 128 : index
+  %elems_a = index.assume %elems [ge(%elems, 8), multiple_of(%elems, 8)] : index
+  %elems_m8 = index.sub %elems_a, %c8 : index
+  %wg = kernel.workgroup.id<x> : index
+  %tid = kernel.workitem.id<x> : index
+  %b0 = index.mul %wg, %c128 : index
+  %g = index.add %b0, %tid : index
+  %idx = index.mul %g, %c8 : index
+  %sv = buffer.view %src[%origin] : buffer -> view<[%elems_a]xbf16>
+  %dv = buffer.view %dst[%origin] : buffer -> view<[%elems_a]xbf16>
+  %inb = index.cmp ult, %idx, %elems_a : index
+  scf.if %inb {
+    %idx_a = index.assume %idx [ge(%idx, 0), le(%idx, %elems_m8)] : index
+    %v = vector.load %sv[%idx_a] : view<[%elems_a]xbf16> -> vector<8xbf16>
+    vector.store %v, %dv[%idx_a] : vector<8xbf16>, view<[%elems_a]xbf16>
+  }
+  kernel.return
+}
+
+// ============================================================================
+// 4. General Dynamic-Shape BF16 WMMA GEMM Wrappers (row-major & channel-major V)
+// ============================================================================
+kernel.def target(@flux3_wave32) @flux3_gemm_rm(%rt: index, %ot: index) {
+  %c1 = index.constant 1 : index
+  %th = index.constant 256 : index
+  kernel.launch.config workgroups(%rt, %ot, %c1) workgroup_size(%th, %c1, %c1) : index
+} launch(%rows: index, %in_d: index, %out_d: index, %input: buffer, %weight: buffer, %output: buffer) {
+  %grp = index.constant 8 : index
+  %layout = encoding.layout.dense : encoding<layout>
+  template.apply<@flux3.linear_128x128_k64_ra>(%rows, %in_d, %out_d, %grp, %layout, %input, %weight, %output) : (index, index, index, index, encoding<layout>, buffer, buffer, buffer)
+  kernel.return
+}
+
+// Channel-major V output: writes logical [rows, 3072] into physical [3072, rows] (strided<[1, rows]>) directly!
+kernel.def target(@flux3_wave32) @flux3_gemm_vT(%rt: index, %ot: index) {
+  %c1 = index.constant 1 : index
+  %th = index.constant 256 : index
+  kernel.launch.config workgroups(%rt, %ot, %c1) workgroup_size(%th, %c1, %c1) : index
+} launch(%rows: index, %in_d: index, %out_d: index, %input: buffer, %weight: buffer, %output: buffer) {
+  %grp = index.constant 8 : index
+  %c1 = index.constant 1 : index
+  %layout = encoding.layout.strided [1, %rows] : encoding<layout>
+  template.apply<@flux3.linear_128x128_k64_ra>(%rows, %in_d, %out_d, %grp, %layout, %input, %weight, %output) : (index, index, index, index, encoding<layout>, buffer, buffer, buffer)
+  kernel.return
+}
+
+// ============================================================================
+// 5. Fused LayerNorm(3072, eps=1e-6, no affine) + AdaLN Modulation (1 + scale)*norm + shift
+//    1 WG (192 threads = 6 wave32s, 16 bf16/thread = 2x vector<8xbf16>) per row -> single-pass, zero global reload!
+// ============================================================================
+template.decl @flux3.ln_mod_row_3072(%rows: index, %row: index, %in_buf: buffer, %mod_buf: buffer, %mod_stride: index, %out_buf: buffer, %out_rows: index, %out_row: index)
+
+template.def<@flux3.ln_mod_row_3072> device requires [#target.subgroup.size<32>] @flux3_ln_mod_row_3072_impl(%rows: index, %row: index, %in_buf: buffer, %mod_buf: buffer, %mod_stride: index, %out_buf: buffer, %out_rows: index, %out_row: index) {
+  %origin = index.constant 0 : offset
+  %c0 = index.constant 0 : index
+  %c8 = index.constant 8 : index
+  %c1536 = index.constant 1536 : index
+  %c3072 = index.constant 3072 : index
+  %tid_raw = kernel.workitem.id<x> : index
+  %tid = index.assume %tid_raw [ge(%tid_raw, 0), lt(%tid_raw, 192)] : index
+  %row_a = index.assume %row [ge(%row, 0), lt(%row, %rows)] : index
+  %out_row_a = index.assume %out_row [ge(%out_row, 0), lt(%out_row, %out_rows)] : index
+  %mod_stride_a = index.assume %mod_stride [ge(%mod_stride, 6144)] : index
+  %col0 = index.mul %tid, %c8 : index
+  %col1 = index.add %col0, %c1536 : index
+
+  %iv = buffer.view %in_buf[%origin] : buffer -> view<[%rows]x3072xbf16>
+  %mv = buffer.view %mod_buf[%origin] : buffer -> view<[%mod_stride_a]xbf16>
+  %ov = buffer.view %out_buf[%origin] : buffer -> view<[%out_rows]x3072xbf16>
+
+  %v0_b = vector.load %iv[%row_a, %col0] : view<[%rows]x3072xbf16> -> vector<8xbf16>
+  %v1_b = vector.load %iv[%row_a, %col1] : view<[%rows]x3072xbf16> -> vector<8xbf16>
+  %v0 = vector.extf %v0_b : vector<8xbf16> to vector<8xf32>
+  %v1 = vector.extf %v1_b : vector<8xbf16> to vector<8xf32>
+
+  %z0 = scalar.constant 0.0 : f32
+  %s0 = vector.reduce<addf> %v0, %z0 : vector<8xf32>, f32
+  %s1 = vector.reduce<addf> %v1, %z0 : vector<8xf32>, f32
+  %lsum = scalar.addf %s0, %s1 : f32
+  %tsum = kernel.workgroup.reduce<addf> %lsum : f32
+  %inv_n = scalar.constant 0.0003255208333333333 : f32
+  %mean = scalar.mulf %tsum, %inv_n : f32
+  %mean_v = vector.splat %mean : vector<8xf32>
+
+  %d0 = vector.subf %v0, %mean_v : vector<8xf32>
+  %d1 = vector.subf %v1, %mean_v : vector<8xf32>
+  %q0 = vector.mulf %d0, %d0 : vector<8xf32>
+  %q1 = vector.mulf %d1, %d1 : vector<8xf32>
+  %sq0 = vector.reduce<addf> %q0, %z0 : vector<8xf32>, f32
+  %sq1 = vector.reduce<addf> %q1, %z0 : vector<8xf32>, f32
+  %lsq = scalar.addf %sq0, %sq1 : f32
+  %tsq = kernel.workgroup.reduce<addf> %lsq : f32
+  %var = scalar.mulf %tsq, %inv_n : f32
+  %eps = scalar.constant 9.9999999999999995e-07 : f32
+  %ve = scalar.addf %var, %eps : f32
+  %inv_std = scalar.rsqrtf<afn> %ve : f32
+  %is_v = vector.splat %inv_std : vector<8xf32>
+
+  %n0_f = vector.mulf %d0, %is_v : vector<8xf32>
+  %n1_f = vector.mulf %d1, %is_v : vector<8xf32>
+  // Match PyTorch BF16 LayerNorm boundary before AdaLN modulation
+  %n0_b = vector.fptrunc %n0_f : vector<8xf32> to vector<8xbf16>
+  %n1_b = vector.fptrunc %n1_f : vector<8xf32> to vector<8xbf16>
+  %n0 = vector.extf %n0_b : vector<8xbf16> to vector<8xf32>
+  %n1 = vector.extf %n1_b : vector<8xbf16> to vector<8xf32>
+
+  %sc_col0 = index.add %col0, %c3072 : index
+  %sc_col1 = index.add %col1, %c3072 : index
+  %sh0_b = vector.load %mv[%col0] : view<[%mod_stride_a]xbf16> -> vector<8xbf16>
+  %sh1_b = vector.load %mv[%col1] : view<[%mod_stride_a]xbf16> -> vector<8xbf16>
+  %sc0_b = vector.load %mv[%sc_col0] : view<[%mod_stride_a]xbf16> -> vector<8xbf16>
+  %sc1_b = vector.load %mv[%sc_col1] : view<[%mod_stride_a]xbf16> -> vector<8xbf16>
+  %sh0 = vector.extf %sh0_b : vector<8xbf16> to vector<8xf32>
+  %sh1 = vector.extf %sh1_b : vector<8xbf16> to vector<8xf32>
+  %sc0 = vector.extf %sc0_b : vector<8xbf16> to vector<8xf32>
+  %sc1 = vector.extf %sc1_b : vector<8xbf16> to vector<8xf32>
+
+  %one_v = vector.splatf 1.0 : vector<8xf32>
+  %op0 = vector.addf %one_v, %sc0 : vector<8xf32>
+  %op1 = vector.addf %one_v, %sc1 : vector<8xf32>
+  %m0 = vector.mulf %n0, %op0 : vector<8xf32>
+  %m1 = vector.mulf %n1, %op1 : vector<8xf32>
+  %y0 = vector.addf %m0, %sh0 : vector<8xf32>
+  %y1 = vector.addf %m1, %sh1 : vector<8xf32>
+  %y0_b = vector.fptrunc %y0 : vector<8xf32> to vector<8xbf16>
+  %y1_b = vector.fptrunc %y1 : vector<8xf32> to vector<8xbf16>
+
+  vector.store %y0_b, %ov[%out_row_a, %col0] : vector<8xbf16>, view<[%out_rows]x3072xbf16>
+  vector.store %y1_b, %ov[%out_row_a, %col1] : vector<8xbf16>, view<[%out_rows]x3072xbf16>
+  template.return
+}
+
+// Single-mode LayerNorm + AdaLN modulation (also used for final_layer [shift, scale] with mod_stride=6144!)
+// Launches rows_pad WGs; pad rows [rows_valid..rows_pad) clamp to row 0 so padded GEMM inputs stay finite.
+kernel.def target(@flux3_wave32) @flux3_ln_mod(%rows_pad: index) {
+  %c1 = index.constant 1 : index
+  %th = index.constant 192 : index
+  kernel.launch.config workgroups(%rows_pad, %c1, %c1) workgroup_size(%th, %c1, %c1) : index
+} launch(%rows_valid: index, %rows_pad: index, %mod_stride: index, %in_buf: buffer, %mod_buf: buffer, %out_buf: buffer) {
+  %c0 = index.constant 0 : index
+  %row_raw = kernel.workgroup.id<x> : index
+  %row = index.assume %row_raw [ge(%row_raw, 0), lt(%row_raw, %rows_pad)] : index
+  %in_ok = index.cmp ult, %row, %rows_valid : index
+  %src_sel = scf.select %in_ok, %row, %c0 : index
+  %src_row = index.assume %src_sel [ge(%src_sel, 0), lt(%src_sel, %rows_valid)] : index
+  template.apply<@flux3.ln_mod_row_3072>(%rows_valid, %src_row, %in_buf, %mod_buf, %mod_stride, %out_buf, %rows_pad, %row) : (index, index, buffer, buffer, index, buffer, index, index)
+  kernel.return
+}
+
+// Joint-stream fused LayerNorm + AdaLN + concat: [txt_h; img_h] -> combined [S_all_pad, 3072] in ONE kernel!
+kernel.def target(@flux3_wave32) @flux3_joint_ln_mod() {
+  %h = config.get @flux3.height : index
+  %w = config.get @flux3.width : index
+  %s_txt = config.get @flux3.txt_len : index
+  %c15 = index.constant 15 : index
+  %c16 = index.constant 16 : index
+  %hl = index.div %h, %c16 : index
+  %wl = index.div %w, %c16 : index
+  %s_img = index.mul %hl, %wl : index
+  %s_all = index.add %s_txt, %s_img : index
+  %sa_p15 = index.add %s_all, %c15 : index
+  %sa_blk = index.div %sa_p15, %c16 : index
+  %s_all_pad = index.mul %sa_blk, %c16 : index
+  %c1 = index.constant 1 : index
+  %th = index.constant 192 : index
+  kernel.launch.config workgroups(%s_all_pad, %c1, %c1) workgroup_size(%th, %c1, %c1) : index
+} launch(%txt_h: buffer, %img_h: buffer, %txt_mod: buffer, %img_mod: buffer, %combined: buffer) {
+  %h = config.get @flux3.height : index
+  %w = config.get @flux3.width : index
+  %s_txt = config.get @flux3.txt_len : index
+  %c0 = index.constant 0 : index
+  %c15 = index.constant 15 : index
+  %c16 = index.constant 16 : index
+  %hl = index.div %h, %c16 : index
+  %wl = index.div %w, %c16 : index
+  %s_img = index.mul %hl, %wl : index
+  %s_all = index.add %s_txt, %s_img : index
+  %sa_p15 = index.add %s_all, %c15 : index
+  %sa_blk = index.div %sa_p15, %c16 : index
+  %s_all_pad = index.mul %sa_blk, %c16 : index
+  %c9216 = index.constant 9216 : index
+  %row_raw = kernel.workgroup.id<x> : index
+  %row = index.assume %row_raw [ge(%row_raw, 0), lt(%row_raw, %s_all_pad)] : index
+  %is_txt = index.cmp ult, %row, %s_txt : index
+  scf.if %is_txt {
+    %trow = index.assume %row [ge(%row, 0), lt(%row, %s_txt)] : index
+    template.apply<@flux3.ln_mod_row_3072>(%s_txt, %trow, %txt_h, %txt_mod, %c9216, %combined, %s_all_pad, %row) : (index, index, buffer, buffer, index, buffer, index, index)
+  } else {
+    %irow_r = index.sub %row, %s_txt : index
+    %irow_ok = index.cmp ult, %irow_r, %s_img : index
+    %irow_s = scf.select %irow_ok, %irow_r, %c0 : index
+    %irow = index.assume %irow_s [ge(%irow_s, 0), lt(%irow_s, %s_img)] : index
+    template.apply<@flux3.ln_mod_row_3072>(%s_img, %irow, %img_h, %img_mod, %c9216, %combined, %s_all_pad, %row) : (index, index, buffer, buffer, index, buffer, index, index)
+  }
+  kernel.return
+}
+
+// ============================================================================
+// 6. Fused In-Place Q+K Per-Head RMSNorm(128, eps=1e-6) + 4D Interleaved RoPE -> BF16
+//    1 WG (64 threads) per (token, head) handles BOTH Q and K, reusing cos/sin & vector<2xbf16> loads/stores!
+// ============================================================================
+kernel.def target(@flux3_wave32) @flux3_qk_norm_rope_pair(%rows: index) {
+  %c24 = index.constant 24 : index
+  %c1 = index.constant 1 : index
+  %th = index.constant 64 : index
+  kernel.launch.config workgroups(%rows, %c24, %c1) workgroup_size(%th, %c1, %c1) : index
+} launch(%rows: index, %rope_off: index, %total_rope: index, %q_buf: buffer, %k_buf: buffer, %q_scale: buffer, %k_scale: buffer, %cos_buf: buffer, %sin_buf: buffer) {
+  %origin = index.constant 0 : offset
+  %c0 = index.constant 0 : index
+  %c1 = index.constant 1 : index
+  %c2 = index.constant 2 : index
+  %c128 = index.constant 128 : index
+
+  %tok_raw = kernel.workgroup.id<x> : index
+  %tok = index.assume %tok_raw [ge(%tok_raw, 0), lt(%tok_raw, %rows)] : index
+  %head_raw = kernel.workgroup.id<y> : index
+  %head = index.assume %head_raw [ge(%head_raw, 0), lt(%head_raw, 24)] : index
+  %j_raw = kernel.workitem.id<x> : index
+  %j = index.assume %j_raw [ge(%j_raw, 0), lt(%j_raw, 64)] : index
+
+  %h_off = index.mul %head, %c128 : index
+  %d0 = index.mul %j, %c2 : index
+  %ch0 = index.add %h_off, %d0 : index
+
+  %qv = buffer.view %q_buf[%origin] : buffer -> view<[%rows]x3072xbf16>
+  %kv = buffer.view %k_buf[%origin] : buffer -> view<[%rows]x3072xbf16>
+  %qsv = buffer.view %q_scale[%origin] : buffer -> view<128xbf16>
+  %ksv = buffer.view %k_scale[%origin] : buffer -> view<128xbf16>
+  %cosv = buffer.view %cos_buf[%origin] : buffer -> view<[%total_rope]x64xf32>
+  %sinv = buffer.view %sin_buf[%origin] : buffer -> view<[%total_rope]x64xf32>
+
+  %r_row_raw = index.add %rope_off, %tok : index
+  %r_row = index.assume %r_row_raw [ge(%r_row_raw, 0), lt(%r_row_raw, %total_rope)] : index
+  %c = view.load %cosv[%r_row, %j] : view<[%total_rope]x64xf32> -> f32
+  %s = view.load %sinv[%r_row, %j] : view<[%total_rope]x64xf32> -> f32
+  %inv128 = scalar.constant 0.0078125 : f32
+  %eps = scalar.constant 9.9999999999999995e-07 : f32
+
+  // Q norm + RoPE (vector<2xbf16> aligned load/store)
+  %qp_b = vector.load %qv[%tok, %ch0] : view<[%rows]x3072xbf16> -> vector<2xbf16>
+  %qp_f = vector.extf %qp_b : vector<2xbf16> to vector<2xf32>
+  %qx0 = vector.extract %qp_f[%c0] : vector<2xf32> -> f32
+  %qx1 = vector.extract %qp_f[%c1] : vector<2xf32> -> f32
+  %qsq0 = scalar.mulf %qx0, %qx0 : f32
+  %qsq1 = scalar.mulf %qx1, %qx1 : f32
+  %qlsq = scalar.addf %qsq0, %qsq1 : f32
+  %qtsq = kernel.workgroup.reduce<addf> %qlsq : f32
+  %qmsq = scalar.mulf %qtsq, %inv128 : f32
+  %qve = scalar.addf %qmsq, %eps : f32
+  %qirms = scalar.rsqrtf<afn> %qve : f32
+  %qw_b = vector.load %qsv[%d0] : view<128xbf16> -> vector<2xbf16>
+  %qw_f = vector.extf %qw_b : vector<2xbf16> to vector<2xf32>
+  %qw0 = vector.extract %qw_f[%c0] : vector<2xf32> -> f32
+  %qw1 = vector.extract %qw_f[%c1] : vector<2xf32> -> f32
+  %qnx0 = scalar.mulf %qx0, %qirms : f32
+  %qnx1 = scalar.mulf %qx1, %qirms : f32
+  %qsx0 = scalar.mulf %qnx0, %qw0 : f32
+  %qsx1 = scalar.mulf %qnx1, %qw1 : f32
+  %qxc0 = scalar.mulf %qsx0, %c : f32
+  %qxs1 = scalar.mulf %qsx1, %s : f32
+  %qr0 = scalar.subf %qxc0, %qxs1 : f32
+  %qxc1 = scalar.mulf %qsx1, %c : f32
+  %qxs0 = scalar.mulf %qsx0, %s : f32
+  %qr1 = scalar.addf %qxc1, %qxs0 : f32
+  %qr_f = vector.from_elements %qr0, %qr1 : vector<2xf32>
+  %qr_b = vector.fptrunc %qr_f : vector<2xf32> to vector<2xbf16>
+  vector.store %qr_b, %qv[%tok, %ch0] : vector<2xbf16>, view<[%rows]x3072xbf16>
+
+  // K norm + RoPE (reusing c, s!)
+  %kp_b = vector.load %kv[%tok, %ch0] : view<[%rows]x3072xbf16> -> vector<2xbf16>
+  %kp_f = vector.extf %kp_b : vector<2xbf16> to vector<2xf32>
+  %kx0 = vector.extract %kp_f[%c0] : vector<2xf32> -> f32
+  %kx1 = vector.extract %kp_f[%c1] : vector<2xf32> -> f32
+  %ksq0 = scalar.mulf %kx0, %kx0 : f32
+  %ksq1 = scalar.mulf %kx1, %kx1 : f32
+  %klsq = scalar.addf %ksq0, %ksq1 : f32
+  %ktsq = kernel.workgroup.reduce<addf> %klsq : f32
+  %kmsq = scalar.mulf %ktsq, %inv128 : f32
+  %kve = scalar.addf %kmsq, %eps : f32
+  %kirms = scalar.rsqrtf<afn> %kve : f32
+  %kw_b = vector.load %ksv[%d0] : view<128xbf16> -> vector<2xbf16>
+  %kw_f = vector.extf %kw_b : vector<2xbf16> to vector<2xf32>
+  %kw0 = vector.extract %kw_f[%c0] : vector<2xf32> -> f32
+  %kw1 = vector.extract %kw_f[%c1] : vector<2xf32> -> f32
+  %knx0 = scalar.mulf %kx0, %kirms : f32
+  %knx1 = scalar.mulf %kx1, %kirms : f32
+  %ksx0 = scalar.mulf %knx0, %kw0 : f32
+  %ksx1 = scalar.mulf %knx1, %kw1 : f32
+  %kxc0 = scalar.mulf %ksx0, %c : f32
+  %kxs1 = scalar.mulf %ksx1, %s : f32
+  %kr0 = scalar.subf %kxc0, %kxs1 : f32
+  %kxc1 = scalar.mulf %ksx1, %c : f32
+  %kxs0 = scalar.mulf %ksx0, %s : f32
+  %kr1 = scalar.addf %kxc1, %kxs0 : f32
+  %kr_f = vector.from_elements %kr0, %kr1 : vector<2xf32>
+  %kr_b = vector.fptrunc %kr_f : vector<2xf32> to vector<2xbf16>
+  vector.store %kr_b, %kv[%tok, %ch0] : vector<2xbf16>, view<[%rows]x3072xbf16>
+  kernel.return
+}
+
+// ============================================================================
+// 7. Bidirectional FlashAttention: 8-wave (256 threads, 128 Q/WG) K32 LDS + Register Read-Ahead, Channel-Major V
+//    Handles ANY tokens >= 32, tokens % 16 == 0 (exact K32 when tokens % 32 == 0, automatic masked half-tile tail when tokens % 32 == 16!).
+//    24 heads, head_dim = 128, inner_dim = 3072. 37,376 B LDS -> 1-2 WGs/WGP, 2x Q reuse & 2x fewer barriers than K16!
+// ============================================================================
+kernel.def target(@flux3_wave32) @flux3_flash_attn_k32(%q_blocks: index) {
+  %c24 = index.constant 24 : index
+  %c1 = index.constant 1 : index
+  %th = index.constant 256 : index
+  kernel.launch.config workgroups(%q_blocks, %c24, %c1) workgroup_size(%th, %c1, %c1) : index
+} launch(%valid_tokens: index, %pad_tokens: index, %query: buffer, %key: buffer, %value: buffer, %output: buffer) {
+  %origin = index.constant 0 : offset
+  %c0 = index.constant 0 : index
+  %c1 = index.constant 1 : index
+  %c2 = index.constant 2 : index
+  %c4 = index.constant 4 : index
+  %c8 = index.constant 8 : index
+  %tile = index.constant 16 : index
+  %c31 = index.constant 31 : index
+  %kstep = index.constant 32 : index
+  %wave_size = index.constant 32 : index
+  %q_wg = index.constant 128 : index
+  %width = index.constant 128 : index
+  %half_width = index.constant 64 : index
+
+  %tokens_a = index.assume %pad_tokens [ge(%pad_tokens, 32), multiple_of(%pad_tokens, 16)] : index
+  %t_p31 = index.add %tokens_a, %c31 : index
+  %kv_tiles = index.div %t_p31, %kstep : index
+  %kv_end = index.mul %kv_tiles, %kstep : index
+
+  %q_block = kernel.workgroup.id<x> : index
+  %head_raw = kernel.workgroup.id<y> : index
+  %head = index.assume %head_raw [ge(%head_raw, 0), lt(%head_raw, 24)] : index
+  %workitem_raw = kernel.workitem.id<x> : index
+  %workitem = index.assume %workitem_raw [ge(%workitem_raw, 0), lt(%workitem_raw, 256)] : index
+  %wave_raw = kernel.subgroup.id : index
+  %wave = index.assume %wave_raw [ge(%wave_raw, 0), lt(%wave_raw, 8)] : index
+  %lane_raw = kernel.subgroup.lane.id : index
+  %lane = index.assume %lane_raw [ge(%lane_raw, 0), lt(%lane_raw, 32)] : index
+  %lane_col = index.rem %lane, %tile : index
+  %lane_col_hi = index.add %lane_col, %tile : index
+
+  %q_rel_raw = index.mul %q_block, %q_wg : index
+  %wave_q_off = index.mul %wave, %tile : index
+  %q_unclamped = index.add %q_rel_raw, %wave_q_off : index
+  %q_valid = index.cmp ult, %q_unclamped, %tokens_a : index
+  %q_last = index.sub %tokens_a, %tile : index
+  %q_origin_raw = scf.select %q_valid, %q_unclamped, %q_last : index
+  %q_origin = index.assume %q_origin_raw [ge(%q_origin_raw, 0), le(%q_origin_raw, %q_last)] : index
+  %head_ch = index.mul %head, %width : index
+  %tokens_m1 = index.sub %tokens_a, %c1 : index
+
+  %query_view = buffer.view %query[%origin] : buffer -> view<[%tokens_a]x3072xbf16>
+  %key_view = buffer.view %key[%origin] : buffer -> view<[%tokens_a]x3072xbf16>
+  %value_view = buffer.view %value[%origin] : buffer -> view<3072x[%tokens_a]xbf16>
+  %output_view = buffer.view %output[%origin] : buffer -> view<[%tokens_a]x3072xbf16>
+
+  %shared_bytes = index.constant 37376 : offset
+  %value_offset = index.constant 8704 : offset
+  %query_offset = index.constant 18944 : offset
+  %query_wave_bytes = index.constant 2304 : offset
+  %query_wave_off = index.scale %wave, %query_wave_bytes : index, offset -> offset
+  %query_stage_off = index.add %query_offset, %query_wave_off : offset
+  %shared = buffer.alloca<workgroup> align(16) %shared_bytes : buffer
+  %key_stage = buffer.view %shared[%origin] : buffer -> view<32x136xbf16>
+  %value_stage = buffer.view %shared[%value_offset] : buffer -> view<128x40xbf16>
+  %query_stage = buffer.view %shared[%query_stage_off] : buffer -> view<16x72xbf16>
+
+  %stage_key = index.div %workitem, %c8 : index
+  %stage_pkt = index.rem %workitem, %c8 : index
+  %stage_col = index.mul %stage_pkt, %tile : index
+  %kv_col = index.add %head_ch, %stage_col : index
+
+  %v_local_ch = index.div %workitem, %c2 : index
+  %v_half = index.rem %workitem, %c2 : index
+  %v_koff = index.mul %v_half, %tile : index
+  %val_row = index.add %head_ch, %v_local_ch : index
+
+  %c0_0 = vector.splatf 0.0 : vector<8xf32>
+  %lowest = vector.splatf -inf : vector<8xf32>
+  %scale = vector.splatf 0.088388347648318447 : vector<8xf32>
+  %initial = vector.fragment<init> %c0_0 shape [%tile, %tile] : vector<8xf32>
+  %shuffle_width = scalar.constant 16 : i32
+
+  scf.for %round = [%c0 to %c2 step %c1] unroll {
+    %pkt = index.madd %round, %wave_size, %lane : index
+    %row = index.div %pkt, %c4 : index
+    %cpkt = index.rem %pkt, %c4 : index
+    %col = index.mul %cpkt, %tile : index
+    %tok = index.add %q_origin, %row : index
+    %hcol = index.add %head_ch, %half_width : index
+    %gcol = index.add %hcol, %col : index
+    %vals = vector.load %query_view[%tok, %gcol] : view<[%tokens_a]x3072xbf16> -> vector<16xbf16>
+    vector.store %vals, %query_stage[%row, %col] : vector<16xbf16>, view<16x72xbf16>
+  }
+
+  %ch0 = index.constant 0 : index
+  %ch1 = index.constant 16 : index
+  %ch2 = index.constant 32 : index
+  %ch3 = index.constant 48 : index
+  %ch4 = index.constant 64 : index
+  %ch5 = index.constant 80 : index
+  %ch6 = index.constant 96 : index
+  %ch7 = index.constant 112 : index
+  %qc0 = index.add %head_ch, %ch0 : index
+  %lhs0 = vector.fragment.load<lhs> %query_view[%q_origin, %qc0] shape [%tile, %tile] : view<[%tokens_a]x3072xbf16> -> vector<16xbf16>
+  %qc1 = index.add %head_ch, %ch1 : index
+  %lhs1 = vector.fragment.load<lhs> %query_view[%q_origin, %qc1] shape [%tile, %tile] : view<[%tokens_a]x3072xbf16> -> vector<16xbf16>
+  %qc2 = index.add %head_ch, %ch2 : index
+  %lhs2 = vector.fragment.load<lhs> %query_view[%q_origin, %qc2] shape [%tile, %tile] : view<[%tokens_a]x3072xbf16> -> vector<16xbf16>
+  %qc3 = index.add %head_ch, %ch3 : index
+  %lhs3 = vector.fragment.load<lhs> %query_view[%q_origin, %qc3] shape [%tile, %tile] : view<[%tokens_a]x3072xbf16> -> vector<16xbf16>
+
+  // First K32 & V32 prefetch (tokens >= 32, so stage_key < 32 <= tokens and v_koff + 16 <= 32 <= tokens)
+  %fk = vector.load %key_view[%stage_key, %kv_col] : view<[%tokens_a]x3072xbf16> -> vector<16xbf16>
+  %fv = vector.load %value_view[%val_row, %v_koff] : view<3072x[%tokens_a]xbf16> -> vector<16xbf16>
+
+  %final_max, %final_sum, %final0, %final1, %final2, %final3, %final4, %final5, %final6, %final7, %ek, %ev = scf.for %key_origin = [%c0 to %kv_end step %kstep](%cur_max = %lowest : vector<8xf32>, %cur_sum = %c0_0 : vector<8xf32>, %o0 = %initial : vector<8xf32>, %o1 = %initial : vector<8xf32>, %o2 = %initial : vector<8xf32>, %o3 = %initial : vector<8xf32>, %o4 = %initial : vector<8xf32>, %o5 = %initial : vector<8xf32>, %o6 = %initial : vector<8xf32>, %o7 = %initial : vector<8xf32>, %kp = %fk : vector<16xbf16>, %vp = %fv : vector<16xbf16>) -> (vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<16xbf16>, vector<16xbf16>) {
+    vector.store %kp, %key_stage[%stage_key, %stage_col] : vector<16xbf16>, view<32x136xbf16>
+    vector.store %vp, %value_stage[%v_local_ch, %v_koff] : vector<16xbf16>, view<128x40xbf16>
+    kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
+
+    // Clamped prefetch for next K32 tile (safe even when tokens % 32 == 16!)
+    %nxt_base = index.add %key_origin, %kstep : index
+    %nk_raw = index.add %nxt_base, %stage_key : index
+    %nk_ok = index.cmp ult, %nk_raw, %tokens_a : index
+    %nk_sel = scf.select %nk_ok, %nk_raw, %tokens_m1 : index
+    %nk_row = index.assume %nk_sel [ge(%nk_sel, 0), lt(%nk_sel, %tokens_a)] : index
+    %nv_raw = index.add %nxt_base, %v_koff : index
+    %nv_ok = index.cmp ult, %nv_raw, %tokens_a : index
+    %nv_sel = scf.select %nv_ok, %nv_raw, %q_last : index
+    %nv_col = index.assume %nv_sel [ge(%nv_sel, 0), le(%nv_sel, %q_last)] : index
+    %nk = vector.load %key_view[%nk_row, %kv_col] : view<[%tokens_a]x3072xbf16> -> vector<16xbf16>
+    %nv = vector.load %value_view[%val_row, %nv_col] : view<3072x[%tokens_a]xbf16> -> vector<16xbf16>
+
+    %ka0 = vector.load %key_stage[%lane_col, %ch0] : view<32x136xbf16> -> vector<16xbf16>
+    %kb0 = vector.load %key_stage[%lane_col_hi, %ch0] : view<32x136xbf16> -> vector<16xbf16>
+    %ra0 = vector.fragment<rhs> %ka0 shape [%tile, %tile] : vector<16xbf16>
+    %rb0 = vector.fragment<rhs> %kb0 shape [%tile, %tile] : vector<16xbf16>
+    %da0 = vector.mma %lhs0, %ra0, %initial : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+    %db0 = vector.mma %lhs0, %rb0, %initial : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+
+    %ka1 = vector.load %key_stage[%lane_col, %ch1] : view<32x136xbf16> -> vector<16xbf16>
+    %kb1 = vector.load %key_stage[%lane_col_hi, %ch1] : view<32x136xbf16> -> vector<16xbf16>
+    %ra1 = vector.fragment<rhs> %ka1 shape [%tile, %tile] : vector<16xbf16>
+    %rb1 = vector.fragment<rhs> %kb1 shape [%tile, %tile] : vector<16xbf16>
+    %da1 = vector.mma %lhs1, %ra1, %da0 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+    %db1 = vector.mma %lhs1, %rb1, %db0 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+
+    %ka2 = vector.load %key_stage[%lane_col, %ch2] : view<32x136xbf16> -> vector<16xbf16>
+    %kb2 = vector.load %key_stage[%lane_col_hi, %ch2] : view<32x136xbf16> -> vector<16xbf16>
+    %ra2 = vector.fragment<rhs> %ka2 shape [%tile, %tile] : vector<16xbf16>
+    %rb2 = vector.fragment<rhs> %kb2 shape [%tile, %tile] : vector<16xbf16>
+    %da2 = vector.mma %lhs2, %ra2, %da1 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+    %db2 = vector.mma %lhs2, %rb2, %db1 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+
+    %ka3 = vector.load %key_stage[%lane_col, %ch3] : view<32x136xbf16> -> vector<16xbf16>
+    %kb3 = vector.load %key_stage[%lane_col_hi, %ch3] : view<32x136xbf16> -> vector<16xbf16>
+    %ra3 = vector.fragment<rhs> %ka3 shape [%tile, %tile] : vector<16xbf16>
+    %rb3 = vector.fragment<rhs> %kb3 shape [%tile, %tile] : vector<16xbf16>
+    %da3 = vector.mma %lhs3, %ra3, %da2 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+    %db3 = vector.mma %lhs3, %rb3, %db2 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+
+    %qv4 = vector.load %query_stage[%lane_col, %ch0] : view<16x72xbf16> -> vector<16xbf16>
+    %lhs4 = vector.fragment<lhs> %qv4 shape [%tile, %tile] : vector<16xbf16>
+    %ka4 = vector.load %key_stage[%lane_col, %ch4] : view<32x136xbf16> -> vector<16xbf16>
+    %kb4 = vector.load %key_stage[%lane_col_hi, %ch4] : view<32x136xbf16> -> vector<16xbf16>
+    %ra4 = vector.fragment<rhs> %ka4 shape [%tile, %tile] : vector<16xbf16>
+    %rb4 = vector.fragment<rhs> %kb4 shape [%tile, %tile] : vector<16xbf16>
+    %da4 = vector.mma %lhs4, %ra4, %da3 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+    %db4 = vector.mma %lhs4, %rb4, %db3 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+
+    %qv5 = vector.load %query_stage[%lane_col, %ch1] : view<16x72xbf16> -> vector<16xbf16>
+    %lhs5 = vector.fragment<lhs> %qv5 shape [%tile, %tile] : vector<16xbf16>
+    %ka5 = vector.load %key_stage[%lane_col, %ch5] : view<32x136xbf16> -> vector<16xbf16>
+    %kb5 = vector.load %key_stage[%lane_col_hi, %ch5] : view<32x136xbf16> -> vector<16xbf16>
+    %ra5 = vector.fragment<rhs> %ka5 shape [%tile, %tile] : vector<16xbf16>
+    %rb5 = vector.fragment<rhs> %kb5 shape [%tile, %tile] : vector<16xbf16>
+    %da5 = vector.mma %lhs5, %ra5, %da4 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+    %db5 = vector.mma %lhs5, %rb5, %db4 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+
+    %qv6 = vector.load %query_stage[%lane_col, %ch2] : view<16x72xbf16> -> vector<16xbf16>
+    %lhs6 = vector.fragment<lhs> %qv6 shape [%tile, %tile] : vector<16xbf16>
+    %ka6 = vector.load %key_stage[%lane_col, %ch6] : view<32x136xbf16> -> vector<16xbf16>
+    %kb6 = vector.load %key_stage[%lane_col_hi, %ch6] : view<32x136xbf16> -> vector<16xbf16>
+    %ra6 = vector.fragment<rhs> %ka6 shape [%tile, %tile] : vector<16xbf16>
+    %rb6 = vector.fragment<rhs> %kb6 shape [%tile, %tile] : vector<16xbf16>
+    %da6 = vector.mma %lhs6, %ra6, %da5 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+    %db6 = vector.mma %lhs6, %rb6, %db5 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+
+    %qv7 = vector.load %query_stage[%lane_col, %ch3] : view<16x72xbf16> -> vector<16xbf16>
+    %lhs7 = vector.fragment<lhs> %qv7 shape [%tile, %tile] : vector<16xbf16>
+    %ka7 = vector.load %key_stage[%lane_col, %ch7] : view<32x136xbf16> -> vector<16xbf16>
+    %kb7 = vector.load %key_stage[%lane_col_hi, %ch7] : view<32x136xbf16> -> vector<16xbf16>
+    %ra7 = vector.fragment<rhs> %ka7 shape [%tile, %tile] : vector<16xbf16>
+    %rb7 = vector.fragment<rhs> %kb7 shape [%tile, %tile] : vector<16xbf16>
+    %raw_s0 = vector.mma %lhs7, %ra7, %da6 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+    %raw_s1 = vector.mma %lhs7, %rb7, %db6 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+
+    // Per-column exact K-token mask (supports arbitrary valid_tokens <= pad_tokens, including odd mul-16 sizes!)
+    %k0_pos = index.add %key_origin, %lane_col : index
+    %en0 = index.cmp ult, %k0_pos, %valid_tokens : index
+    %val0 = vector.splat %en0 : vector<8xi1>
+    %ms0 = vector.select %val0, %raw_s0, %lowest : vector<8xf32>
+
+    %k1_pos = index.add %key_origin, %lane_col_hi : index
+    %en1 = index.cmp ult, %k1_pos, %valid_tokens : index
+    %val1 = vector.splat %en1 : vector<8xi1>
+    %ms1 = vector.select %val1, %raw_s1, %lowest : vector<8xf32>
+    %pair_max = vector.maxnumf %ms0, %ms1 : vector<8xf32>
+
+    %off8 = scalar.constant 8 : i32
+    %p8, %v8 = kernel.subgroup.shuffle<xor> %pair_max, %off8, %shuffle_width : vector<8xf32>, i32, i32
+    %m8 = vector.maxnumf %pair_max, %p8 : vector<8xf32>
+    %off4 = scalar.constant 4 : i32
+    %p4, %v4 = kernel.subgroup.shuffle<xor> %m8, %off4, %shuffle_width : vector<8xf32>, i32, i32
+    %m4 = vector.maxnumf %m8, %p4 : vector<8xf32>
+    %off2 = scalar.constant 2 : i32
+    %p2, %v2 = kernel.subgroup.shuffle<xor> %m4, %off2, %shuffle_width : vector<8xf32>, i32, i32
+    %m2 = vector.maxnumf %m4, %p2 : vector<8xf32>
+    %off1 = scalar.constant 1 : i32
+    %p1, %v1 = kernel.subgroup.shuffle<xor> %m2, %off1, %shuffle_width : vector<8xf32>, i32, i32
+    %m1 = vector.maxnumf %m2, %p1 : vector<8xf32>
+    %next_max = vector.maxnumf %cur_max, %m1 : vector<8xf32>
+
+    %rd0 = vector.subf %ms0, %next_max : vector<8xf32>
+    %d_0 = vector.mulf %rd0, %scale : vector<8xf32>
+    %e0 = vector.expf<afn> %d_0 : vector<8xf32>
+    %pr0 = vector.select %val0, %e0, %c0_0 : vector<8xf32>
+
+    %rd1 = vector.subf %ms1, %next_max : vector<8xf32>
+    %d_1 = vector.mulf %rd1, %scale : vector<8xf32>
+    %e1 = vector.expf<afn> %d_1 : vector<8xf32>
+    %pr1 = vector.select %val1, %e1, %c0_0 : vector<8xf32>
+
+    %old_raw = vector.subf %cur_max, %next_max : vector<8xf32>
+    %old_shift = vector.minnumf %old_raw, %c0_0 : vector<8xf32>
+    %old_delta = vector.mulf %old_shift, %scale : vector<8xf32>
+    %old_scale = vector.expf<afn> %old_delta : vector<8xf32>
+    %scaled_sum = vector.mulf %cur_sum, %old_scale : vector<8xf32>
+    %pr_sum = vector.addf %pr0, %pr1 : vector<8xf32>
+    %next_sum = vector.addf %scaled_sum, %pr_sum : vector<8xf32>
+
+    %pf0 = vector.fragment<result> %pr0 shape [%tile, %tile] : vector<8xf32>
+    %plhs0 = vector.fragment.repack<lhs> %pf0 shape [%tile, %tile] : vector<8xf32> -> vector<16xbf16>
+    %pf1 = vector.fragment<result> %pr1 shape [%tile, %tile] : vector<8xf32>
+    %plhs1 = vector.fragment.repack<lhs> %pf1 shape [%tile, %tile] : vector<8xf32> -> vector<16xbf16>
+
+    %vc0 = index.add %lane_col, %ch0 : index
+    %v0a = vector.load %value_stage[%vc0, %c0] : view<128x40xbf16> -> vector<16xbf16>
+    %v0b = vector.load %value_stage[%vc0, %tile] : view<128x40xbf16> -> vector<16xbf16>
+    %vr0a = vector.fragment<rhs> %v0a shape [%tile, %tile] : vector<16xbf16>
+    %vr0b = vector.fragment<rhs> %v0b shape [%tile, %tile] : vector<16xbf16>
+    %rs0 = vector.mulf %o0, %old_scale : vector<8xf32>
+    %t0 = vector.mma %plhs0, %vr0a, %rs0 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+    %n0 = vector.mma %plhs1, %vr0b, %t0 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+
+    %vc1 = index.add %lane_col, %ch1 : index
+    %v1a = vector.load %value_stage[%vc1, %c0] : view<128x40xbf16> -> vector<16xbf16>
+    %v1b = vector.load %value_stage[%vc1, %tile] : view<128x40xbf16> -> vector<16xbf16>
+    %vr1a = vector.fragment<rhs> %v1a shape [%tile, %tile] : vector<16xbf16>
+    %vr1b = vector.fragment<rhs> %v1b shape [%tile, %tile] : vector<16xbf16>
+    %rs1 = vector.mulf %o1, %old_scale : vector<8xf32>
+    %t1 = vector.mma %plhs0, %vr1a, %rs1 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+    %n1 = vector.mma %plhs1, %vr1b, %t1 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+
+    %vc2 = index.add %lane_col, %ch2 : index
+    %v2a = vector.load %value_stage[%vc2, %c0] : view<128x40xbf16> -> vector<16xbf16>
+    %v2b = vector.load %value_stage[%vc2, %tile] : view<128x40xbf16> -> vector<16xbf16>
+    %vr2a = vector.fragment<rhs> %v2a shape [%tile, %tile] : vector<16xbf16>
+    %vr2b = vector.fragment<rhs> %v2b shape [%tile, %tile] : vector<16xbf16>
+    %rs2 = vector.mulf %o2, %old_scale : vector<8xf32>
+    %t2 = vector.mma %plhs0, %vr2a, %rs2 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+    %n2 = vector.mma %plhs1, %vr2b, %t2 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+
+    %vc3 = index.add %lane_col, %ch3 : index
+    %v3a = vector.load %value_stage[%vc3, %c0] : view<128x40xbf16> -> vector<16xbf16>
+    %v3b = vector.load %value_stage[%vc3, %tile] : view<128x40xbf16> -> vector<16xbf16>
+    %vr3a = vector.fragment<rhs> %v3a shape [%tile, %tile] : vector<16xbf16>
+    %vr3b = vector.fragment<rhs> %v3b shape [%tile, %tile] : vector<16xbf16>
+    %rs3 = vector.mulf %o3, %old_scale : vector<8xf32>
+    %t3 = vector.mma %plhs0, %vr3a, %rs3 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+    %n3 = vector.mma %plhs1, %vr3b, %t3 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+
+    %vc4 = index.add %lane_col, %ch4 : index
+    %v4a = vector.load %value_stage[%vc4, %c0] : view<128x40xbf16> -> vector<16xbf16>
+    %v4b = vector.load %value_stage[%vc4, %tile] : view<128x40xbf16> -> vector<16xbf16>
+    %vr4a = vector.fragment<rhs> %v4a shape [%tile, %tile] : vector<16xbf16>
+    %vr4b = vector.fragment<rhs> %v4b shape [%tile, %tile] : vector<16xbf16>
+    %rs4 = vector.mulf %o4, %old_scale : vector<8xf32>
+    %t4 = vector.mma %plhs0, %vr4a, %rs4 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+    %n4 = vector.mma %plhs1, %vr4b, %t4 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+
+    %vc5 = index.add %lane_col, %ch5 : index
+    %v5a = vector.load %value_stage[%vc5, %c0] : view<128x40xbf16> -> vector<16xbf16>
+    %v5b = vector.load %value_stage[%vc5, %tile] : view<128x40xbf16> -> vector<16xbf16>
+    %vr5a = vector.fragment<rhs> %v5a shape [%tile, %tile] : vector<16xbf16>
+    %vr5b = vector.fragment<rhs> %v5b shape [%tile, %tile] : vector<16xbf16>
+    %rs5 = vector.mulf %o5, %old_scale : vector<8xf32>
+    %t5 = vector.mma %plhs0, %vr5a, %rs5 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+    %n5 = vector.mma %plhs1, %vr5b, %t5 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+
+    %vc6 = index.add %lane_col, %ch6 : index
+    %v6a = vector.load %value_stage[%vc6, %c0] : view<128x40xbf16> -> vector<16xbf16>
+    %v6b = vector.load %value_stage[%vc6, %tile] : view<128x40xbf16> -> vector<16xbf16>
+    %vr6a = vector.fragment<rhs> %v6a shape [%tile, %tile] : vector<16xbf16>
+    %vr6b = vector.fragment<rhs> %v6b shape [%tile, %tile] : vector<16xbf16>
+    %rs6 = vector.mulf %o6, %old_scale : vector<8xf32>
+    %t6 = vector.mma %plhs0, %vr6a, %rs6 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+    %n6 = vector.mma %plhs1, %vr6b, %t6 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+
+    %vc7 = index.add %lane_col, %ch7 : index
+    %v7a = vector.load %value_stage[%vc7, %c0] : view<128x40xbf16> -> vector<16xbf16>
+    %v7b = vector.load %value_stage[%vc7, %tile] : view<128x40xbf16> -> vector<16xbf16>
+    %vr7a = vector.fragment<rhs> %v7a shape [%tile, %tile] : vector<16xbf16>
+    %vr7b = vector.fragment<rhs> %v7b shape [%tile, %tile] : vector<16xbf16>
+    %rs7 = vector.mulf %o7, %old_scale : vector<8xf32>
+    %t7 = vector.mma %plhs0, %vr7a, %rs7 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+    %n7 = vector.mma %plhs1, %vr7b, %t7 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+
+    kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
+    scf.yield %next_max, %next_sum, %n0, %n1, %n2, %n3, %n4, %n5, %n6, %n7, %nk, %nv : vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<16xbf16>, vector<16xbf16>
+  }
+
+  scf.if %q_valid {
+    %s_off8 = scalar.constant 8 : i32
+    %sp8, %sv8 = kernel.subgroup.shuffle<xor> %final_sum, %s_off8, %shuffle_width : vector<8xf32>, i32, i32
+    %ss8 = vector.addf %final_sum, %sp8 : vector<8xf32>
+    %s_off4 = scalar.constant 4 : i32
+    %sp4, %sv4 = kernel.subgroup.shuffle<xor> %ss8, %s_off4, %shuffle_width : vector<8xf32>, i32, i32
+    %ss4 = vector.addf %ss8, %sp4 : vector<8xf32>
+    %s_off2 = scalar.constant 2 : i32
+    %sp2, %sv2 = kernel.subgroup.shuffle<xor> %ss4, %s_off2, %shuffle_width : vector<8xf32>, i32, i32
+    %ss2 = vector.addf %ss4, %sp2 : vector<8xf32>
+    %s_off1 = scalar.constant 1 : i32
+    %sp1, %sv1 = kernel.subgroup.shuffle<xor> %ss2, %s_off1, %shuffle_width : vector<8xf32>, i32, i32
+    %ss1 = vector.addf %ss2, %sp1 : vector<8xf32>
+    %c1_0 = vector.splatf 1.0 : vector<8xf32>
+    %inv = vector.divf<arcp> %c1_0, %ss1 : vector<8xf32>
+
+    %nm0 = vector.mulf %final0, %inv : vector<8xf32>
+    %f0 = vector.fragment<result> %nm0 shape [%tile, %tile] : vector<8xf32>
+    %oc0 = index.add %head_ch, %ch0 : index
+    vector.fragment.store<result> %f0, %output_view[%q_origin, %oc0] shape [%tile, %tile] : vector<8xf32>, view<[%tokens_a]x3072xbf16>
+    %nm1 = vector.mulf %final1, %inv : vector<8xf32>
+    %f1 = vector.fragment<result> %nm1 shape [%tile, %tile] : vector<8xf32>
+    %oc1 = index.add %head_ch, %ch1 : index
+    vector.fragment.store<result> %f1, %output_view[%q_origin, %oc1] shape [%tile, %tile] : vector<8xf32>, view<[%tokens_a]x3072xbf16>
+    %nm2 = vector.mulf %final2, %inv : vector<8xf32>
+    %f2 = vector.fragment<result> %nm2 shape [%tile, %tile] : vector<8xf32>
+    %oc2 = index.add %head_ch, %ch2 : index
+    vector.fragment.store<result> %f2, %output_view[%q_origin, %oc2] shape [%tile, %tile] : vector<8xf32>, view<[%tokens_a]x3072xbf16>
+    %nm3 = vector.mulf %final3, %inv : vector<8xf32>
+    %f3 = vector.fragment<result> %nm3 shape [%tile, %tile] : vector<8xf32>
+    %oc3 = index.add %head_ch, %ch3 : index
+    vector.fragment.store<result> %f3, %output_view[%q_origin, %oc3] shape [%tile, %tile] : vector<8xf32>, view<[%tokens_a]x3072xbf16>
+    %nm4 = vector.mulf %final4, %inv : vector<8xf32>
+    %f4 = vector.fragment<result> %nm4 shape [%tile, %tile] : vector<8xf32>
+    %oc4 = index.add %head_ch, %ch4 : index
+    vector.fragment.store<result> %f4, %output_view[%q_origin, %oc4] shape [%tile, %tile] : vector<8xf32>, view<[%tokens_a]x3072xbf16>
+    %nm5 = vector.mulf %final5, %inv : vector<8xf32>
+    %f5 = vector.fragment<result> %nm5 shape [%tile, %tile] : vector<8xf32>
+    %oc5 = index.add %head_ch, %ch5 : index
+    vector.fragment.store<result> %f5, %output_view[%q_origin, %oc5] shape [%tile, %tile] : vector<8xf32>, view<[%tokens_a]x3072xbf16>
+    %nm6 = vector.mulf %final6, %inv : vector<8xf32>
+    %f6 = vector.fragment<result> %nm6 shape [%tile, %tile] : vector<8xf32>
+    %oc6 = index.add %head_ch, %ch6 : index
+    vector.fragment.store<result> %f6, %output_view[%q_origin, %oc6] shape [%tile, %tile] : vector<8xf32>, view<[%tokens_a]x3072xbf16>
+    %nm7 = vector.mulf %final7, %inv : vector<8xf32>
+    %f7 = vector.fragment<result> %nm7 shape [%tile, %tile] : vector<8xf32>
+    %oc7 = index.add %head_ch, %ch7 : index
+    vector.fragment.store<result> %f7, %output_view[%q_origin, %oc7] shape [%tile, %tile] : vector<8xf32>, view<[%tokens_a]x3072xbf16>
+  }
+  kernel.return
+}
+
+// ============================================================================
+// 8. SwiGLU (18432 -> 9216), Gated Parallel Residual Update, and Euler Step
+// ============================================================================
+// Vectorized SwiGLU: out[row, c] = silu(in[row, c]) * in[row, 9216 + c], 9216 = 1152 vec8 = 9 WGs * 128 threads * 8
+kernel.def target(@flux3_wave32) @flux3_swiglu_18432(%rows: index) {
+  %c9 = index.constant 9 : index
+  %c1 = index.constant 1 : index
+  %th = index.constant 128 : index
+  kernel.launch.config workgroups(%rows, %c9, %c1) workgroup_size(%th, %c1, %c1) : index
+} launch(%rows: index, %in_buf: buffer, %out_buf: buffer) {
+  %origin = index.constant 0 : offset
+  %c8 = index.constant 8 : index
+  %c128 = index.constant 128 : index
+  %c9216 = index.constant 9216 : index
+  %row_raw = kernel.workgroup.id<x> : index
+  %row = index.assume %row_raw [ge(%row_raw, 0), lt(%row_raw, %rows)] : index
+  %grp_raw = kernel.workgroup.id<y> : index
+  %grp = index.assume %grp_raw [ge(%grp_raw, 0), lt(%grp_raw, 9)] : index
+  %l_raw = kernel.workitem.id<x> : index
+  %l = index.assume %l_raw [ge(%l_raw, 0), lt(%l_raw, 128)] : index
+  %pkt = index.madd %grp, %c128, %l : index
+  %col = index.mul %pkt, %c8 : index
+  %col_u = index.add %col, %c9216 : index
+
+  %iv = buffer.view %in_buf[%origin] : buffer -> view<[%rows]x18432xbf16>
+  %ov = buffer.view %out_buf[%origin] : buffer -> view<[%rows]x9216xbf16>
+  %gb = vector.load %iv[%row, %col] : view<[%rows]x18432xbf16> -> vector<8xbf16>
+  %ub = vector.load %iv[%row, %col_u] : view<[%rows]x18432xbf16> -> vector<8xbf16>
+  %gf = vector.extf %gb : vector<8xbf16> to vector<8xf32>
+  %uf = vector.extf %ub : vector<8xbf16> to vector<8xf32>
+  %ng = vector.negf %gf : vector<8xf32>
+  %ex = vector.expf<afn> %ng : vector<8xf32>
+  %one = vector.splatf 1.0 : vector<8xf32>
+  %den = vector.addf %one, %ex : vector<8xf32>
+  %sig = vector.divf<arcp> %one, %den : vector<8xf32>
+  %sg_f = vector.mulf %gf, %sig : vector<8xf32>
+  %sg_b = vector.fptrunc %sg_f : vector<8xf32> to vector<8xbf16>
+  %sg_e = vector.extf %sg_b : vector<8xbf16> to vector<8xf32>
+  %prod = vector.mulf %sg_e, %uf : vector<8xf32>
+  %pb = vector.fptrunc %prod : vector<8xf32> to vector<8xbf16>
+  vector.store %pb, %ov[%row, %col] : vector<8xbf16>, view<[%rows]x9216xbf16>
+  kernel.return
+}
+
+// Single-mode gated parallel residual update: h += gate * (attn_out + ff_out)
+// 3072 = 384 vec8 = 3 WGs * 128 threads * 8
+kernel.def target(@flux3_wave32) @flux3_gated_res(%rows: index) {
+  %c3 = index.constant 3 : index
+  %c1 = index.constant 1 : index
+  %th = index.constant 128 : index
+  kernel.launch.config workgroups(%rows, %c3, %c1) workgroup_size(%th, %c1, %c1) : index
+} launch(%rows: index, %h_buf: buffer, %attn_out: buffer, %ff_out: buffer, %mod_buf: buffer) {
+  %origin = index.constant 0 : offset
+  %c8 = index.constant 8 : index
+  %c128 = index.constant 128 : index
+  %c6144 = index.constant 6144 : index
+  %row_raw = kernel.workgroup.id<x> : index
+  %row = index.assume %row_raw [ge(%row_raw, 0), lt(%row_raw, %rows)] : index
+  %grp_raw = kernel.workgroup.id<y> : index
+  %grp = index.assume %grp_raw [ge(%grp_raw, 0), lt(%grp_raw, 3)] : index
+  %l_raw = kernel.workitem.id<x> : index
+  %l = index.assume %l_raw [ge(%l_raw, 0), lt(%l_raw, 128)] : index
+  %pkt = index.madd %grp, %c128, %l : index
+  %col = index.mul %pkt, %c8 : index
+  %gcol = index.add %col, %c6144 : index
+
+  %hv = buffer.view %h_buf[%origin] : buffer -> view<[%rows]x3072xbf16>
+  %av = buffer.view %attn_out[%origin] : buffer -> view<[%rows]x3072xbf16>
+  %fv = buffer.view %ff_out[%origin] : buffer -> view<[%rows]x3072xbf16>
+  %mv = buffer.view %mod_buf[%origin] : buffer -> view<9216xbf16>
+
+  %hb = vector.load %hv[%row, %col] : view<[%rows]x3072xbf16> -> vector<8xbf16>
+  %ab = vector.load %av[%row, %col] : view<[%rows]x3072xbf16> -> vector<8xbf16>
+  %fb = vector.load %fv[%row, %col] : view<[%rows]x3072xbf16> -> vector<8xbf16>
+  %gb = vector.load %mv[%gcol] : view<9216xbf16> -> vector<8xbf16>
+
+  %hf = vector.extf %hb : vector<8xbf16> to vector<8xf32>
+  %af = vector.extf %ab : vector<8xbf16> to vector<8xf32>
+  %ff = vector.extf %fb : vector<8xbf16> to vector<8xf32>
+  %gf = vector.extf %gb : vector<8xbf16> to vector<8xf32>
+  %sum_f = vector.addf %af, %ff : vector<8xf32>
+  %sum_b = vector.fptrunc %sum_f : vector<8xf32> to vector<8xbf16>
+  %sum_e = vector.extf %sum_b : vector<8xbf16> to vector<8xf32>
+  %gated = vector.mulf %gf, %sum_e : vector<8xf32>
+  %out_f = vector.addf %hf, %gated : vector<8xf32>
+  %out_b = vector.fptrunc %out_f : vector<8xf32> to vector<8xbf16>
+  vector.store %out_b, %hv[%row, %col] : vector<8xbf16>, view<[%rows]x3072xbf16>
+  kernel.return
+}
+
+// Joint-stream fused split + gated residual update: updates txt_h and img_h directly from combined attn_out + ff_out!
+kernel.def target(@flux3_wave32) @flux3_joint_gated_res() {
+  %h = config.get @flux3.height : index
+  %w = config.get @flux3.width : index
+  %s_txt = config.get @flux3.txt_len : index
+  %c16 = index.constant 16 : index
+  %hl = index.div %h, %c16 : index
+  %wl = index.div %w, %c16 : index
+  %s_img = index.mul %hl, %wl : index
+  %s_all = index.add %s_txt, %s_img : index
+  %c3 = index.constant 3 : index
+  %c1 = index.constant 1 : index
+  %th = index.constant 128 : index
+  kernel.launch.config workgroups(%s_all, %c3, %c1) workgroup_size(%th, %c1, %c1) : index
+} launch(%txt_h: buffer, %img_h: buffer, %attn_out: buffer, %ff_out: buffer, %txt_mod: buffer, %img_mod: buffer) {
+  %h = config.get @flux3.height : index
+  %w = config.get @flux3.width : index
+  %s_txt = config.get @flux3.txt_len : index
+  %c16 = index.constant 16 : index
+  %hl = index.div %h, %c16 : index
+  %wl = index.div %w, %c16 : index
+  %s_img = index.mul %hl, %wl : index
+  %s_all = index.add %s_txt, %s_img : index
+  %origin = index.constant 0 : offset
+  %c8 = index.constant 8 : index
+  %c128 = index.constant 128 : index
+  %c6144 = index.constant 6144 : index
+
+  %row = kernel.workgroup.id<x> : index
+  %grp = kernel.workgroup.id<y> : index
+  %l = kernel.workitem.id<x> : index
+  %pkt = index.madd %grp, %c128, %l : index
+  %col = index.mul %pkt, %c8 : index
+  %gcol = index.add %col, %c6144 : index
+
+  %av = buffer.view %attn_out[%origin] : buffer -> view<[%s_all]x3072xbf16>
+  %fv = buffer.view %ff_out[%origin] : buffer -> view<[%s_all]x3072xbf16>
+  %ab = vector.load %av[%row, %col] : view<[%s_all]x3072xbf16> -> vector<8xbf16>
+  %fb = vector.load %fv[%row, %col] : view<[%s_all]x3072xbf16> -> vector<8xbf16>
+  %af = vector.extf %ab : vector<8xbf16> to vector<8xf32>
+  %ff = vector.extf %fb : vector<8xbf16> to vector<8xf32>
+  %sum_f = vector.addf %af, %ff : vector<8xf32>
+  %sum_b = vector.fptrunc %sum_f : vector<8xf32> to vector<8xbf16>
+  %sum_e = vector.extf %sum_b : vector<8xbf16> to vector<8xf32>
+
+  %is_txt = index.cmp ult, %row, %s_txt : index
+  scf.if %is_txt {
+    %tv = buffer.view %txt_h[%origin] : buffer -> view<[%s_txt]x3072xbf16>
+    %tmv = buffer.view %txt_mod[%origin] : buffer -> view<9216xbf16>
+    %hb = vector.load %tv[%row, %col] : view<[%s_txt]x3072xbf16> -> vector<8xbf16>
+    %gb = vector.load %tmv[%gcol] : view<9216xbf16> -> vector<8xbf16>
+    %hf = vector.extf %hb : vector<8xbf16> to vector<8xf32>
+    %gf = vector.extf %gb : vector<8xbf16> to vector<8xf32>
+    %gated = vector.mulf %gf, %sum_e : vector<8xf32>
+    %out_f = vector.addf %hf, %gated : vector<8xf32>
+    %out_b = vector.fptrunc %out_f : vector<8xf32> to vector<8xbf16>
+    vector.store %out_b, %tv[%row, %col] : vector<8xbf16>, view<[%s_txt]x3072xbf16>
+  } else {
+    %irow = index.sub %row, %s_txt : index
+    %iv = buffer.view %img_h[%origin] : buffer -> view<[%s_img]x3072xbf16>
+    %imv = buffer.view %img_mod[%origin] : buffer -> view<9216xbf16>
+    %hb = vector.load %iv[%irow, %col] : view<[%s_img]x3072xbf16> -> vector<8xbf16>
+    %gb = vector.load %imv[%gcol] : view<9216xbf16> -> vector<8xbf16>
+    %hf = vector.extf %hb : vector<8xbf16> to vector<8xf32>
+    %gf = vector.extf %gb : vector<8xbf16> to vector<8xf32>
+    %gated = vector.mulf %gf, %sum_e : vector<8xf32>
+    %out_f = vector.addf %hf, %gated : vector<8xf32>
+    %out_b = vector.fptrunc %out_f : vector<8xf32> to vector<8xbf16>
+    vector.store %out_b, %iv[%irow, %col] : vector<8xbf16>, view<[%s_img]x3072xbf16>
+  }
+  kernel.return
+}
+
+// Euler flow-map update: latents = bf16(f32(latents) + (sigma_{step+1} - sigma_step) * f32(vel))
+kernel.def target(@flux3_wave32) @flux3_euler_step() {
+  %h = config.get @flux3.height : index
+  %w = config.get @flux3.width : index
+  %c16 = index.constant 16 : index
+  %hl = index.div %h, %c16 : index
+  %wl = index.div %w, %c16 : index
+  %s_img = index.mul %hl, %wl : index
+  %c1 = index.constant 1 : index
+  %th = index.constant 128 : index
+  kernel.launch.config workgroups(%s_img, %c1, %c1) workgroup_size(%th, %c1, %c1) : index
+} launch(%step: index, %latents: buffer, %vel: buffer) {
+  %h = config.get @flux3.height : index
+  %w = config.get @flux3.width : index
+  %steps = config.get @flux3.steps : index
+  %c16 = index.constant 16 : index
+  %hl = index.div %h, %c16 : index
+  %wl = index.div %w, %c16 : index
+  %s_img = index.mul %hl, %wl : index
+  %origin = index.constant 0 : offset
+  %c1 = index.constant 1 : index
+  %steps_i32 = index.cast %steps : index to i32
+  %steps_f = scalar.uitofp %steps_i32 : i32 to f32
+  %sh = scalar.constant 6.93 : f32
+  %shm1 = scalar.constant 5.93 : f32
+  %one = scalar.constant 1.0 : f32
+  %z_f = scalar.constant 0.0 : f32
+
+  %rem0 = index.sub %steps, %step : index
+  %rem0_i = index.cast %rem0 : index to i32
+  %rem0_f = scalar.uitofp %rem0_i : i32 to f32
+  %u0 = scalar.divf %rem0_f, %steps_f : f32
+  %num0 = scalar.mulf %sh, %u0 : f32
+  %du0 = scalar.mulf %shm1, %u0 : f32
+  %den0 = scalar.addf %one, %du0 : f32
+  %s0 = scalar.divf %num0, %den0 : f32
+
+  %sp1 = index.add %step, %c1 : index
+  %has_s1 = index.cmp ult, %sp1, %steps : index
+  %s1 = scf.if %has_s1 -> (f32) {
+    %rem1 = index.sub %steps, %sp1 : index
+    %rem1_i = index.cast %rem1 : index to i32
+    %rem1_f = scalar.uitofp %rem1_i : i32 to f32
+    %u1 = scalar.divf %rem1_f, %steps_f : f32
+    %num1 = scalar.mulf %sh, %u1 : f32
+    %du1 = scalar.mulf %shm1, %u1 : f32
+    %den1 = scalar.addf %one, %du1 : f32
+    %sv1 = scalar.divf %num1, %den1 : f32
+    scf.yield %sv1 : f32
+  } else {
+    scf.yield %z_f : f32
+  }
+  %dt = scalar.subf %s1, %s0 : f32
+
+  %tok = kernel.workgroup.id<x> : index
+  %ch = kernel.workitem.id<x> : index
+  %lv = buffer.view %latents[%origin] : buffer -> view<[%s_img]x128xbf16>
+  %vv = buffer.view %vel[%origin] : buffer -> view<[%s_img]x128xbf16>
+  %lb = view.load %lv[%tok, %ch] : view<[%s_img]x128xbf16> -> bf16
+  %vb = view.load %vv[%tok, %ch] : view<[%s_img]x128xbf16> -> bf16
+  %lf = scalar.extf %lb : bf16 to f32
+  %vf = scalar.extf %vb : bf16 to f32
+  %dv = scalar.mulf %dt, %vf : f32
+  %nf = scalar.addf %lf, %dv : f32
+  %nb = scalar.fptrunc %nf : f32 to bf16
+  view.store %nb, %lv[%tok, %ch] : bf16, view<[%s_img]x128xbf16>
+  kernel.return
+}
+
+// ============================================================================
+// 9. Stage 1 Command: Full 16-Step Distilled Flux3Transformer2DModel Sampling Loop
+//    Inputs: dit_weights, request (for Philox seed), prompt_embeds [S_txt, 20480] BF16
+//    Output: denoised_latents [S_img, 128] BF16
+// ============================================================================
+command.def public @flux3_dit_sample() launch(%dit_weights: buffer, %request: buffer, %prompt_embeds: buffer, %latents_out: buffer) {
+  %h = config.get @flux3.height : index
+  %w = config.get @flux3.width : index
+  %s_txt = config.get @flux3.txt_len : index
+  %steps = config.get @flux3.steps : index
+  %c0 = index.constant 0 : index
+  %c1 = index.constant 1 : index
+  %c2 = index.constant 2 : index
+  %c5 = index.constant 5 : index
+  %c15 = index.constant 15 : index
+  %c16 = index.constant 16 : index
+  %c24 = index.constant 24 : index
+  %c28 = index.constant 28 : index
+  %c63 = index.constant 63 : index
+  %c64 = index.constant 64 : index
+  %c72 = index.constant 72 : index
+  %c127 = index.constant 127 : index
+  %c128 = index.constant 128 : index
+  %c144 = index.constant 144 : index
+  %c1023 = index.constant 1023 : index
+  %c1024 = index.constant 1024 : index
+  %c3072 = index.constant 3072 : index
+  %c6144 = index.constant 6144 : index
+  %c9216 = index.constant 9216 : index
+  %c18432 = index.constant 18432 : index
+  %c20480 = index.constant 20480 : index
+
+  %hl = index.div %h, %c16 : index
+  %wl = index.div %w, %c16 : index
+  %s_img = index.mul %hl, %wl : index
+  %s_all = index.add %s_txt, %s_img : index
+  // Pad GEMM/FlashAttn storage rows to multiple of 16 for arbitrary mul-16 pixel sizes (zero extra rows for 512/1024!)
+  %si_p15 = index.add %s_img, %c15 : index
+  %si_b16 = index.div %si_p15, %c16 : index
+  %s_img_pad = index.mul %si_b16, %c16 : index
+  %sa_p15 = index.add %s_all, %c15 : index
+  %sa_b16 = index.div %sa_p15, %c16 : index
+  %s_all_pad = index.mul %sa_b16, %c16 : index
+
+  // Tile counts for 128x128 8-wave GEMM and 128-Q 8-wave K32 FlashAttention
+  %st_p127 = index.add %s_txt, %c127 : index
+  %rt_txt = index.div %st_p127, %c128 : index
+  %qt_txt = index.div %st_p127, %c128 : index
+  %si_p127 = index.add %s_img_pad, %c127 : index
+  %rt_img = index.div %si_p127, %c128 : index
+  %qt_img = index.div %si_p127, %c128 : index
+  %sa_p127 = index.add %s_all_pad, %c127 : index
+  %rt_all = index.div %sa_p127, %c128 : index
+  %qt_all = index.div %sa_p127, %c128 : index
+
+  // Allocate scratch buffers (compiler automatically reuses transient workspace!)
+  %b_256_f32 = index.constant 256 : offset
+  %b_256_bf16 = index.constant 512 : offset
+  %b_3072_bf16 = index.constant 6144 : offset
+  %b_6144_bf16 = index.constant 12288 : offset
+  %b_9216_bf16 = index.constant 18432 : offset
+  %b_18432_bf16 = index.constant 36864 : offset
+  %b_128_bf16 = index.constant 256 : offset
+
+  %sz_rope = index.scale %s_all, %b_256_f32 : index, offset -> offset
+  %sz_txt_h = index.scale %s_txt, %b_3072_bf16 : index, offset -> offset
+  %sz_img_h = index.scale %s_img_pad, %b_3072_bf16 : index, offset -> offset
+  %sz_all_h = index.scale %s_all_pad, %b_3072_bf16 : index, offset -> offset
+  %sz_all_mlp = index.scale %s_all_pad, %b_18432_bf16 : index, offset -> offset
+  %sz_all_mid = index.scale %s_all_pad, %b_9216_bf16 : index, offset -> offset
+  %sz_lat_pad = index.scale %s_img_pad, %b_128_bf16 : index, offset -> offset
+
+  %cos_buf = buffer.alloca<global> align(256) %sz_rope : buffer
+  %sin_buf = buffer.alloca<global> align(256) %sz_rope : buffer
+  %t_sin = buffer.alloca<global> align(256) %b_256_bf16 : buffer
+  %t_mid = buffer.alloca<global> align(256) %b_3072_bf16 : buffer
+  %img_temb = buffer.alloca<global> align(256) %b_3072_bf16 : buffer
+  %zero_temb = buffer.alloca<global> align(256) %b_3072_bf16 : buffer
+  %tgt_temb = buffer.alloca<global> align(256) %b_3072_bf16 : buffer
+  %img_tact = buffer.alloca<global> align(256) %b_3072_bf16 : buffer
+  %zero_tact = buffer.alloca<global> align(256) %b_3072_bf16 : buffer
+  %txt_early_mod = buffer.alloca<global> align(256) %b_9216_bf16 : buffer
+  %txt_single_mod = buffer.alloca<global> align(256) %b_9216_bf16 : buffer
+  %img_early_mod = buffer.alloca<global> align(256) %b_9216_bf16 : buffer
+  %img_single_mod = buffer.alloca<global> align(256) %b_9216_bf16 : buffer
+  %final_mod = buffer.alloca<global> align(256) %b_6144_bf16 : buffer
+
+  %lat_pad = buffer.alloca<global> align(256) %sz_lat_pad : buffer
+  %txt_proj_init = buffer.alloca<global> align(256) %sz_txt_h : buffer
+  %txt_h = buffer.alloca<global> align(256) %sz_txt_h : buffer
+  %img_h = buffer.alloca<global> align(256) %sz_img_h : buffer
+  %x_norm = buffer.alloca<global> align(256) %sz_all_h : buffer
+  %q_buf = buffer.alloca<global> align(256) %sz_all_h : buffer
+  %k_buf = buffer.alloca<global> align(256) %sz_all_h : buffer
+  %v_buf = buffer.alloca<global> align(256) %sz_all_h : buffer
+  %attn_buf = buffer.alloca<global> align(256) %sz_all_h : buffer
+  %attn_out = buffer.alloca<global> align(256) %sz_all_h : buffer
+  %mlp_in = buffer.alloca<global> align(256) %sz_all_mlp : buffer
+  %mlp_act = buffer.alloca<global> align(256) %sz_all_mid : buffer
+  %ff_out = buffer.alloca<global> align(256) %sz_all_h : buffer
+  %vel_buf = buffer.alloca<global> align(256) %sz_lat_pad : buffer
+
+  // Static weights reused across all steps
+  %w_time_in1 = command.parameter %dit_weights, "time_in.in_layer.weight" : view<3072x256xbf16>
+  %w_time_in2 = command.parameter %dit_weights, "time_in.out_layer.weight" : view<3072x3072xbf16>
+  %w_ref_in1 = command.parameter %dit_weights, "ref_time_in.in_layer.weight" : view<3072x256xbf16>
+  %w_ref_in2 = command.parameter %dit_weights, "ref_time_in.out_layer.weight" : view<3072x3072xbf16>
+  %w_em_txt = command.parameter %dit_weights, "early_stream_modulations.txt.lin.weight" : view<9216x3072xbf16>
+  %w_sm_txt = command.parameter %dit_weights, "single_stream_modulations.txt.lin.weight" : view<9216x3072xbf16>
+  %w_em_img = command.parameter %dit_weights, "early_stream_modulations.image.lin.weight" : view<9216x3072xbf16>
+  %w_sm_img = command.parameter %dit_weights, "single_stream_modulations.image.lin.weight" : view<9216x3072xbf16>
+  %w_txt_in = command.parameter %dit_weights, "txt_in.weight" : view<3072x20480xbf16>
+  %w_emb_img = command.parameter %dit_weights, "emb_in.image.weight" : view<3072x128xbf16>
+  %w_fin_mod = command.parameter %dit_weights, "final_layer.image.adaLN_modulation.1.weight" : view<6144x3072xbf16>
+  %w_fin_lin = command.parameter %dit_weights, "final_layer.image.linear.weight" : view<128x3072xbf16>
+
+  // 1. Precompute initial noise, 4D RoPE tables, zero_temb, and txt_in(prompt_embeds) ONCE before loop!
+  kernel.launch @flux3_init_latents_philox(%request, %lat_pad) : (buffer, buffer)
+  kernel.launch @flux3_build_rope_4d(%cos_buf, %sin_buf) : (buffer, buffer)
+
+  // zero_temb = time_in(sinusoidal(0.0)) (constant across all steps!)
+  kernel.launch @flux3_sinusoidal_time_emb(%c0, %c1, %t_sin) : (index, index, buffer)
+  kernel.launch @flux3_matvec_256_3072_silu(%t_sin, %w_time_in1, %t_mid) : (buffer, view<3072x256xbf16>, buffer)
+  kernel.launch @flux3_matvec_3072_3072(%t_mid, %w_time_in2, %zero_temb) : (buffer, view<3072x3072xbf16>, buffer)
+
+  // txt_proj_init = txt_in(prompt_embeds) (constant across all steps!)
+  kernel.launch @flux3_gemm_rm[%rt_txt, %c24](%s_txt, %c20480, %c3072, %prompt_embeds, %w_txt_in, %txt_proj_init) : [index, index](index, index, index, buffer, view<3072x20480xbf16>, buffer)
+
+  // 2. Configurable-Step Distilled Flow-Map Denoising Loop (unrolled at command level for static parameter binding)
+  scf.for %step = [%c0 to %steps step %c1] unroll {
+    // 2a. Timestep & flow-map target timestep embeddings + shared modulations
+    kernel.launch @flux3_sinusoidal_time_emb(%step, %c0, %t_sin) : (index, index, buffer)
+    kernel.launch @flux3_matvec_256_3072_silu(%t_sin, %w_time_in1, %t_mid) : (buffer, view<3072x256xbf16>, buffer)
+    kernel.launch @flux3_matvec_3072_3072(%t_mid, %w_time_in2, %img_temb) : (buffer, view<3072x3072xbf16>, buffer)
+
+    kernel.launch @flux3_sinusoidal_time_emb(%step, %c2, %t_sin) : (index, index, buffer)
+    kernel.launch @flux3_matvec_256_3072_silu(%t_sin, %w_ref_in1, %t_mid) : (buffer, view<3072x256xbf16>, buffer)
+    kernel.launch @flux3_matvec_3072_3072(%t_mid, %w_ref_in2, %tgt_temb) : (buffer, view<3072x3072xbf16>, buffer)
+
+    kernel.launch @flux3_add_silu_3072(%img_temb, %tgt_temb, %img_tact) : (buffer, buffer, buffer)
+    kernel.launch @flux3_add_silu_3072(%zero_temb, %tgt_temb, %zero_tact) : (buffer, buffer, buffer)
+
+    kernel.launch @flux3_matvec_3072_9216(%zero_tact, %w_em_txt, %txt_early_mod) : (buffer, view<9216x3072xbf16>, buffer)
+    kernel.launch @flux3_matvec_3072_9216(%zero_tact, %w_sm_txt, %txt_single_mod) : (buffer, view<9216x3072xbf16>, buffer)
+    kernel.launch @flux3_matvec_3072_9216(%img_tact, %w_em_img, %img_early_mod) : (buffer, view<9216x3072xbf16>, buffer)
+    kernel.launch @flux3_matvec_3072_9216(%img_tact, %w_sm_img, %img_single_mod) : (buffer, view<9216x3072xbf16>, buffer)
+    kernel.launch @flux3_matvec_3072_6144(%img_tact, %w_fin_mod, %final_mod) : (buffer, view<6144x3072xbf16>, buffer)
+
+    // 2b. Reset txt_h from txt_proj_init and embed current noisy latents -> img_h
+    %txt_elems = index.mul %s_txt, %c3072 : index
+    %txt_cp_wgs = index.div %txt_elems, %c1024 : index
+    kernel.launch @flux3_copy_bf16[%txt_cp_wgs](%txt_elems, %txt_proj_init, %txt_h) : [index](index, buffer, buffer)
+    kernel.launch @flux3_gemm_rm[%rt_img, %c24](%s_img_pad, %c128, %c3072, %lat_pad, %w_emb_img, %img_h) : [index, index](index, index, index, buffer, view<3072x128xbf16>, buffer)
+
+    // 2c. 5 Per-Mode Text Blocks (txt_mode_blocks.0..4)
+    scf.for %l = [%c0 to %c5 step %c1] unroll {
+      %wq = command.parameter %dit_weights, "txt_mode_blocks.{}.q_proj.weight"[%l] : view<3072x3072xbf16>
+      %wk = command.parameter %dit_weights, "txt_mode_blocks.{}.k_proj.weight"[%l] : view<3072x3072xbf16>
+      %wv = command.parameter %dit_weights, "txt_mode_blocks.{}.v_proj.weight"[%l] : view<3072x3072xbf16>
+      %wqn = command.parameter %dit_weights, "txt_mode_blocks.{}.norm.query_norm.scale"[%l] : view<128xbf16>
+      %wkn = command.parameter %dit_weights, "txt_mode_blocks.{}.norm.key_norm.scale"[%l] : view<128xbf16>
+      %wo = command.parameter %dit_weights, "txt_mode_blocks.{}.attn_out.weight"[%l] : view<3072x3072xbf16>
+      %wmi = command.parameter %dit_weights, "txt_mode_blocks.{}.mlp_in.weight"[%l] : view<18432x3072xbf16>
+      %wmo = command.parameter %dit_weights, "txt_mode_blocks.{}.mlp_out.weight"[%l] : view<3072x9216xbf16>
+
+      kernel.launch @flux3_ln_mod[%s_txt](%s_txt, %s_txt, %c9216, %txt_h, %txt_early_mod, %x_norm) : [index](index, index, index, buffer, buffer, buffer)
+      kernel.launch @flux3_gemm_rm[%rt_txt, %c24](%s_txt, %c3072, %c3072, %x_norm, %wq, %q_buf) : [index, index](index, index, index, buffer, view<3072x3072xbf16>, buffer)
+      kernel.launch @flux3_gemm_rm[%rt_txt, %c24](%s_txt, %c3072, %c3072, %x_norm, %wk, %k_buf) : [index, index](index, index, index, buffer, view<3072x3072xbf16>, buffer)
+      kernel.launch @flux3_gemm_vT[%rt_txt, %c24](%s_txt, %c3072, %c3072, %x_norm, %wv, %v_buf) : [index, index](index, index, index, buffer, view<3072x3072xbf16>, buffer)
+      kernel.launch @flux3_qk_norm_rope_pair[%s_txt](%s_txt, %c0, %s_all, %q_buf, %k_buf, %wqn, %wkn, %cos_buf, %sin_buf) : [index](index, index, index, buffer, buffer, view<128xbf16>, view<128xbf16>, buffer, buffer)
+      kernel.launch @flux3_flash_attn_k32[%qt_txt](%s_txt, %s_txt, %q_buf, %k_buf, %v_buf, %attn_buf) : [index](index, index, buffer, buffer, buffer, buffer)
+      kernel.launch @flux3_gemm_rm[%rt_txt, %c24](%s_txt, %c3072, %c3072, %attn_buf, %wo, %attn_out) : [index, index](index, index, index, buffer, view<3072x3072xbf16>, buffer)
+
+      kernel.launch @flux3_gemm_rm[%rt_txt, %c144](%s_txt, %c3072, %c18432, %x_norm, %wmi, %mlp_in) : [index, index](index, index, index, buffer, view<18432x3072xbf16>, buffer)
+      kernel.launch @flux3_swiglu_18432[%s_txt](%s_txt, %mlp_in, %mlp_act) : [index](index, buffer, buffer)
+      kernel.launch @flux3_gemm_rm[%rt_txt, %c24](%s_txt, %c9216, %c3072, %mlp_act, %wmo, %ff_out) : [index, index](index, index, index, buffer, view<3072x9216xbf16>, buffer)
+      kernel.launch @flux3_gated_res[%s_txt](%s_txt, %txt_h, %attn_out, %ff_out, %txt_early_mod) : [index](index, buffer, buffer, buffer, buffer)
+    }
+
+    // 2d. 5 Per-Mode Image Blocks (content_mode_blocks.image.0..4)
+    scf.for %l = [%c0 to %c5 step %c1] unroll {
+      %wq = command.parameter %dit_weights, "content_mode_blocks.image.{}.q_proj.weight"[%l] : view<3072x3072xbf16>
+      %wk = command.parameter %dit_weights, "content_mode_blocks.image.{}.k_proj.weight"[%l] : view<3072x3072xbf16>
+      %wv = command.parameter %dit_weights, "content_mode_blocks.image.{}.v_proj.weight"[%l] : view<3072x3072xbf16>
+      %wqn = command.parameter %dit_weights, "content_mode_blocks.image.{}.norm.query_norm.scale"[%l] : view<128xbf16>
+      %wkn = command.parameter %dit_weights, "content_mode_blocks.image.{}.norm.key_norm.scale"[%l] : view<128xbf16>
+      %wo = command.parameter %dit_weights, "content_mode_blocks.image.{}.attn_out.weight"[%l] : view<3072x3072xbf16>
+      %wmi = command.parameter %dit_weights, "content_mode_blocks.image.{}.mlp_in.weight"[%l] : view<18432x3072xbf16>
+      %wmo = command.parameter %dit_weights, "content_mode_blocks.image.{}.mlp_out.weight"[%l] : view<3072x9216xbf16>
+
+      kernel.launch @flux3_ln_mod[%s_img_pad](%s_img, %s_img_pad, %c9216, %img_h, %img_early_mod, %x_norm) : [index](index, index, index, buffer, buffer, buffer)
+      kernel.launch @flux3_gemm_rm[%rt_img, %c24](%s_img_pad, %c3072, %c3072, %x_norm, %wq, %q_buf) : [index, index](index, index, index, buffer, view<3072x3072xbf16>, buffer)
+      kernel.launch @flux3_gemm_rm[%rt_img, %c24](%s_img_pad, %c3072, %c3072, %x_norm, %wk, %k_buf) : [index, index](index, index, index, buffer, view<3072x3072xbf16>, buffer)
+      kernel.launch @flux3_gemm_vT[%rt_img, %c24](%s_img_pad, %c3072, %c3072, %x_norm, %wv, %v_buf) : [index, index](index, index, index, buffer, view<3072x3072xbf16>, buffer)
+      kernel.launch @flux3_qk_norm_rope_pair[%s_img](%s_img, %s_txt, %s_all, %q_buf, %k_buf, %wqn, %wkn, %cos_buf, %sin_buf) : [index](index, index, index, buffer, buffer, view<128xbf16>, view<128xbf16>, buffer, buffer)
+      kernel.launch @flux3_flash_attn_k32[%qt_img](%s_img, %s_img_pad, %q_buf, %k_buf, %v_buf, %attn_buf) : [index](index, index, buffer, buffer, buffer, buffer)
+      kernel.launch @flux3_gemm_rm[%rt_img, %c24](%s_img_pad, %c3072, %c3072, %attn_buf, %wo, %attn_out) : [index, index](index, index, index, buffer, view<3072x3072xbf16>, buffer)
+
+      kernel.launch @flux3_gemm_rm[%rt_img, %c144](%s_img_pad, %c3072, %c18432, %x_norm, %wmi, %mlp_in) : [index, index](index, index, index, buffer, view<18432x3072xbf16>, buffer)
+      kernel.launch @flux3_swiglu_18432[%s_img](%s_img, %mlp_in, %mlp_act) : [index](index, buffer, buffer)
+      kernel.launch @flux3_gemm_rm[%rt_img, %c24](%s_img_pad, %c9216, %c3072, %mlp_act, %wmo, %ff_out) : [index, index](index, index, index, buffer, view<3072x9216xbf16>, buffer)
+      kernel.launch @flux3_gated_res[%s_img](%s_img, %img_h, %attn_out, %ff_out, %img_early_mod) : [index](index, buffer, buffer, buffer, buffer)
+    }
+
+    // 2e. 28 Joint Single Blocks over [TEXT, IMAGE] (single_blocks.0..27)
+    scf.for %l = [%c0 to %c28 step %c1] unroll {
+      %wq = command.parameter %dit_weights, "single_blocks.{}.q_proj.weight"[%l] : view<3072x3072xbf16>
+      %wk = command.parameter %dit_weights, "single_blocks.{}.k_proj.weight"[%l] : view<3072x3072xbf16>
+      %wv = command.parameter %dit_weights, "single_blocks.{}.v_proj.weight"[%l] : view<3072x3072xbf16>
+      %wqn = command.parameter %dit_weights, "single_blocks.{}.norm.query_norm.scale"[%l] : view<128xbf16>
+      %wkn = command.parameter %dit_weights, "single_blocks.{}.norm.key_norm.scale"[%l] : view<128xbf16>
+      %wo = command.parameter %dit_weights, "single_blocks.{}.attn_out.weight"[%l] : view<3072x3072xbf16>
+      %wmi = command.parameter %dit_weights, "single_blocks.{}.mlp_in.weight"[%l] : view<18432x3072xbf16>
+      %wmo = command.parameter %dit_weights, "single_blocks.{}.mlp_out.weight"[%l] : view<3072x9216xbf16>
+
+      kernel.launch @flux3_joint_ln_mod(%txt_h, %img_h, %txt_single_mod, %img_single_mod, %x_norm) : (buffer, buffer, buffer, buffer, buffer)
+      kernel.launch @flux3_gemm_rm[%rt_all, %c24](%s_all_pad, %c3072, %c3072, %x_norm, %wq, %q_buf) : [index, index](index, index, index, buffer, view<3072x3072xbf16>, buffer)
+      kernel.launch @flux3_gemm_rm[%rt_all, %c24](%s_all_pad, %c3072, %c3072, %x_norm, %wk, %k_buf) : [index, index](index, index, index, buffer, view<3072x3072xbf16>, buffer)
+      kernel.launch @flux3_gemm_vT[%rt_all, %c24](%s_all_pad, %c3072, %c3072, %x_norm, %wv, %v_buf) : [index, index](index, index, index, buffer, view<3072x3072xbf16>, buffer)
+      kernel.launch @flux3_qk_norm_rope_pair[%s_all](%s_all, %c0, %s_all, %q_buf, %k_buf, %wqn, %wkn, %cos_buf, %sin_buf) : [index](index, index, index, buffer, buffer, view<128xbf16>, view<128xbf16>, buffer, buffer)
+      kernel.launch @flux3_flash_attn_k32[%qt_all](%s_all, %s_all_pad, %q_buf, %k_buf, %v_buf, %attn_buf) : [index](index, index, buffer, buffer, buffer, buffer)
+      kernel.launch @flux3_gemm_rm[%rt_all, %c24](%s_all_pad, %c3072, %c3072, %attn_buf, %wo, %attn_out) : [index, index](index, index, index, buffer, view<3072x3072xbf16>, buffer)
+
+      kernel.launch @flux3_gemm_rm[%rt_all, %c144](%s_all_pad, %c3072, %c18432, %x_norm, %wmi, %mlp_in) : [index, index](index, index, index, buffer, view<18432x3072xbf16>, buffer)
+      kernel.launch @flux3_swiglu_18432[%s_all](%s_all, %mlp_in, %mlp_act) : [index](index, buffer, buffer)
+      kernel.launch @flux3_gemm_rm[%rt_all, %c24](%s_all_pad, %c9216, %c3072, %mlp_act, %wmo, %ff_out) : [index, index](index, index, index, buffer, view<3072x9216xbf16>, buffer)
+      kernel.launch @flux3_joint_gated_res(%txt_h, %img_h, %attn_out, %ff_out, %txt_single_mod, %img_single_mod) : (buffer, buffer, buffer, buffer, buffer, buffer)
+    }
+
+    // 2f. Final Output Layer (native BFL order [shift, scale]!) + Euler Step
+    kernel.launch @flux3_ln_mod[%s_img_pad](%s_img, %s_img_pad, %c6144, %img_h, %final_mod, %x_norm) : [index](index, index, index, buffer, buffer, buffer)
+    kernel.launch @flux3_gemm_rm[%rt_img, %c1](%s_img_pad, %c3072, %c128, %x_norm, %w_fin_lin, %vel_buf) : [index, index](index, index, index, buffer, view<128x3072xbf16>, buffer)
+    kernel.launch @flux3_euler_step(%step, %lat_pad, %vel_buf) : (index, buffer, buffer)
+  }
+
+  // Copy exact s_img denoised latent tokens to %latents_out
+  %lat_elems = index.mul %s_img, %c128 : index
+  %lat_ep = index.add %lat_elems, %c1023 : index
+  %lat_cp_wgs = index.div %lat_ep, %c1024 : index
+  kernel.launch @flux3_copy_bf16[%lat_cp_wgs](%lat_elems, %lat_pad, %latents_out) : [index](index, buffer, buffer)
+  command.return
+}
+
+// ============================================================================
+// 10. Multi-Reference Image Conditioning (REFS > 0): 4D RoPE (l = -(1 + ref_idx)),
+//     3-Stream Joint LayerNorm+AdaLN & Gated Residual, and @flux3_dit_sample_i2i
+// ============================================================================
+
+// Helper: fill 4D RoPE coordinates [ref_hl*ref_wl, 4] F32 = (0.0, 0.5*iy, 0.5*ix, -(1.0 + ref_idx))
+// for a reference image of size (flux3.ref_height, flux3.ref_width).
+kernel.def target(@flux3_wave32) @flux3_fill_ref_coords() {
+  %rh = config.get @flux3.ref_height : index
+  %rw = config.get @flux3.ref_width : index
+  %c16 = index.constant 16 : index
+  %rhl = index.div %rh, %c16 : index
+  %rwl = index.div %rw, %c16 : index
+  %s_ref = index.mul %rhl, %rwl : index
+  %c1 = index.constant 1 : index
+  %th = index.constant 32 : index
+  %c31 = index.constant 31 : index
+  %sr_p31 = index.add %s_ref, %c31 : index
+  %wgs = index.div %sr_p31, %th : index
+  kernel.launch.config workgroups(%wgs, %c1, %c1) workgroup_size(%th, %c1, %c1) : index
+} launch(%ref_idx: index, %coords_out: buffer) {
+  %rh = config.get @flux3.ref_height : index
+  %rw = config.get @flux3.ref_width : index
+  %c16 = index.constant 16 : index
+  %c32 = index.constant 32 : index
+  %rhl = index.div %rh, %c16 : index
+  %rwl = index.div %rw, %c16 : index
+  %s_ref = index.mul %rhl, %rwl : index
+  %origin = index.constant 0 : offset
+
+  %wg = kernel.workgroup.id<x> : index
+  %tid = kernel.workitem.id<x> : index
+  %tok = index.madd %wg, %c32, %tid : index
+  %ok = index.cmp ult, %tok, %s_ref : index
+  scf.if %ok {
+    %tok_a = index.assume %tok [ge(%tok, 0), lt(%tok, %s_ref)] : index
+    %iy = index.div %tok_a, %rwl : index
+    %ix = index.rem %tok_a, %rwl : index
+    %iy_i = index.cast %iy : index to i32
+    %ix_i = index.cast %ix : index to i32
+    %ri_i = index.cast %ref_idx : index to i32
+    %iy_f = scalar.uitofp %iy_i : i32 to f32
+    %ix_f = scalar.uitofp %ix_i : i32 to f32
+    %ri_f = scalar.uitofp %ri_i : i32 to f32
+    %z_f = scalar.constant 0.0 : f32
+    %half_f = scalar.constant 0.5 : f32
+    %one_f = scalar.constant 1.0 : f32
+    %sy = scalar.mulf %iy_f, %half_f : f32
+    %sx = scalar.mulf %ix_f, %half_f : f32
+    %lp1 = scalar.addf %ri_f, %one_f : f32
+    %l_neg = scalar.negf %lp1 : f32
+    %ov = buffer.view %coords_out[%origin] : buffer -> view<[%s_ref]x4xf32>
+    view.store %z_f, %ov[%tok_a, 0] : f32, view<[%s_ref]x4xf32>
+    view.store %sy, %ov[%tok_a, 1] : f32, view<[%s_ref]x4xf32>
+    view.store %sx, %ov[%tok_a, 2] : f32, view<[%s_ref]x4xf32>
+    view.store %l_neg, %ov[%tok_a, 3] : f32, view<[%s_ref]x4xf32>
+  }
+  kernel.return
+}
+
+// 4D Axial RoPE cos/sin table [S_txt + S_img + S_ref, 64] F32 for multi-reference I2I:
+//   [0..S_txt): (0, 0, 0, l)
+//   [S_txt..S_txt+S_img): (0, 0.5*h, 0.5*w, 0)
+//   [S_txt+S_img..S_all): ref_coords[r_tok, 0..3] (e.g. (0, 0.5*h, 0.5*w, -(1 + ref_idx)))
+kernel.def target(@flux3_wave32) @flux3_build_rope_4d_i2i() {
+  %h = config.get @flux3.height : index
+  %w = config.get @flux3.width : index
+  %s_txt = config.get @flux3.txt_len : index
+  %s_ref = config.get @flux3.ref_tokens : index
+  %c16 = index.constant 16 : index
+  %hl = index.div %h, %c16 : index
+  %wl = index.div %w, %c16 : index
+  %s_img = index.mul %hl, %wl : index
+  %s_ti = index.add %s_txt, %s_img : index
+  %s_all = index.add %s_ti, %s_ref : index
+  %c1 = index.constant 1 : index
+  %th = index.constant 64 : index
+  kernel.launch.config workgroups(%s_all, %c1, %c1) workgroup_size(%th, %c1, %c1) : index
+} launch(%ref_coords: buffer, %cos_out: buffer, %sin_out: buffer) {
+  %h = config.get @flux3.height : index
+  %w = config.get @flux3.width : index
+  %s_txt = config.get @flux3.txt_len : index
+  %s_ref = config.get @flux3.ref_tokens : index
+  %c16 = index.constant 16 : index
+  %hl = index.div %h, %c16 : index
+  %wl = index.div %w, %c16 : index
+  %s_img = index.mul %hl, %wl : index
+  %s_ti = index.add %s_txt, %s_img : index
+  %s_all = index.add %s_ti, %s_ref : index
+  %origin = index.constant 0 : offset
+
+  %row_raw = kernel.workgroup.id<x> : index
+  %row = index.assume %row_raw [ge(%row_raw, 0), lt(%row_raw, %s_all)] : index
+  %j_raw = kernel.workitem.id<x> : index
+  %j = index.assume %j_raw [ge(%j_raw, 0), lt(%j_raw, 64)] : index
+  %ax = index.div %j, %c16 : index
+  %k = index.rem %j, %c16 : index
+
+  %k_i32 = index.cast %k : index to i32
+  %k_f32 = scalar.uitofp %k_i32 : i32 to f32
+  %c16_f = scalar.constant 16.0 : f32
+  %neg_log_th = scalar.constant -9.210340371976184 : f32
+  %ratio = scalar.divf %k_f32, %c16_f : f32
+  %exp_arg = scalar.mulf %neg_log_th, %ratio : f32
+  %inv_freq = scalar.expf<afn> %exp_arg : f32
+
+  %is_txt = index.cmp ult, %row, %s_txt : index
+  %is_ti = index.cmp ult, %row, %s_ti : index
+  %c1 = index.constant 1 : index
+  %c2 = index.constant 2 : index
+  %c3 = index.constant 3 : index
+  %z_f = scalar.constant 0.0 : f32
+  %half_f = scalar.constant 0.5 : f32
+
+  %coord = scf.if %is_txt -> (f32) {
+    %is_ax3 = index.cmp eq, %ax, %c3 : index
+    %row_i32 = index.cast %row : index to i32
+    %row_f = scalar.uitofp %row_i32 : i32 to f32
+    %res = scf.select %is_ax3, %row_f, %z_f : f32
+    scf.yield %res : f32
+  } else {
+    %v_ir = scf.if %is_ti -> (f32) {
+      %img_idx = index.sub %row, %s_txt : index
+      %iy = index.div %img_idx, %wl : index
+      %ix = index.rem %img_idx, %wl : index
+      %iy_i32 = index.cast %iy : index to i32
+      %ix_i32 = index.cast %ix : index to i32
+      %iy_f = scalar.uitofp %iy_i32 : i32 to f32
+      %ix_f = scalar.uitofp %ix_i32 : i32 to f32
+      %sy = scalar.mulf %iy_f, %half_f : f32
+      %sx = scalar.mulf %ix_f, %half_f : f32
+      %is_ax1 = index.cmp eq, %ax, %c1 : index
+      %is_ax2 = index.cmp eq, %ax, %c2 : index
+      %v1 = scf.select %is_ax1, %sy, %z_f : f32
+      %v2 = scf.select %is_ax2, %sx, %v1 : f32
+      scf.yield %v2 : f32
+    } else {
+      %s_ref_a = index.assume %s_ref [ge(%s_ref, 1)] : index
+      %r_raw = index.sub %row, %s_ti : index
+      %r_tok = index.assume %r_raw [ge(%r_raw, 0), lt(%r_raw, %s_ref_a)] : index
+      %rcv = buffer.view %ref_coords[%origin] : buffer -> view<[%s_ref_a]x4xf32>
+      %rc = view.load %rcv[%r_tok, %ax] : view<[%s_ref_a]x4xf32> -> f32
+      scf.yield %rc : f32
+    }
+    scf.yield %v_ir : f32
+  }
+
+  %ang = scalar.mulf %coord, %inv_freq : f32
+  %cv = scalar.cosf<afn> %ang : f32
+  %sv = scalar.sinf<afn> %ang : f32
+  %cos_v = buffer.view %cos_out[%origin] : buffer -> view<[%s_all]x64xf32>
+  %sin_v = buffer.view %sin_out[%origin] : buffer -> view<[%s_all]x64xf32>
+  view.store %cv, %cos_v[%row, %j] : f32, view<[%s_all]x64xf32>
+  view.store %sv, %sin_v[%row, %j] : f32, view<[%s_all]x64xf32>
+  kernel.return
+}
+
+// Copy [rows_valid, 128] BF16 -> [rows_pad, 128] BF16 with zero-filled pad rows (safe for arbitrary ref_tokens!)
+kernel.def target(@flux3_wave32) @flux3_copy_pad_128(%rows_pad: index) {
+  %c1 = index.constant 1 : index
+  %th = index.constant 128 : index
+  kernel.launch.config workgroups(%rows_pad, %c1, %c1) workgroup_size(%th, %c1, %c1) : index
+} launch(%rows_valid: index, %rows_pad: index, %src: buffer, %dst: buffer) {
+  %origin = index.constant 0 : offset
+  %tok_raw = kernel.workgroup.id<x> : index
+  %tok = index.assume %tok_raw [ge(%tok_raw, 0), lt(%tok_raw, %rows_pad)] : index
+  %ch_raw = kernel.workitem.id<x> : index
+  %ch = index.assume %ch_raw [ge(%ch_raw, 0), lt(%ch_raw, 128)] : index
+  %sv = buffer.view %src[%origin] : buffer -> view<[%rows_valid]x128xbf16>
+  %dv = buffer.view %dst[%origin] : buffer -> view<[%rows_pad]x128xbf16>
+  %inb = index.cmp ult, %tok, %rows_valid : index
+  scf.if %inb {
+    %tok_v = index.assume %tok [ge(%tok, 0), lt(%tok, %rows_valid)] : index
+    %v = view.load %sv[%tok_v, %ch] : view<[%rows_valid]x128xbf16> -> bf16
+    view.store %v, %dv[%tok, %ch] : bf16, view<[%rows_pad]x128xbf16>
+  } else {
+    %zb = scalar.constant 0.0 : bf16
+    view.store %zb, %dv[%tok, %ch] : bf16, view<[%rows_pad]x128xbf16>
+  }
+  kernel.return
+}
+
+// 3-Stream Joint LayerNorm + AdaLN + concat: [txt_h; img_h; cond_h] -> combined [S_all_pad, 3072]
+kernel.def target(@flux3_wave32) @flux3_joint_ln_mod_3stream() {
+  %h = config.get @flux3.height : index
+  %w = config.get @flux3.width : index
+  %s_txt = config.get @flux3.txt_len : index
+  %s_ref = config.get @flux3.ref_tokens : index
+  %c15 = index.constant 15 : index
+  %c16 = index.constant 16 : index
+  %hl = index.div %h, %c16 : index
+  %wl = index.div %w, %c16 : index
+  %s_img = index.mul %hl, %wl : index
+  %s_ti = index.add %s_txt, %s_img : index
+  %s_all = index.add %s_ti, %s_ref : index
+  %sa_p15 = index.add %s_all, %c15 : index
+  %sa_blk = index.div %sa_p15, %c16 : index
+  %s_all_pad = index.mul %sa_blk, %c16 : index
+  %c1 = index.constant 1 : index
+  %th = index.constant 192 : index
+  kernel.launch.config workgroups(%s_all_pad, %c1, %c1) workgroup_size(%th, %c1, %c1) : index
+} launch(%txt_h: buffer, %img_h: buffer, %cond_h: buffer, %txt_mod: buffer, %img_mod: buffer, %cond_mod: buffer, %combined: buffer) {
+  %h = config.get @flux3.height : index
+  %w = config.get @flux3.width : index
+  %s_txt = config.get @flux3.txt_len : index
+  %s_ref = config.get @flux3.ref_tokens : index
+  %c0 = index.constant 0 : index
+  %c15 = index.constant 15 : index
+  %c16 = index.constant 16 : index
+  %hl = index.div %h, %c16 : index
+  %wl = index.div %w, %c16 : index
+  %s_img = index.mul %hl, %wl : index
+  %s_ti = index.add %s_txt, %s_img : index
+  %s_all = index.add %s_ti, %s_ref : index
+  %sa_p15 = index.add %s_all, %c15 : index
+  %sa_blk = index.div %sa_p15, %c16 : index
+  %s_all_pad = index.mul %sa_blk, %c16 : index
+  %c9216 = index.constant 9216 : index
+
+  %row_raw = kernel.workgroup.id<x> : index
+  %row = index.assume %row_raw [ge(%row_raw, 0), lt(%row_raw, %s_all_pad)] : index
+  %is_txt = index.cmp ult, %row, %s_txt : index
+  %is_ti = index.cmp ult, %row, %s_ti : index
+  scf.if %is_txt {
+    %trow = index.assume %row [ge(%row, 0), lt(%row, %s_txt)] : index
+    template.apply<@flux3.ln_mod_row_3072>(%s_txt, %trow, %txt_h, %txt_mod, %c9216, %combined, %s_all_pad, %row) : (index, index, buffer, buffer, index, buffer, index, index)
+  } else {
+    scf.if %is_ti {
+      %irow_r = index.sub %row, %s_txt : index
+      %irow = index.assume %irow_r [ge(%irow_r, 0), lt(%irow_r, %s_img)] : index
+      template.apply<@flux3.ln_mod_row_3072>(%s_img, %irow, %img_h, %img_mod, %c9216, %combined, %s_all_pad, %row) : (index, index, buffer, buffer, index, buffer, index, index)
+    } else {
+      %s_ref_a = index.assume %s_ref [ge(%s_ref, 1)] : index
+      %crow_r = index.sub %row, %s_ti : index
+      %crow_ok = index.cmp ult, %crow_r, %s_ref_a : index
+      %crow_s = scf.select %crow_ok, %crow_r, %c0 : index
+      %crow = index.assume %crow_s [ge(%crow_s, 0), lt(%crow_s, %s_ref_a)] : index
+      template.apply<@flux3.ln_mod_row_3072>(%s_ref_a, %crow, %cond_h, %cond_mod, %c9216, %combined, %s_all_pad, %row) : (index, index, buffer, buffer, index, buffer, index, index)
+    }
+  }
+  kernel.return
+}
+
+// 3-Stream Joint Fused Split + Gated Residual Update: updates txt_h, img_h, and cond_h!
+kernel.def target(@flux3_wave32) @flux3_joint_gated_res_3stream() {
+  %h = config.get @flux3.height : index
+  %w = config.get @flux3.width : index
+  %s_txt = config.get @flux3.txt_len : index
+  %s_ref = config.get @flux3.ref_tokens : index
+  %c16 = index.constant 16 : index
+  %hl = index.div %h, %c16 : index
+  %wl = index.div %w, %c16 : index
+  %s_img = index.mul %hl, %wl : index
+  %s_ti = index.add %s_txt, %s_img : index
+  %s_all = index.add %s_ti, %s_ref : index
+  %c3 = index.constant 3 : index
+  %c1 = index.constant 1 : index
+  %th = index.constant 128 : index
+  kernel.launch.config workgroups(%s_all, %c3, %c1) workgroup_size(%th, %c1, %c1) : index
+} launch(%txt_h: buffer, %img_h: buffer, %cond_h: buffer, %attn_out: buffer, %ff_out: buffer, %txt_mod: buffer, %img_mod: buffer, %cond_mod: buffer) {
+  %h = config.get @flux3.height : index
+  %w = config.get @flux3.width : index
+  %s_txt = config.get @flux3.txt_len : index
+  %s_ref = config.get @flux3.ref_tokens : index
+  %c16 = index.constant 16 : index
+  %hl = index.div %h, %c16 : index
+  %wl = index.div %w, %c16 : index
+  %s_img = index.mul %hl, %wl : index
+  %s_ti = index.add %s_txt, %s_img : index
+  %s_all = index.add %s_ti, %s_ref : index
+  %origin = index.constant 0 : offset
+  %c8 = index.constant 8 : index
+  %c128 = index.constant 128 : index
+  %c6144 = index.constant 6144 : index
+
+  %row_raw = kernel.workgroup.id<x> : index
+  %row = index.assume %row_raw [ge(%row_raw, 0), lt(%row_raw, %s_all)] : index
+  %grp_raw = kernel.workgroup.id<y> : index
+  %grp = index.assume %grp_raw [ge(%grp_raw, 0), lt(%grp_raw, 3)] : index
+  %l_raw = kernel.workitem.id<x> : index
+  %l = index.assume %l_raw [ge(%l_raw, 0), lt(%l_raw, 128)] : index
+  %pkt = index.madd %grp, %c128, %l : index
+  %col = index.mul %pkt, %c8 : index
+  %gcol = index.add %col, %c6144 : index
+
+  %av = buffer.view %attn_out[%origin] : buffer -> view<[%s_all]x3072xbf16>
+  %fv = buffer.view %ff_out[%origin] : buffer -> view<[%s_all]x3072xbf16>
+  %ab = vector.load %av[%row, %col] : view<[%s_all]x3072xbf16> -> vector<8xbf16>
+  %fb = vector.load %fv[%row, %col] : view<[%s_all]x3072xbf16> -> vector<8xbf16>
+  %af = vector.extf %ab : vector<8xbf16> to vector<8xf32>
+  %ff = vector.extf %fb : vector<8xbf16> to vector<8xf32>
+  %sum_f = vector.addf %af, %ff : vector<8xf32>
+  %sum_b = vector.fptrunc %sum_f : vector<8xf32> to vector<8xbf16>
+  %sum_e = vector.extf %sum_b : vector<8xbf16> to vector<8xf32>
+
+  %is_txt = index.cmp ult, %row, %s_txt : index
+  %is_ti = index.cmp ult, %row, %s_ti : index
+  scf.if %is_txt {
+    %trow = index.assume %row [ge(%row, 0), lt(%row, %s_txt)] : index
+    %tv = buffer.view %txt_h[%origin] : buffer -> view<[%s_txt]x3072xbf16>
+    %tmv = buffer.view %txt_mod[%origin] : buffer -> view<9216xbf16>
+    %hb = vector.load %tv[%trow, %col] : view<[%s_txt]x3072xbf16> -> vector<8xbf16>
+    %gb = vector.load %tmv[%gcol] : view<9216xbf16> -> vector<8xbf16>
+    %hf = vector.extf %hb : vector<8xbf16> to vector<8xf32>
+    %gf = vector.extf %gb : vector<8xbf16> to vector<8xf32>
+    %gated = vector.mulf %gf, %sum_e : vector<8xf32>
+    %out_f = vector.addf %hf, %gated : vector<8xf32>
+    %out_b = vector.fptrunc %out_f : vector<8xf32> to vector<8xbf16>
+    vector.store %out_b, %tv[%trow, %col] : vector<8xbf16>, view<[%s_txt]x3072xbf16>
+  } else {
+    scf.if %is_ti {
+      %irow_r = index.sub %row, %s_txt : index
+      %irow = index.assume %irow_r [ge(%irow_r, 0), lt(%irow_r, %s_img)] : index
+      %iv = buffer.view %img_h[%origin] : buffer -> view<[%s_img]x3072xbf16>
+      %imv = buffer.view %img_mod[%origin] : buffer -> view<9216xbf16>
+      %hb = vector.load %iv[%irow, %col] : view<[%s_img]x3072xbf16> -> vector<8xbf16>
+      %gb = vector.load %imv[%gcol] : view<9216xbf16> -> vector<8xbf16>
+      %hf = vector.extf %hb : vector<8xbf16> to vector<8xf32>
+      %gf = vector.extf %gb : vector<8xbf16> to vector<8xf32>
+      %gated = vector.mulf %gf, %sum_e : vector<8xf32>
+      %out_f = vector.addf %hf, %gated : vector<8xf32>
+      %out_b = vector.fptrunc %out_f : vector<8xf32> to vector<8xbf16>
+      vector.store %out_b, %iv[%irow, %col] : vector<8xbf16>, view<[%s_img]x3072xbf16>
+    } else {
+      %s_ref_a = index.assume %s_ref [ge(%s_ref, 1)] : index
+      %crow_r = index.sub %row, %s_ti : index
+      %crow = index.assume %crow_r [ge(%crow_r, 0), lt(%crow_r, %s_ref_a)] : index
+      %cv = buffer.view %cond_h[%origin] : buffer -> view<[%s_ref_a]x3072xbf16>
+      %cmv = buffer.view %cond_mod[%origin] : buffer -> view<9216xbf16>
+      %hb = vector.load %cv[%crow, %col] : view<[%s_ref_a]x3072xbf16> -> vector<8xbf16>
+      %gb = vector.load %cmv[%gcol] : view<9216xbf16> -> vector<8xbf16>
+      %hf = vector.extf %hb : vector<8xbf16> to vector<8xf32>
+      %gf = vector.extf %gb : vector<8xbf16> to vector<8xf32>
+      %gated = vector.mulf %gf, %sum_e : vector<8xf32>
+      %out_f = vector.addf %hf, %gated : vector<8xf32>
+      %out_b = vector.fptrunc %out_f : vector<8xf32> to vector<8xbf16>
+      vector.store %out_b, %cv[%crow, %col] : vector<8xbf16>, view<[%s_ref_a]x3072xbf16>
+    }
+  }
+  kernel.return
+}
+
+// ============================================================================
+// 11. Multi-Reference I2I Command: Full Flux3Transformer2DModel with [TEXT, IMAGE, REFS]
+//     Supports arbitrary R >= 1 reference images (concatenated ref_latents [S_ref, 128] BF16
+//     and ref_coords [S_ref, 4] F32 with l = -(1 + ref_idx)) and configurable steps!
+// ============================================================================
+command.def public @flux3_dit_sample_i2i() launch(%dit_weights: buffer, %request: buffer, %prompt_embeds: buffer, %ref_latents: buffer, %ref_coords: buffer, %latents_out: buffer) {
+  %h = config.get @flux3.height : index
+  %w = config.get @flux3.width : index
+  %s_txt = config.get @flux3.txt_len : index
+  %s_ref = config.get @flux3.ref_tokens : index
+  %steps = config.get @flux3.steps : index
+  %c0 = index.constant 0 : index
+  %c1 = index.constant 1 : index
+  %c2 = index.constant 2 : index
+  %c5 = index.constant 5 : index
+  %c15 = index.constant 15 : index
+  %c16 = index.constant 16 : index
+  %c24 = index.constant 24 : index
+  %c28 = index.constant 28 : index
+  %c127 = index.constant 127 : index
+  %c128 = index.constant 128 : index
+  %c144 = index.constant 144 : index
+  %c1023 = index.constant 1023 : index
+  %c1024 = index.constant 1024 : index
+  %c3072 = index.constant 3072 : index
+  %c6144 = index.constant 6144 : index
+  %c9216 = index.constant 9216 : index
+  %c18432 = index.constant 18432 : index
+  %c20480 = index.constant 20480 : index
+
+  %hl = index.div %h, %c16 : index
+  %wl = index.div %w, %c16 : index
+  %s_img = index.mul %hl, %wl : index
+  %s_ti = index.add %s_txt, %s_img : index
+  %s_all = index.add %s_ti, %s_ref : index
+
+  %si_p15 = index.add %s_img, %c15 : index
+  %si_b16 = index.div %si_p15, %c16 : index
+  %s_img_pad = index.mul %si_b16, %c16 : index
+  %sr_p15 = index.add %s_ref, %c15 : index
+  %sr_b16 = index.div %sr_p15, %c16 : index
+  %s_ref_pad = index.mul %sr_b16, %c16 : index
+  %sa_p15 = index.add %s_all, %c15 : index
+  %sa_b16 = index.div %sa_p15, %c16 : index
+  %s_all_pad = index.mul %sa_b16, %c16 : index
+
+  %st_p127 = index.add %s_txt, %c127 : index
+  %rt_txt = index.div %st_p127, %c128 : index
+  %qt_txt = index.div %st_p127, %c128 : index
+  %si_p127 = index.add %s_img_pad, %c127 : index
+  %rt_img = index.div %si_p127, %c128 : index
+  %qt_img = index.div %si_p127, %c128 : index
+  %sr_p127 = index.add %s_ref_pad, %c127 : index
+  %rt_ref = index.div %sr_p127, %c128 : index
+  %qt_ref = index.div %sr_p127, %c128 : index
+  %sa_p127 = index.add %s_all_pad, %c127 : index
+  %rt_all = index.div %sa_p127, %c128 : index
+  %qt_all = index.div %sa_p127, %c128 : index
+
+  %b_256_f32 = index.constant 256 : offset
+  %b_256_bf16 = index.constant 512 : offset
+  %b_3072_bf16 = index.constant 6144 : offset
+  %b_6144_bf16 = index.constant 12288 : offset
+  %b_9216_bf16 = index.constant 18432 : offset
+  %b_18432_bf16 = index.constant 36864 : offset
+  %b_128_bf16 = index.constant 256 : offset
+
+  %sz_rope = index.scale %s_all, %b_256_f32 : index, offset -> offset
+  %sz_txt_h = index.scale %s_txt, %b_3072_bf16 : index, offset -> offset
+  %sz_img_h = index.scale %s_img_pad, %b_3072_bf16 : index, offset -> offset
+  %sz_ref_h = index.scale %s_ref_pad, %b_3072_bf16 : index, offset -> offset
+  %sz_all_h = index.scale %s_all_pad, %b_3072_bf16 : index, offset -> offset
+  %sz_all_mlp = index.scale %s_all_pad, %b_18432_bf16 : index, offset -> offset
+  %sz_all_mid = index.scale %s_all_pad, %b_9216_bf16 : index, offset -> offset
+  %sz_lat_pad = index.scale %s_img_pad, %b_128_bf16 : index, offset -> offset
+  %sz_ref_lat_pad = index.scale %s_ref_pad, %b_128_bf16 : index, offset -> offset
+
+  %cos_buf = buffer.alloca<global> align(256) %sz_rope : buffer
+  %sin_buf = buffer.alloca<global> align(256) %sz_rope : buffer
+  %t_sin = buffer.alloca<global> align(256) %b_256_bf16 : buffer
+  %t_mid = buffer.alloca<global> align(256) %b_3072_bf16 : buffer
+  %img_temb = buffer.alloca<global> align(256) %b_3072_bf16 : buffer
+  %zero_temb = buffer.alloca<global> align(256) %b_3072_bf16 : buffer
+  %tgt_temb = buffer.alloca<global> align(256) %b_3072_bf16 : buffer
+  %img_tact = buffer.alloca<global> align(256) %b_3072_bf16 : buffer
+  %zero_tact = buffer.alloca<global> align(256) %b_3072_bf16 : buffer
+  %txt_early_mod = buffer.alloca<global> align(256) %b_9216_bf16 : buffer
+  %txt_single_mod = buffer.alloca<global> align(256) %b_9216_bf16 : buffer
+  %img_early_mod = buffer.alloca<global> align(256) %b_9216_bf16 : buffer
+  %img_single_mod = buffer.alloca<global> align(256) %b_9216_bf16 : buffer
+  %cond_early_mod = buffer.alloca<global> align(256) %b_9216_bf16 : buffer
+  %cond_single_mod = buffer.alloca<global> align(256) %b_9216_bf16 : buffer
+  %final_mod = buffer.alloca<global> align(256) %b_6144_bf16 : buffer
+
+  %lat_pad = buffer.alloca<global> align(256) %sz_lat_pad : buffer
+  %ref_lat_pad = buffer.alloca<global> align(256) %sz_ref_lat_pad : buffer
+  %txt_proj_init = buffer.alloca<global> align(256) %sz_txt_h : buffer
+  %cond_proj_init = buffer.alloca<global> align(256) %sz_ref_h : buffer
+  %txt_h = buffer.alloca<global> align(256) %sz_txt_h : buffer
+  %img_h = buffer.alloca<global> align(256) %sz_img_h : buffer
+  %cond_h = buffer.alloca<global> align(256) %sz_ref_h : buffer
+  %x_norm = buffer.alloca<global> align(256) %sz_all_h : buffer
+  %q_buf = buffer.alloca<global> align(256) %sz_all_h : buffer
+  %k_buf = buffer.alloca<global> align(256) %sz_all_h : buffer
+  %v_buf = buffer.alloca<global> align(256) %sz_all_h : buffer
+  %attn_buf = buffer.alloca<global> align(256) %sz_all_h : buffer
+  %attn_out = buffer.alloca<global> align(256) %sz_all_h : buffer
+  %mlp_in = buffer.alloca<global> align(256) %sz_all_mlp : buffer
+  %mlp_act = buffer.alloca<global> align(256) %sz_all_mid : buffer
+  %ff_out = buffer.alloca<global> align(256) %sz_all_h : buffer
+  %vel_buf = buffer.alloca<global> align(256) %sz_lat_pad : buffer
+
+  %w_time_in1 = command.parameter %dit_weights, "time_in.in_layer.weight" : view<3072x256xbf16>
+  %w_time_in2 = command.parameter %dit_weights, "time_in.out_layer.weight" : view<3072x3072xbf16>
+  %w_ref_in1 = command.parameter %dit_weights, "ref_time_in.in_layer.weight" : view<3072x256xbf16>
+  %w_ref_in2 = command.parameter %dit_weights, "ref_time_in.out_layer.weight" : view<3072x3072xbf16>
+  %w_em_txt = command.parameter %dit_weights, "early_stream_modulations.txt.lin.weight" : view<9216x3072xbf16>
+  %w_sm_txt = command.parameter %dit_weights, "single_stream_modulations.txt.lin.weight" : view<9216x3072xbf16>
+  %w_em_img = command.parameter %dit_weights, "early_stream_modulations.image.lin.weight" : view<9216x3072xbf16>
+  %w_sm_img = command.parameter %dit_weights, "single_stream_modulations.image.lin.weight" : view<9216x3072xbf16>
+  %w_em_cond = command.parameter %dit_weights, "early_stream_modulations.image_cond.lin.weight" : view<9216x3072xbf16>
+  %w_sm_cond = command.parameter %dit_weights, "single_stream_modulations.image_cond.lin.weight" : view<9216x3072xbf16>
+  %w_txt_in = command.parameter %dit_weights, "txt_in.weight" : view<3072x20480xbf16>
+  %w_emb_img = command.parameter %dit_weights, "emb_in.image.weight" : view<3072x128xbf16>
+  %w_emb_cond = command.parameter %dit_weights, "emb_in.image_cond.weight" : view<3072x128xbf16>
+  %w_fin_mod = command.parameter %dit_weights, "final_layer.image.adaLN_modulation.1.weight" : view<6144x3072xbf16>
+  %w_fin_lin = command.parameter %dit_weights, "final_layer.image.linear.weight" : view<128x3072xbf16>
+
+  // 1. Precompute noise, 4D RoPE [TEXT, IMAGE, REFS], zero_temb, txt_in(prompt), emb_in.image_cond(ref_latents) ONCE!
+  kernel.launch @flux3_init_latents_philox(%request, %lat_pad) : (buffer, buffer)
+  kernel.launch @flux3_build_rope_4d_i2i(%ref_coords, %cos_buf, %sin_buf) : (buffer, buffer, buffer)
+
+  kernel.launch @flux3_sinusoidal_time_emb(%c0, %c1, %t_sin) : (index, index, buffer)
+  kernel.launch @flux3_matvec_256_3072_silu(%t_sin, %w_time_in1, %t_mid) : (buffer, view<3072x256xbf16>, buffer)
+  kernel.launch @flux3_matvec_3072_3072(%t_mid, %w_time_in2, %zero_temb) : (buffer, view<3072x3072xbf16>, buffer)
+
+  kernel.launch @flux3_gemm_rm[%rt_txt, %c24](%s_txt, %c20480, %c3072, %prompt_embeds, %w_txt_in, %txt_proj_init) : [index, index](index, index, index, buffer, view<3072x20480xbf16>, buffer)
+  kernel.launch @flux3_copy_pad_128[%s_ref_pad](%s_ref, %s_ref_pad, %ref_latents, %ref_lat_pad) : [index](index, index, buffer, buffer)
+  kernel.launch @flux3_gemm_rm[%rt_ref, %c24](%s_ref_pad, %c128, %c3072, %ref_lat_pad, %w_emb_cond, %cond_proj_init) : [index, index](index, index, index, buffer, view<3072x128xbf16>, buffer)
+
+  // 2. Configurable-Step Distilled Flow-Map Denoising Loop with Full Multi-Reference Conditioning
+  scf.for %step = [%c0 to %steps step %c1] unroll {
+    kernel.launch @flux3_sinusoidal_time_emb(%step, %c0, %t_sin) : (index, index, buffer)
+    kernel.launch @flux3_matvec_256_3072_silu(%t_sin, %w_time_in1, %t_mid) : (buffer, view<3072x256xbf16>, buffer)
+    kernel.launch @flux3_matvec_3072_3072(%t_mid, %w_time_in2, %img_temb) : (buffer, view<3072x3072xbf16>, buffer)
+
+    kernel.launch @flux3_sinusoidal_time_emb(%step, %c2, %t_sin) : (index, index, buffer)
+    kernel.launch @flux3_matvec_256_3072_silu(%t_sin, %w_ref_in1, %t_mid) : (buffer, view<3072x256xbf16>, buffer)
+    kernel.launch @flux3_matvec_3072_3072(%t_mid, %w_ref_in2, %tgt_temb) : (buffer, view<3072x3072xbf16>, buffer)
+
+    kernel.launch @flux3_add_silu_3072(%img_temb, %tgt_temb, %img_tact) : (buffer, buffer, buffer)
+    kernel.launch @flux3_add_silu_3072(%zero_temb, %tgt_temb, %zero_tact) : (buffer, buffer, buffer)
+
+    kernel.launch @flux3_matvec_3072_9216(%zero_tact, %w_em_txt, %txt_early_mod) : (buffer, view<9216x3072xbf16>, buffer)
+    kernel.launch @flux3_matvec_3072_9216(%zero_tact, %w_sm_txt, %txt_single_mod) : (buffer, view<9216x3072xbf16>, buffer)
+    kernel.launch @flux3_matvec_3072_9216(%img_tact, %w_em_img, %img_early_mod) : (buffer, view<9216x3072xbf16>, buffer)
+    kernel.launch @flux3_matvec_3072_9216(%img_tact, %w_sm_img, %img_single_mod) : (buffer, view<9216x3072xbf16>, buffer)
+    kernel.launch @flux3_matvec_3072_9216(%zero_tact, %w_em_cond, %cond_early_mod) : (buffer, view<9216x3072xbf16>, buffer)
+    kernel.launch @flux3_matvec_3072_9216(%zero_tact, %w_sm_cond, %cond_single_mod) : (buffer, view<9216x3072xbf16>, buffer)
+    kernel.launch @flux3_matvec_3072_6144(%img_tact, %w_fin_mod, %final_mod) : (buffer, view<6144x3072xbf16>, buffer)
+
+    // Reset txt_h & cond_h from precomputed input projections, and embed current noisy latents -> img_h
+    %txt_elems = index.mul %s_txt, %c3072 : index
+    %txt_cp_wgs = index.div %txt_elems, %c1024 : index
+    kernel.launch @flux3_copy_bf16[%txt_cp_wgs](%txt_elems, %txt_proj_init, %txt_h) : [index](index, buffer, buffer)
+    %ref_elems = index.mul %s_ref, %c3072 : index
+    %ref_cp_wgs = index.div %ref_elems, %c1024 : index
+    kernel.launch @flux3_copy_bf16[%ref_cp_wgs](%ref_elems, %cond_proj_init, %cond_h) : [index](index, buffer, buffer)
+    kernel.launch @flux3_gemm_rm[%rt_img, %c24](%s_img_pad, %c128, %c3072, %lat_pad, %w_emb_img, %img_h) : [index, index](index, index, index, buffer, view<3072x128xbf16>, buffer)
+
+    // 5 Per-Mode Text Blocks (txt_mode_blocks.0..4)
+    scf.for %l = [%c0 to %c5 step %c1] unroll {
+      %wq = command.parameter %dit_weights, "txt_mode_blocks.{}.q_proj.weight"[%l] : view<3072x3072xbf16>
+      %wk = command.parameter %dit_weights, "txt_mode_blocks.{}.k_proj.weight"[%l] : view<3072x3072xbf16>
+      %wv = command.parameter %dit_weights, "txt_mode_blocks.{}.v_proj.weight"[%l] : view<3072x3072xbf16>
+      %wqn = command.parameter %dit_weights, "txt_mode_blocks.{}.norm.query_norm.scale"[%l] : view<128xbf16>
+      %wkn = command.parameter %dit_weights, "txt_mode_blocks.{}.norm.key_norm.scale"[%l] : view<128xbf16>
+      %wo = command.parameter %dit_weights, "txt_mode_blocks.{}.attn_out.weight"[%l] : view<3072x3072xbf16>
+      %wmi = command.parameter %dit_weights, "txt_mode_blocks.{}.mlp_in.weight"[%l] : view<18432x3072xbf16>
+      %wmo = command.parameter %dit_weights, "txt_mode_blocks.{}.mlp_out.weight"[%l] : view<3072x9216xbf16>
+
+      kernel.launch @flux3_ln_mod[%s_txt](%s_txt, %s_txt, %c9216, %txt_h, %txt_early_mod, %x_norm) : [index](index, index, index, buffer, buffer, buffer)
+      kernel.launch @flux3_gemm_rm[%rt_txt, %c24](%s_txt, %c3072, %c3072, %x_norm, %wq, %q_buf) : [index, index](index, index, index, buffer, view<3072x3072xbf16>, buffer)
+      kernel.launch @flux3_gemm_rm[%rt_txt, %c24](%s_txt, %c3072, %c3072, %x_norm, %wk, %k_buf) : [index, index](index, index, index, buffer, view<3072x3072xbf16>, buffer)
+      kernel.launch @flux3_gemm_vT[%rt_txt, %c24](%s_txt, %c3072, %c3072, %x_norm, %wv, %v_buf) : [index, index](index, index, index, buffer, view<3072x3072xbf16>, buffer)
+      kernel.launch @flux3_qk_norm_rope_pair[%s_txt](%s_txt, %c0, %s_all, %q_buf, %k_buf, %wqn, %wkn, %cos_buf, %sin_buf) : [index](index, index, index, buffer, buffer, view<128xbf16>, view<128xbf16>, buffer, buffer)
+      kernel.launch @flux3_flash_attn_k32[%qt_txt](%s_txt, %s_txt, %q_buf, %k_buf, %v_buf, %attn_buf) : [index](index, index, buffer, buffer, buffer, buffer)
+      kernel.launch @flux3_gemm_rm[%rt_txt, %c24](%s_txt, %c3072, %c3072, %attn_buf, %wo, %attn_out) : [index, index](index, index, index, buffer, view<3072x3072xbf16>, buffer)
+
+      kernel.launch @flux3_gemm_rm[%rt_txt, %c144](%s_txt, %c3072, %c18432, %x_norm, %wmi, %mlp_in) : [index, index](index, index, index, buffer, view<18432x3072xbf16>, buffer)
+      kernel.launch @flux3_swiglu_18432[%s_txt](%s_txt, %mlp_in, %mlp_act) : [index](index, buffer, buffer)
+      kernel.launch @flux3_gemm_rm[%rt_txt, %c24](%s_txt, %c9216, %c3072, %mlp_act, %wmo, %ff_out) : [index, index](index, index, index, buffer, view<3072x9216xbf16>, buffer)
+      kernel.launch @flux3_gated_res[%s_txt](%s_txt, %txt_h, %attn_out, %ff_out, %txt_early_mod) : [index](index, buffer, buffer, buffer, buffer)
+    }
+
+    // 5 Per-Mode Image Blocks (content_mode_blocks.image.0..4)
+    scf.for %l = [%c0 to %c5 step %c1] unroll {
+      %wq = command.parameter %dit_weights, "content_mode_blocks.image.{}.q_proj.weight"[%l] : view<3072x3072xbf16>
+      %wk = command.parameter %dit_weights, "content_mode_blocks.image.{}.k_proj.weight"[%l] : view<3072x3072xbf16>
+      %wv = command.parameter %dit_weights, "content_mode_blocks.image.{}.v_proj.weight"[%l] : view<3072x3072xbf16>
+      %wqn = command.parameter %dit_weights, "content_mode_blocks.image.{}.norm.query_norm.scale"[%l] : view<128xbf16>
+      %wkn = command.parameter %dit_weights, "content_mode_blocks.image.{}.norm.key_norm.scale"[%l] : view<128xbf16>
+      %wo = command.parameter %dit_weights, "content_mode_blocks.image.{}.attn_out.weight"[%l] : view<3072x3072xbf16>
+      %wmi = command.parameter %dit_weights, "content_mode_blocks.image.{}.mlp_in.weight"[%l] : view<18432x3072xbf16>
+      %wmo = command.parameter %dit_weights, "content_mode_blocks.image.{}.mlp_out.weight"[%l] : view<3072x9216xbf16>
+
+      kernel.launch @flux3_ln_mod[%s_img_pad](%s_img, %s_img_pad, %c9216, %img_h, %img_early_mod, %x_norm) : [index](index, index, index, buffer, buffer, buffer)
+      kernel.launch @flux3_gemm_rm[%rt_img, %c24](%s_img_pad, %c3072, %c3072, %x_norm, %wq, %q_buf) : [index, index](index, index, index, buffer, view<3072x3072xbf16>, buffer)
+      kernel.launch @flux3_gemm_rm[%rt_img, %c24](%s_img_pad, %c3072, %c3072, %x_norm, %wk, %k_buf) : [index, index](index, index, index, buffer, view<3072x3072xbf16>, buffer)
+      kernel.launch @flux3_gemm_vT[%rt_img, %c24](%s_img_pad, %c3072, %c3072, %x_norm, %wv, %v_buf) : [index, index](index, index, index, buffer, view<3072x3072xbf16>, buffer)
+      kernel.launch @flux3_qk_norm_rope_pair[%s_img](%s_img, %s_txt, %s_all, %q_buf, %k_buf, %wqn, %wkn, %cos_buf, %sin_buf) : [index](index, index, index, buffer, buffer, view<128xbf16>, view<128xbf16>, buffer, buffer)
+      kernel.launch @flux3_flash_attn_k32[%qt_img](%s_img, %s_img_pad, %q_buf, %k_buf, %v_buf, %attn_buf) : [index](index, index, buffer, buffer, buffer, buffer)
+      kernel.launch @flux3_gemm_rm[%rt_img, %c24](%s_img_pad, %c3072, %c3072, %attn_buf, %wo, %attn_out) : [index, index](index, index, index, buffer, view<3072x3072xbf16>, buffer)
+
+      kernel.launch @flux3_gemm_rm[%rt_img, %c144](%s_img_pad, %c3072, %c18432, %x_norm, %wmi, %mlp_in) : [index, index](index, index, index, buffer, view<18432x3072xbf16>, buffer)
+      kernel.launch @flux3_swiglu_18432[%s_img](%s_img, %mlp_in, %mlp_act) : [index](index, buffer, buffer)
+      kernel.launch @flux3_gemm_rm[%rt_img, %c24](%s_img_pad, %c9216, %c3072, %mlp_act, %wmo, %ff_out) : [index, index](index, index, index, buffer, view<3072x9216xbf16>, buffer)
+      kernel.launch @flux3_gated_res[%s_img](%s_img, %img_h, %attn_out, %ff_out, %img_early_mod) : [index](index, buffer, buffer, buffer, buffer)
+    }
+
+    // 5 Per-Mode Image-Cond Blocks (content_mode_blocks.image_cond.0..4)
+    scf.for %l = [%c0 to %c5 step %c1] unroll {
+      %wq = command.parameter %dit_weights, "content_mode_blocks.image_cond.{}.q_proj.weight"[%l] : view<3072x3072xbf16>
+      %wk = command.parameter %dit_weights, "content_mode_blocks.image_cond.{}.k_proj.weight"[%l] : view<3072x3072xbf16>
+      %wv = command.parameter %dit_weights, "content_mode_blocks.image_cond.{}.v_proj.weight"[%l] : view<3072x3072xbf16>
+      %wqn = command.parameter %dit_weights, "content_mode_blocks.image_cond.{}.norm.query_norm.scale"[%l] : view<128xbf16>
+      %wkn = command.parameter %dit_weights, "content_mode_blocks.image_cond.{}.norm.key_norm.scale"[%l] : view<128xbf16>
+      %wo = command.parameter %dit_weights, "content_mode_blocks.image_cond.{}.attn_out.weight"[%l] : view<3072x3072xbf16>
+      %wmi = command.parameter %dit_weights, "content_mode_blocks.image_cond.{}.mlp_in.weight"[%l] : view<18432x3072xbf16>
+      %wmo = command.parameter %dit_weights, "content_mode_blocks.image_cond.{}.mlp_out.weight"[%l] : view<3072x9216xbf16>
+
+      kernel.launch @flux3_ln_mod[%s_ref_pad](%s_ref, %s_ref_pad, %c9216, %cond_h, %cond_early_mod, %x_norm) : [index](index, index, index, buffer, buffer, buffer)
+      kernel.launch @flux3_gemm_rm[%rt_ref, %c24](%s_ref_pad, %c3072, %c3072, %x_norm, %wq, %q_buf) : [index, index](index, index, index, buffer, view<3072x3072xbf16>, buffer)
+      kernel.launch @flux3_gemm_rm[%rt_ref, %c24](%s_ref_pad, %c3072, %c3072, %x_norm, %wk, %k_buf) : [index, index](index, index, index, buffer, view<3072x3072xbf16>, buffer)
+      kernel.launch @flux3_gemm_vT[%rt_ref, %c24](%s_ref_pad, %c3072, %c3072, %x_norm, %wv, %v_buf) : [index, index](index, index, index, buffer, view<3072x3072xbf16>, buffer)
+      kernel.launch @flux3_qk_norm_rope_pair[%s_ref](%s_ref, %s_ti, %s_all, %q_buf, %k_buf, %wqn, %wkn, %cos_buf, %sin_buf) : [index](index, index, index, buffer, buffer, view<128xbf16>, view<128xbf16>, buffer, buffer)
+      kernel.launch @flux3_flash_attn_k32[%qt_ref](%s_ref, %s_ref_pad, %q_buf, %k_buf, %v_buf, %attn_buf) : [index](index, index, buffer, buffer, buffer, buffer)
+      kernel.launch @flux3_gemm_rm[%rt_ref, %c24](%s_ref_pad, %c3072, %c3072, %attn_buf, %wo, %attn_out) : [index, index](index, index, index, buffer, view<3072x3072xbf16>, buffer)
+
+      kernel.launch @flux3_gemm_rm[%rt_ref, %c144](%s_ref_pad, %c3072, %c18432, %x_norm, %wmi, %mlp_in) : [index, index](index, index, index, buffer, view<18432x3072xbf16>, buffer)
+      kernel.launch @flux3_swiglu_18432[%s_ref](%s_ref, %mlp_in, %mlp_act) : [index](index, buffer, buffer)
+      kernel.launch @flux3_gemm_rm[%rt_ref, %c24](%s_ref_pad, %c9216, %c3072, %mlp_act, %wmo, %ff_out) : [index, index](index, index, index, buffer, view<3072x9216xbf16>, buffer)
+      kernel.launch @flux3_gated_res[%s_ref](%s_ref, %cond_h, %attn_out, %ff_out, %cond_early_mod) : [index](index, buffer, buffer, buffer, buffer)
+    }
+
+    // 28 Joint Single Blocks over [TEXT, IMAGE, REFS] (single_blocks.0..27)
+    scf.for %l = [%c0 to %c28 step %c1] unroll {
+      %wq = command.parameter %dit_weights, "single_blocks.{}.q_proj.weight"[%l] : view<3072x3072xbf16>
+      %wk = command.parameter %dit_weights, "single_blocks.{}.k_proj.weight"[%l] : view<3072x3072xbf16>
+      %wv = command.parameter %dit_weights, "single_blocks.{}.v_proj.weight"[%l] : view<3072x3072xbf16>
+      %wqn = command.parameter %dit_weights, "single_blocks.{}.norm.query_norm.scale"[%l] : view<128xbf16>
+      %wkn = command.parameter %dit_weights, "single_blocks.{}.norm.key_norm.scale"[%l] : view<128xbf16>
+      %wo = command.parameter %dit_weights, "single_blocks.{}.attn_out.weight"[%l] : view<3072x3072xbf16>
+      %wmi = command.parameter %dit_weights, "single_blocks.{}.mlp_in.weight"[%l] : view<18432x3072xbf16>
+      %wmo = command.parameter %dit_weights, "single_blocks.{}.mlp_out.weight"[%l] : view<3072x9216xbf16>
+
+      kernel.launch @flux3_joint_ln_mod_3stream(%txt_h, %img_h, %cond_h, %txt_single_mod, %img_single_mod, %cond_single_mod, %x_norm) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+      kernel.launch @flux3_gemm_rm[%rt_all, %c24](%s_all_pad, %c3072, %c3072, %x_norm, %wq, %q_buf) : [index, index](index, index, index, buffer, view<3072x3072xbf16>, buffer)
+      kernel.launch @flux3_gemm_rm[%rt_all, %c24](%s_all_pad, %c3072, %c3072, %x_norm, %wk, %k_buf) : [index, index](index, index, index, buffer, view<3072x3072xbf16>, buffer)
+      kernel.launch @flux3_gemm_vT[%rt_all, %c24](%s_all_pad, %c3072, %c3072, %x_norm, %wv, %v_buf) : [index, index](index, index, index, buffer, view<3072x3072xbf16>, buffer)
+      kernel.launch @flux3_qk_norm_rope_pair[%s_all](%s_all, %c0, %s_all, %q_buf, %k_buf, %wqn, %wkn, %cos_buf, %sin_buf) : [index](index, index, index, buffer, buffer, view<128xbf16>, view<128xbf16>, buffer, buffer)
+      kernel.launch @flux3_flash_attn_k32[%qt_all](%s_all, %s_all_pad, %q_buf, %k_buf, %v_buf, %attn_buf) : [index](index, index, buffer, buffer, buffer, buffer)
+      kernel.launch @flux3_gemm_rm[%rt_all, %c24](%s_all_pad, %c3072, %c3072, %attn_buf, %wo, %attn_out) : [index, index](index, index, index, buffer, view<3072x3072xbf16>, buffer)
+
+      kernel.launch @flux3_gemm_rm[%rt_all, %c144](%s_all_pad, %c3072, %c18432, %x_norm, %wmi, %mlp_in) : [index, index](index, index, index, buffer, view<18432x3072xbf16>, buffer)
+      kernel.launch @flux3_swiglu_18432[%s_all](%s_all, %mlp_in, %mlp_act) : [index](index, buffer, buffer)
+      kernel.launch @flux3_gemm_rm[%rt_all, %c24](%s_all_pad, %c9216, %c3072, %mlp_act, %wmo, %ff_out) : [index, index](index, index, index, buffer, view<3072x9216xbf16>, buffer)
+      kernel.launch @flux3_joint_gated_res_3stream(%txt_h, %img_h, %cond_h, %attn_out, %ff_out, %txt_single_mod, %img_single_mod, %cond_single_mod) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+    }
+
+    // Final Output Layer on img_h ONLY + Euler Step
+    kernel.launch @flux3_ln_mod[%s_img_pad](%s_img, %s_img_pad, %c6144, %img_h, %final_mod, %x_norm) : [index](index, index, index, buffer, buffer, buffer)
+    kernel.launch @flux3_gemm_rm[%rt_img, %c1](%s_img_pad, %c3072, %c128, %x_norm, %w_fin_lin, %vel_buf) : [index, index](index, index, index, buffer, view<128x3072xbf16>, buffer)
+    kernel.launch @flux3_euler_step(%step, %lat_pad, %vel_buf) : (index, buffer, buffer)
+  }
+
+  %lat_elems = index.mul %s_img, %c128 : index
+  %lat_ep = index.add %lat_elems, %c1023 : index
+  %lat_cp_wgs = index.div %lat_ep, %c1024 : index
+  kernel.launch @flux3_copy_bf16[%lat_cp_wgs](%lat_elems, %lat_pad, %latents_out) : [index](index, buffer, buffer)
+  command.return
+}
+
+// Image ABI v2 variant splitting image_cond weights onto %dit_cond_weights so root 1 matches T2I byte-for-byte.
+command.def public @flux3_dit_sample_i2i_v2() launch(%dit_weights: buffer, %dit_cond_weights: buffer, %request: buffer, %prompt_embeds: buffer, %ref_latents: buffer, %ref_coords: buffer, %latents_out: buffer) {
+  %h = config.get @flux3.height : index
+  %w = config.get @flux3.width : index
+  %s_txt = config.get @flux3.txt_len : index
+  %s_ref = config.get @flux3.ref_tokens : index
+  %steps = config.get @flux3.steps : index
+  %c0 = index.constant 0 : index
+  %c1 = index.constant 1 : index
+  %c2 = index.constant 2 : index
+  %c5 = index.constant 5 : index
+  %c15 = index.constant 15 : index
+  %c16 = index.constant 16 : index
+  %c24 = index.constant 24 : index
+  %c28 = index.constant 28 : index
+  %c127 = index.constant 127 : index
+  %c128 = index.constant 128 : index
+  %c144 = index.constant 144 : index
+  %c1023 = index.constant 1023 : index
+  %c1024 = index.constant 1024 : index
+  %c3072 = index.constant 3072 : index
+  %c6144 = index.constant 6144 : index
+  %c9216 = index.constant 9216 : index
+  %c18432 = index.constant 18432 : index
+  %c20480 = index.constant 20480 : index
+
+  %hl = index.div %h, %c16 : index
+  %wl = index.div %w, %c16 : index
+  %s_img = index.mul %hl, %wl : index
+  %s_ti = index.add %s_txt, %s_img : index
+  %s_all = index.add %s_ti, %s_ref : index
+
+  %si_p15 = index.add %s_img, %c15 : index
+  %si_b16 = index.div %si_p15, %c16 : index
+  %s_img_pad = index.mul %si_b16, %c16 : index
+  %sr_p15 = index.add %s_ref, %c15 : index
+  %sr_b16 = index.div %sr_p15, %c16 : index
+  %s_ref_pad = index.mul %sr_b16, %c16 : index
+  %sa_p15 = index.add %s_all, %c15 : index
+  %sa_b16 = index.div %sa_p15, %c16 : index
+  %s_all_pad = index.mul %sa_b16, %c16 : index
+
+  %st_p127 = index.add %s_txt, %c127 : index
+  %rt_txt = index.div %st_p127, %c128 : index
+  %qt_txt = index.div %st_p127, %c128 : index
+  %si_p127 = index.add %s_img_pad, %c127 : index
+  %rt_img = index.div %si_p127, %c128 : index
+  %qt_img = index.div %si_p127, %c128 : index
+  %sr_p127 = index.add %s_ref_pad, %c127 : index
+  %rt_ref = index.div %sr_p127, %c128 : index
+  %qt_ref = index.div %sr_p127, %c128 : index
+  %sa_p127 = index.add %s_all_pad, %c127 : index
+  %rt_all = index.div %sa_p127, %c128 : index
+  %qt_all = index.div %sa_p127, %c128 : index
+
+  %b_256_f32 = index.constant 256 : offset
+  %b_256_bf16 = index.constant 512 : offset
+  %b_3072_bf16 = index.constant 6144 : offset
+  %b_6144_bf16 = index.constant 12288 : offset
+  %b_9216_bf16 = index.constant 18432 : offset
+  %b_18432_bf16 = index.constant 36864 : offset
+  %b_128_bf16 = index.constant 256 : offset
+
+  %sz_rope = index.scale %s_all, %b_256_f32 : index, offset -> offset
+  %sz_txt_h = index.scale %s_txt, %b_3072_bf16 : index, offset -> offset
+  %sz_img_h = index.scale %s_img_pad, %b_3072_bf16 : index, offset -> offset
+  %sz_ref_h = index.scale %s_ref_pad, %b_3072_bf16 : index, offset -> offset
+  %sz_all_h = index.scale %s_all_pad, %b_3072_bf16 : index, offset -> offset
+  %sz_all_mlp = index.scale %s_all_pad, %b_18432_bf16 : index, offset -> offset
+  %sz_all_mid = index.scale %s_all_pad, %b_9216_bf16 : index, offset -> offset
+  %sz_lat_pad = index.scale %s_img_pad, %b_128_bf16 : index, offset -> offset
+  %sz_ref_lat_pad = index.scale %s_ref_pad, %b_128_bf16 : index, offset -> offset
+
+  %cos_buf = buffer.alloca<global> align(256) %sz_rope : buffer
+  %sin_buf = buffer.alloca<global> align(256) %sz_rope : buffer
+  %t_sin = buffer.alloca<global> align(256) %b_256_bf16 : buffer
+  %t_mid = buffer.alloca<global> align(256) %b_3072_bf16 : buffer
+  %img_temb = buffer.alloca<global> align(256) %b_3072_bf16 : buffer
+  %zero_temb = buffer.alloca<global> align(256) %b_3072_bf16 : buffer
+  %tgt_temb = buffer.alloca<global> align(256) %b_3072_bf16 : buffer
+  %img_tact = buffer.alloca<global> align(256) %b_3072_bf16 : buffer
+  %zero_tact = buffer.alloca<global> align(256) %b_3072_bf16 : buffer
+  %txt_early_mod = buffer.alloca<global> align(256) %b_9216_bf16 : buffer
+  %txt_single_mod = buffer.alloca<global> align(256) %b_9216_bf16 : buffer
+  %img_early_mod = buffer.alloca<global> align(256) %b_9216_bf16 : buffer
+  %img_single_mod = buffer.alloca<global> align(256) %b_9216_bf16 : buffer
+  %cond_early_mod = buffer.alloca<global> align(256) %b_9216_bf16 : buffer
+  %cond_single_mod = buffer.alloca<global> align(256) %b_9216_bf16 : buffer
+  %final_mod = buffer.alloca<global> align(256) %b_6144_bf16 : buffer
+
+  %lat_pad = buffer.alloca<global> align(256) %sz_lat_pad : buffer
+  %ref_lat_pad = buffer.alloca<global> align(256) %sz_ref_lat_pad : buffer
+  %txt_proj_init = buffer.alloca<global> align(256) %sz_txt_h : buffer
+  %cond_proj_init = buffer.alloca<global> align(256) %sz_ref_h : buffer
+  %txt_h = buffer.alloca<global> align(256) %sz_txt_h : buffer
+  %img_h = buffer.alloca<global> align(256) %sz_img_h : buffer
+  %cond_h = buffer.alloca<global> align(256) %sz_ref_h : buffer
+  %x_norm = buffer.alloca<global> align(256) %sz_all_h : buffer
+  %q_buf = buffer.alloca<global> align(256) %sz_all_h : buffer
+  %k_buf = buffer.alloca<global> align(256) %sz_all_h : buffer
+  %v_buf = buffer.alloca<global> align(256) %sz_all_h : buffer
+  %attn_buf = buffer.alloca<global> align(256) %sz_all_h : buffer
+  %attn_out = buffer.alloca<global> align(256) %sz_all_h : buffer
+  %mlp_in = buffer.alloca<global> align(256) %sz_all_mlp : buffer
+  %mlp_act = buffer.alloca<global> align(256) %sz_all_mid : buffer
+  %ff_out = buffer.alloca<global> align(256) %sz_all_h : buffer
+  %vel_buf = buffer.alloca<global> align(256) %sz_lat_pad : buffer
+
+  %w_time_in1 = command.parameter %dit_weights, "time_in.in_layer.weight" : view<3072x256xbf16>
+  %w_time_in2 = command.parameter %dit_weights, "time_in.out_layer.weight" : view<3072x3072xbf16>
+  %w_ref_in1 = command.parameter %dit_weights, "ref_time_in.in_layer.weight" : view<3072x256xbf16>
+  %w_ref_in2 = command.parameter %dit_weights, "ref_time_in.out_layer.weight" : view<3072x3072xbf16>
+  %w_em_txt = command.parameter %dit_weights, "early_stream_modulations.txt.lin.weight" : view<9216x3072xbf16>
+  %w_sm_txt = command.parameter %dit_weights, "single_stream_modulations.txt.lin.weight" : view<9216x3072xbf16>
+  %w_em_img = command.parameter %dit_weights, "early_stream_modulations.image.lin.weight" : view<9216x3072xbf16>
+  %w_sm_img = command.parameter %dit_weights, "single_stream_modulations.image.lin.weight" : view<9216x3072xbf16>
+  %w_em_cond = command.parameter %dit_cond_weights, "early_stream_modulations.image_cond.lin.weight" : view<9216x3072xbf16>
+  %w_sm_cond = command.parameter %dit_cond_weights, "single_stream_modulations.image_cond.lin.weight" : view<9216x3072xbf16>
+  %w_txt_in = command.parameter %dit_weights, "txt_in.weight" : view<3072x20480xbf16>
+  %w_emb_img = command.parameter %dit_weights, "emb_in.image.weight" : view<3072x128xbf16>
+  %w_emb_cond = command.parameter %dit_cond_weights, "emb_in.image_cond.weight" : view<3072x128xbf16>
+  %w_fin_mod = command.parameter %dit_weights, "final_layer.image.adaLN_modulation.1.weight" : view<6144x3072xbf16>
+  %w_fin_lin = command.parameter %dit_weights, "final_layer.image.linear.weight" : view<128x3072xbf16>
+
+  // 1. Precompute noise, 4D RoPE [TEXT, IMAGE, REFS], zero_temb, txt_in(prompt), emb_in.image_cond(ref_latents) ONCE!
+  kernel.launch @flux3_init_latents_philox(%request, %lat_pad) : (buffer, buffer)
+  kernel.launch @flux3_build_rope_4d_i2i(%ref_coords, %cos_buf, %sin_buf) : (buffer, buffer, buffer)
+
+  kernel.launch @flux3_sinusoidal_time_emb(%c0, %c1, %t_sin) : (index, index, buffer)
+  kernel.launch @flux3_matvec_256_3072_silu(%t_sin, %w_time_in1, %t_mid) : (buffer, view<3072x256xbf16>, buffer)
+  kernel.launch @flux3_matvec_3072_3072(%t_mid, %w_time_in2, %zero_temb) : (buffer, view<3072x3072xbf16>, buffer)
+
+  kernel.launch @flux3_gemm_rm[%rt_txt, %c24](%s_txt, %c20480, %c3072, %prompt_embeds, %w_txt_in, %txt_proj_init) : [index, index](index, index, index, buffer, view<3072x20480xbf16>, buffer)
+  kernel.launch @flux3_copy_pad_128[%s_ref_pad](%s_ref, %s_ref_pad, %ref_latents, %ref_lat_pad) : [index](index, index, buffer, buffer)
+  kernel.launch @flux3_gemm_rm[%rt_ref, %c24](%s_ref_pad, %c128, %c3072, %ref_lat_pad, %w_emb_cond, %cond_proj_init) : [index, index](index, index, index, buffer, view<3072x128xbf16>, buffer)
+
+  // 2. Configurable-Step Distilled Flow-Map Denoising Loop with Full Multi-Reference Conditioning
+  scf.for %step = [%c0 to %steps step %c1] unroll {
+    kernel.launch @flux3_sinusoidal_time_emb(%step, %c0, %t_sin) : (index, index, buffer)
+    kernel.launch @flux3_matvec_256_3072_silu(%t_sin, %w_time_in1, %t_mid) : (buffer, view<3072x256xbf16>, buffer)
+    kernel.launch @flux3_matvec_3072_3072(%t_mid, %w_time_in2, %img_temb) : (buffer, view<3072x3072xbf16>, buffer)
+
+    kernel.launch @flux3_sinusoidal_time_emb(%step, %c2, %t_sin) : (index, index, buffer)
+    kernel.launch @flux3_matvec_256_3072_silu(%t_sin, %w_ref_in1, %t_mid) : (buffer, view<3072x256xbf16>, buffer)
+    kernel.launch @flux3_matvec_3072_3072(%t_mid, %w_ref_in2, %tgt_temb) : (buffer, view<3072x3072xbf16>, buffer)
+
+    kernel.launch @flux3_add_silu_3072(%img_temb, %tgt_temb, %img_tact) : (buffer, buffer, buffer)
+    kernel.launch @flux3_add_silu_3072(%zero_temb, %tgt_temb, %zero_tact) : (buffer, buffer, buffer)
+
+    kernel.launch @flux3_matvec_3072_9216(%zero_tact, %w_em_txt, %txt_early_mod) : (buffer, view<9216x3072xbf16>, buffer)
+    kernel.launch @flux3_matvec_3072_9216(%zero_tact, %w_sm_txt, %txt_single_mod) : (buffer, view<9216x3072xbf16>, buffer)
+    kernel.launch @flux3_matvec_3072_9216(%img_tact, %w_em_img, %img_early_mod) : (buffer, view<9216x3072xbf16>, buffer)
+    kernel.launch @flux3_matvec_3072_9216(%img_tact, %w_sm_img, %img_single_mod) : (buffer, view<9216x3072xbf16>, buffer)
+    kernel.launch @flux3_matvec_3072_9216(%zero_tact, %w_em_cond, %cond_early_mod) : (buffer, view<9216x3072xbf16>, buffer)
+    kernel.launch @flux3_matvec_3072_9216(%zero_tact, %w_sm_cond, %cond_single_mod) : (buffer, view<9216x3072xbf16>, buffer)
+    kernel.launch @flux3_matvec_3072_6144(%img_tact, %w_fin_mod, %final_mod) : (buffer, view<6144x3072xbf16>, buffer)
+
+    // Reset txt_h & cond_h from precomputed input projections, and embed current noisy latents -> img_h
+    %txt_elems = index.mul %s_txt, %c3072 : index
+    %txt_cp_wgs = index.div %txt_elems, %c1024 : index
+    kernel.launch @flux3_copy_bf16[%txt_cp_wgs](%txt_elems, %txt_proj_init, %txt_h) : [index](index, buffer, buffer)
+    %ref_elems = index.mul %s_ref, %c3072 : index
+    %ref_cp_wgs = index.div %ref_elems, %c1024 : index
+    kernel.launch @flux3_copy_bf16[%ref_cp_wgs](%ref_elems, %cond_proj_init, %cond_h) : [index](index, buffer, buffer)
+    kernel.launch @flux3_gemm_rm[%rt_img, %c24](%s_img_pad, %c128, %c3072, %lat_pad, %w_emb_img, %img_h) : [index, index](index, index, index, buffer, view<3072x128xbf16>, buffer)
+
+    // 5 Per-Mode Text Blocks (txt_mode_blocks.0..4)
+    scf.for %l = [%c0 to %c5 step %c1] unroll {
+      %wq = command.parameter %dit_weights, "txt_mode_blocks.{}.q_proj.weight"[%l] : view<3072x3072xbf16>
+      %wk = command.parameter %dit_weights, "txt_mode_blocks.{}.k_proj.weight"[%l] : view<3072x3072xbf16>
+      %wv = command.parameter %dit_weights, "txt_mode_blocks.{}.v_proj.weight"[%l] : view<3072x3072xbf16>
+      %wqn = command.parameter %dit_weights, "txt_mode_blocks.{}.norm.query_norm.scale"[%l] : view<128xbf16>
+      %wkn = command.parameter %dit_weights, "txt_mode_blocks.{}.norm.key_norm.scale"[%l] : view<128xbf16>
+      %wo = command.parameter %dit_weights, "txt_mode_blocks.{}.attn_out.weight"[%l] : view<3072x3072xbf16>
+      %wmi = command.parameter %dit_weights, "txt_mode_blocks.{}.mlp_in.weight"[%l] : view<18432x3072xbf16>
+      %wmo = command.parameter %dit_weights, "txt_mode_blocks.{}.mlp_out.weight"[%l] : view<3072x9216xbf16>
+
+      kernel.launch @flux3_ln_mod[%s_txt](%s_txt, %s_txt, %c9216, %txt_h, %txt_early_mod, %x_norm) : [index](index, index, index, buffer, buffer, buffer)
+      kernel.launch @flux3_gemm_rm[%rt_txt, %c24](%s_txt, %c3072, %c3072, %x_norm, %wq, %q_buf) : [index, index](index, index, index, buffer, view<3072x3072xbf16>, buffer)
+      kernel.launch @flux3_gemm_rm[%rt_txt, %c24](%s_txt, %c3072, %c3072, %x_norm, %wk, %k_buf) : [index, index](index, index, index, buffer, view<3072x3072xbf16>, buffer)
+      kernel.launch @flux3_gemm_vT[%rt_txt, %c24](%s_txt, %c3072, %c3072, %x_norm, %wv, %v_buf) : [index, index](index, index, index, buffer, view<3072x3072xbf16>, buffer)
+      kernel.launch @flux3_qk_norm_rope_pair[%s_txt](%s_txt, %c0, %s_all, %q_buf, %k_buf, %wqn, %wkn, %cos_buf, %sin_buf) : [index](index, index, index, buffer, buffer, view<128xbf16>, view<128xbf16>, buffer, buffer)
+      kernel.launch @flux3_flash_attn_k32[%qt_txt](%s_txt, %s_txt, %q_buf, %k_buf, %v_buf, %attn_buf) : [index](index, index, buffer, buffer, buffer, buffer)
+      kernel.launch @flux3_gemm_rm[%rt_txt, %c24](%s_txt, %c3072, %c3072, %attn_buf, %wo, %attn_out) : [index, index](index, index, index, buffer, view<3072x3072xbf16>, buffer)
+
+      kernel.launch @flux3_gemm_rm[%rt_txt, %c144](%s_txt, %c3072, %c18432, %x_norm, %wmi, %mlp_in) : [index, index](index, index, index, buffer, view<18432x3072xbf16>, buffer)
+      kernel.launch @flux3_swiglu_18432[%s_txt](%s_txt, %mlp_in, %mlp_act) : [index](index, buffer, buffer)
+      kernel.launch @flux3_gemm_rm[%rt_txt, %c24](%s_txt, %c9216, %c3072, %mlp_act, %wmo, %ff_out) : [index, index](index, index, index, buffer, view<3072x9216xbf16>, buffer)
+      kernel.launch @flux3_gated_res[%s_txt](%s_txt, %txt_h, %attn_out, %ff_out, %txt_early_mod) : [index](index, buffer, buffer, buffer, buffer)
+    }
+
+    // 5 Per-Mode Image Blocks (content_mode_blocks.image.0..4)
+    scf.for %l = [%c0 to %c5 step %c1] unroll {
+      %wq = command.parameter %dit_weights, "content_mode_blocks.image.{}.q_proj.weight"[%l] : view<3072x3072xbf16>
+      %wk = command.parameter %dit_weights, "content_mode_blocks.image.{}.k_proj.weight"[%l] : view<3072x3072xbf16>
+      %wv = command.parameter %dit_weights, "content_mode_blocks.image.{}.v_proj.weight"[%l] : view<3072x3072xbf16>
+      %wqn = command.parameter %dit_weights, "content_mode_blocks.image.{}.norm.query_norm.scale"[%l] : view<128xbf16>
+      %wkn = command.parameter %dit_weights, "content_mode_blocks.image.{}.norm.key_norm.scale"[%l] : view<128xbf16>
+      %wo = command.parameter %dit_weights, "content_mode_blocks.image.{}.attn_out.weight"[%l] : view<3072x3072xbf16>
+      %wmi = command.parameter %dit_weights, "content_mode_blocks.image.{}.mlp_in.weight"[%l] : view<18432x3072xbf16>
+      %wmo = command.parameter %dit_weights, "content_mode_blocks.image.{}.mlp_out.weight"[%l] : view<3072x9216xbf16>
+
+      kernel.launch @flux3_ln_mod[%s_img_pad](%s_img, %s_img_pad, %c9216, %img_h, %img_early_mod, %x_norm) : [index](index, index, index, buffer, buffer, buffer)
+      kernel.launch @flux3_gemm_rm[%rt_img, %c24](%s_img_pad, %c3072, %c3072, %x_norm, %wq, %q_buf) : [index, index](index, index, index, buffer, view<3072x3072xbf16>, buffer)
+      kernel.launch @flux3_gemm_rm[%rt_img, %c24](%s_img_pad, %c3072, %c3072, %x_norm, %wk, %k_buf) : [index, index](index, index, index, buffer, view<3072x3072xbf16>, buffer)
+      kernel.launch @flux3_gemm_vT[%rt_img, %c24](%s_img_pad, %c3072, %c3072, %x_norm, %wv, %v_buf) : [index, index](index, index, index, buffer, view<3072x3072xbf16>, buffer)
+      kernel.launch @flux3_qk_norm_rope_pair[%s_img](%s_img, %s_txt, %s_all, %q_buf, %k_buf, %wqn, %wkn, %cos_buf, %sin_buf) : [index](index, index, index, buffer, buffer, view<128xbf16>, view<128xbf16>, buffer, buffer)
+      kernel.launch @flux3_flash_attn_k32[%qt_img](%s_img, %s_img_pad, %q_buf, %k_buf, %v_buf, %attn_buf) : [index](index, index, buffer, buffer, buffer, buffer)
+      kernel.launch @flux3_gemm_rm[%rt_img, %c24](%s_img_pad, %c3072, %c3072, %attn_buf, %wo, %attn_out) : [index, index](index, index, index, buffer, view<3072x3072xbf16>, buffer)
+
+      kernel.launch @flux3_gemm_rm[%rt_img, %c144](%s_img_pad, %c3072, %c18432, %x_norm, %wmi, %mlp_in) : [index, index](index, index, index, buffer, view<18432x3072xbf16>, buffer)
+      kernel.launch @flux3_swiglu_18432[%s_img](%s_img, %mlp_in, %mlp_act) : [index](index, buffer, buffer)
+      kernel.launch @flux3_gemm_rm[%rt_img, %c24](%s_img_pad, %c9216, %c3072, %mlp_act, %wmo, %ff_out) : [index, index](index, index, index, buffer, view<3072x9216xbf16>, buffer)
+      kernel.launch @flux3_gated_res[%s_img](%s_img, %img_h, %attn_out, %ff_out, %img_early_mod) : [index](index, buffer, buffer, buffer, buffer)
+    }
+
+    // 5 Per-Mode Image-Cond Blocks (content_mode_blocks.image_cond.0..4)
+    scf.for %l = [%c0 to %c5 step %c1] unroll {
+      %wq = command.parameter %dit_cond_weights, "content_mode_blocks.image_cond.{}.q_proj.weight"[%l] : view<3072x3072xbf16>
+      %wk = command.parameter %dit_cond_weights, "content_mode_blocks.image_cond.{}.k_proj.weight"[%l] : view<3072x3072xbf16>
+      %wv = command.parameter %dit_cond_weights, "content_mode_blocks.image_cond.{}.v_proj.weight"[%l] : view<3072x3072xbf16>
+      %wqn = command.parameter %dit_cond_weights, "content_mode_blocks.image_cond.{}.norm.query_norm.scale"[%l] : view<128xbf16>
+      %wkn = command.parameter %dit_cond_weights, "content_mode_blocks.image_cond.{}.norm.key_norm.scale"[%l] : view<128xbf16>
+      %wo = command.parameter %dit_cond_weights, "content_mode_blocks.image_cond.{}.attn_out.weight"[%l] : view<3072x3072xbf16>
+      %wmi = command.parameter %dit_cond_weights, "content_mode_blocks.image_cond.{}.mlp_in.weight"[%l] : view<18432x3072xbf16>
+      %wmo = command.parameter %dit_cond_weights, "content_mode_blocks.image_cond.{}.mlp_out.weight"[%l] : view<3072x9216xbf16>
+
+      kernel.launch @flux3_ln_mod[%s_ref_pad](%s_ref, %s_ref_pad, %c9216, %cond_h, %cond_early_mod, %x_norm) : [index](index, index, index, buffer, buffer, buffer)
+      kernel.launch @flux3_gemm_rm[%rt_ref, %c24](%s_ref_pad, %c3072, %c3072, %x_norm, %wq, %q_buf) : [index, index](index, index, index, buffer, view<3072x3072xbf16>, buffer)
+      kernel.launch @flux3_gemm_rm[%rt_ref, %c24](%s_ref_pad, %c3072, %c3072, %x_norm, %wk, %k_buf) : [index, index](index, index, index, buffer, view<3072x3072xbf16>, buffer)
+      kernel.launch @flux3_gemm_vT[%rt_ref, %c24](%s_ref_pad, %c3072, %c3072, %x_norm, %wv, %v_buf) : [index, index](index, index, index, buffer, view<3072x3072xbf16>, buffer)
+      kernel.launch @flux3_qk_norm_rope_pair[%s_ref](%s_ref, %s_ti, %s_all, %q_buf, %k_buf, %wqn, %wkn, %cos_buf, %sin_buf) : [index](index, index, index, buffer, buffer, view<128xbf16>, view<128xbf16>, buffer, buffer)
+      kernel.launch @flux3_flash_attn_k32[%qt_ref](%s_ref, %s_ref_pad, %q_buf, %k_buf, %v_buf, %attn_buf) : [index](index, index, buffer, buffer, buffer, buffer)
+      kernel.launch @flux3_gemm_rm[%rt_ref, %c24](%s_ref_pad, %c3072, %c3072, %attn_buf, %wo, %attn_out) : [index, index](index, index, index, buffer, view<3072x3072xbf16>, buffer)
+
+      kernel.launch @flux3_gemm_rm[%rt_ref, %c144](%s_ref_pad, %c3072, %c18432, %x_norm, %wmi, %mlp_in) : [index, index](index, index, index, buffer, view<18432x3072xbf16>, buffer)
+      kernel.launch @flux3_swiglu_18432[%s_ref](%s_ref, %mlp_in, %mlp_act) : [index](index, buffer, buffer)
+      kernel.launch @flux3_gemm_rm[%rt_ref, %c24](%s_ref_pad, %c9216, %c3072, %mlp_act, %wmo, %ff_out) : [index, index](index, index, index, buffer, view<3072x9216xbf16>, buffer)
+      kernel.launch @flux3_gated_res[%s_ref](%s_ref, %cond_h, %attn_out, %ff_out, %cond_early_mod) : [index](index, buffer, buffer, buffer, buffer)
+    }
+
+    // 28 Joint Single Blocks over [TEXT, IMAGE, REFS] (single_blocks.0..27)
+    scf.for %l = [%c0 to %c28 step %c1] unroll {
+      %wq = command.parameter %dit_weights, "single_blocks.{}.q_proj.weight"[%l] : view<3072x3072xbf16>
+      %wk = command.parameter %dit_weights, "single_blocks.{}.k_proj.weight"[%l] : view<3072x3072xbf16>
+      %wv = command.parameter %dit_weights, "single_blocks.{}.v_proj.weight"[%l] : view<3072x3072xbf16>
+      %wqn = command.parameter %dit_weights, "single_blocks.{}.norm.query_norm.scale"[%l] : view<128xbf16>
+      %wkn = command.parameter %dit_weights, "single_blocks.{}.norm.key_norm.scale"[%l] : view<128xbf16>
+      %wo = command.parameter %dit_weights, "single_blocks.{}.attn_out.weight"[%l] : view<3072x3072xbf16>
+      %wmi = command.parameter %dit_weights, "single_blocks.{}.mlp_in.weight"[%l] : view<18432x3072xbf16>
+      %wmo = command.parameter %dit_weights, "single_blocks.{}.mlp_out.weight"[%l] : view<3072x9216xbf16>
+
+      kernel.launch @flux3_joint_ln_mod_3stream(%txt_h, %img_h, %cond_h, %txt_single_mod, %img_single_mod, %cond_single_mod, %x_norm) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+      kernel.launch @flux3_gemm_rm[%rt_all, %c24](%s_all_pad, %c3072, %c3072, %x_norm, %wq, %q_buf) : [index, index](index, index, index, buffer, view<3072x3072xbf16>, buffer)
+      kernel.launch @flux3_gemm_rm[%rt_all, %c24](%s_all_pad, %c3072, %c3072, %x_norm, %wk, %k_buf) : [index, index](index, index, index, buffer, view<3072x3072xbf16>, buffer)
+      kernel.launch @flux3_gemm_vT[%rt_all, %c24](%s_all_pad, %c3072, %c3072, %x_norm, %wv, %v_buf) : [index, index](index, index, index, buffer, view<3072x3072xbf16>, buffer)
+      kernel.launch @flux3_qk_norm_rope_pair[%s_all](%s_all, %c0, %s_all, %q_buf, %k_buf, %wqn, %wkn, %cos_buf, %sin_buf) : [index](index, index, index, buffer, buffer, view<128xbf16>, view<128xbf16>, buffer, buffer)
+      kernel.launch @flux3_flash_attn_k32[%qt_all](%s_all, %s_all_pad, %q_buf, %k_buf, %v_buf, %attn_buf) : [index](index, index, buffer, buffer, buffer, buffer)
+      kernel.launch @flux3_gemm_rm[%rt_all, %c24](%s_all_pad, %c3072, %c3072, %attn_buf, %wo, %attn_out) : [index, index](index, index, index, buffer, view<3072x3072xbf16>, buffer)
+
+      kernel.launch @flux3_gemm_rm[%rt_all, %c144](%s_all_pad, %c3072, %c18432, %x_norm, %wmi, %mlp_in) : [index, index](index, index, index, buffer, view<18432x3072xbf16>, buffer)
+      kernel.launch @flux3_swiglu_18432[%s_all](%s_all, %mlp_in, %mlp_act) : [index](index, buffer, buffer)
+      kernel.launch @flux3_gemm_rm[%rt_all, %c24](%s_all_pad, %c9216, %c3072, %mlp_act, %wmo, %ff_out) : [index, index](index, index, index, buffer, view<3072x9216xbf16>, buffer)
+      kernel.launch @flux3_joint_gated_res_3stream(%txt_h, %img_h, %cond_h, %attn_out, %ff_out, %txt_single_mod, %img_single_mod, %cond_single_mod) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+    }
+
+    // Final Output Layer on img_h ONLY + Euler Step
+    kernel.launch @flux3_ln_mod[%s_img_pad](%s_img, %s_img_pad, %c6144, %img_h, %final_mod, %x_norm) : [index](index, index, index, buffer, buffer, buffer)
+    kernel.launch @flux3_gemm_rm[%rt_img, %c1](%s_img_pad, %c3072, %c128, %x_norm, %w_fin_lin, %vel_buf) : [index, index](index, index, index, buffer, view<128x3072xbf16>, buffer)
+    kernel.launch @flux3_euler_step(%step, %lat_pad, %vel_buf) : (index, buffer, buffer)
+  }
+
+  %lat_elems = index.mul %s_img, %c128 : index
+  %lat_ep = index.add %lat_elems, %c1023 : index
+  %lat_cp_wgs = index.div %lat_ep, %c1024 : index
+  kernel.launch @flux3_copy_bf16[%lat_cp_wgs](%lat_elems, %lat_pad, %latents_out) : [index](index, buffer, buffer)
+  command.return
+}
