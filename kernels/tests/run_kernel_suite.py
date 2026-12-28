@@ -2484,6 +2484,313 @@ check.benchmark<@bench_w7_q4_q8_case> @bench_w7_q4_q8 {{}}
     }
 
 
+def gen_wave8_case(work: Path) -> dict:
+    rng = np.random.default_rng(801)
+
+    # 1. norm_rope/qk_rope_store_d128 (n_heads=32, n_kv=8, tokens=4, tok 2 dead, skip_dead=true)
+    T_r, NH_r, NKV_r = 4, 32, 8
+    pool_r = 64
+    pmap = np.array([2, 0, 3, 1], dtype=np.int32)
+    orig = np.zeros(80, dtype=np.uint8)
+    orig[:40].view(np.int64)[4] = 64
+    orig[64:80].view(np.int32)[:] = pmap
+
+    q_in = rng.normal(0.0, 0.5, size=(T_r, NH_r, 128)).astype(np.float32)
+    k_in = rng.normal(0.0, 0.5, size=(T_r, NKV_r, 128)).astype(np.float32)
+    v_in = rng.normal(0.0, 0.5, size=(T_r, NKV_r, 128)).astype(np.float32)
+    q_nw = rng.uniform(0.5, 1.5, size=(128,)).astype(np.float32)
+    k_nw = rng.uniform(0.5, 1.5, size=(128,)).astype(np.float32)
+    info_r = np.array([
+        [0, 3, 1, 0],
+        [0, 17, 1, 0],
+        [0, 29, 0, 0],  # dead token!
+        [0, 42, 1, 0],
+    ], dtype=np.int32)
+
+    # Reference QK-RMSNorm + Apertus/Llama-3 RoPE + paged F16 KV store
+    ln_scale = 0.23752820186069007
+    ff = np.ones(64, dtype=np.float32)
+    ff[25] = 1.2218132019042969
+    ff[26] = 1.7130688428878784
+    ff[27] = 2.508384943008423
+    ff[28] = 3.957108974456787
+    ff[29] = 7.266661643981934
+    ff[30] = 21.342998504638672
+    ff[31:] = 32.0
+    inv_freq = np.exp(-np.arange(64, dtype=np.float32) * ln_scale) / ff
+
+    q_ref = q_in.copy()
+    arena_ref = np.zeros((2, pool_r, NKV_r, 128), dtype=np.float16)
+    for t in range(T_r):
+        if info_r[t, 2] == 0:
+            continue
+        pos = int(info_r[t, 1])
+        ang = pos * inv_freq
+        cos, sin = np.cos(ang), np.sin(ang)
+        for h in range(NH_r):
+            x = q_in[t, h]
+            n = x * (1.0 / np.sqrt(np.mean(x * x) + 1e-5)) * q_nw
+            q_ref[t, h, :64] = n[:64] * cos - n[64:] * sin
+            q_ref[t, h, 64:] = n[64:] * cos + n[:64] * sin
+        slot = int(pmap[pos // 16]) * 16 + (pos % 16)
+        for h in range(NKV_r):
+            x = k_in[t, h]
+            n = x * (1.0 / np.sqrt(np.mean(x * x) + 1e-5)) * k_nw
+            kr = np.empty(128, dtype=np.float32)
+            kr[:64] = n[:64] * cos - n[64:] * sin
+            kr[64:] = n[64:] * cos + n[:64] * sin
+            arena_ref[0, slot, h] = kr.astype(np.float16)
+            arena_ref[1, slot, h] = v_in[t, h].astype(np.float16)
+
+    np.save(work / "w8_q_in.npy", q_in.reshape(-1))
+    np.save(work / "w8_k_in.npy", k_in.reshape(-1))
+    np.save(work / "w8_v_in.npy", v_in.reshape(-1))
+    np.save(work / "w8_q_nw.npy", q_nw)
+    np.save(work / "w8_k_nw.npy", k_nw)
+    np.save(work / "w8_info_r.npy", info_r.reshape(-1))
+    np.save(work / "w8_orig.npy", orig.view(np.int8))
+
+    # 2. attention/gqa_splitk: gqa4 (32/8) + gqa8 (64/8) + listed (32/8) over scrambled 64-pos paged KV
+    def make_splitk_fixture(n_heads: int, n_kv: int, positions: list[int]):
+        T = len(positions)
+        k_log = rng.normal(0.0, 0.35, size=(64, n_kv, 128)).astype(np.float16)
+        v_log = rng.normal(0.0, 0.35, size=(64, n_kv, 128)).astype(np.float16)
+        arena = np.zeros((2, 64, n_kv, 128), dtype=np.float16)
+        for pos in range(64):
+            slot = int(pmap[pos // 16]) * 16 + (pos % 16)
+            arena[0, slot] = k_log[pos]
+            arena[1, slot] = v_log[pos]
+        q = rng.normal(0.0, 0.35, size=(T, n_heads, 128)).astype(np.float32)
+        info = np.zeros((T, 4), dtype=np.int32)
+        for t, p in enumerate(positions):
+            info[t] = [0, p, 1, 0]
+        gqa = n_heads // n_kv
+        scale = 1.0 / np.sqrt(128.0)
+        kf, vf = k_log.astype(np.float32), v_log.astype(np.float32)
+        ref = np.zeros((T, n_heads, 128), dtype=np.float32)
+        for t, p in enumerate(positions):
+            for h in range(n_heads):
+                kv = h // gqa
+                sc = (q[t, h] @ kf[: p + 1, kv].T) * scale
+                sc = sc - np.max(sc)
+                pr = np.exp(sc)
+                pr /= np.sum(pr)
+                ref[t, h] = pr @ vf[: p + 1, kv]
+        return q, info, arena, ref
+
+    q_s4, info_s4, arena_s4, ref_s4 = make_splitk_fixture(32, 8, [45, 59])
+    q_s8, info_s8, arena_s8, ref_s8 = make_splitk_fixture(64, 8, [45, 59])
+    q_sl, info_sl, arena_sl, ref_sl = make_splitk_fixture(32, 8, [12, 41, 25, 60])
+    lst = np.array([1, 3, 0, 0], dtype=np.int32)
+
+    for tag, qq, ii, aa in [("s4", q_s4, info_s4, arena_s4), ("s8", q_s8, info_s8, arena_s8), ("sl", q_sl, info_sl, arena_sl)]:
+        np.save(work / f"w8_q_{tag}.npy", qq.reshape(-1))
+        np.save(work / f"w8_i_{tag}.npy", ii.reshape(-1))
+        np.save(work / f"w8_a_{tag}.npy", aa.view(np.int8).reshape(-1))
+    np.save(work / "w8_list.npy", lst)
+
+    loom = f"""
+template.decl @norm_rope.qk_rope_store_d128(%n_heads: index, %n_kv: index, %skip_dead: i1, %tokens: index, %layer: index, %rope: i32, %context: index, %pool: index, %q: buffer, %k: buffer, %v: buffer, %q_norm: buffer, %k_norm: buffer, %info: buffer, %origins: buffer, %arena: buffer)
+template.decl @attention.gqa_splitk_decode_gqa4_d128(%n_heads: index, %n_kv: index, %tokens: index, %layer: index, %sliding: i32, %context: index, %pool: index, %q: buffer, %info: buffer, %origins: buffer, %arena: buffer, %part_acc: buffer, %part_ml: buffer)
+template.decl @attention.gqa_splitk_decode_gqa8_d128(%n_heads: index, %n_kv: index, %tokens: index, %layer: index, %sliding: i32, %context: index, %pool: index, %q: buffer, %info: buffer, %origins: buffer, %arena: buffer, %part_acc: buffer, %part_ml: buffer)
+template.decl @attention.gqa_splitk_listed_d128(%n_heads: index, %n_kv: index, %gqa: index, %tokens: index, %list: buffer, %layer: index, %sliding: i32, %context: index, %pool: index, %q: buffer, %info: buffer, %origins: buffer, %arena: buffer, %part_acc: buffer, %part_ml: buffer)
+template.decl @attention.gqa_splitk_combine_d128(%n_heads: index, %tokens: index, %sliding: i32, %info: buffer, %part_acc: buffer, %part_ml: buffer, %out: buffer)
+template.decl @attention.gqa_splitk_combine_listed_d128(%n_heads: index, %tokens: index, %list: buffer, %sliding: i32, %info: buffer, %part_acc: buffer, %part_ml: buffer, %out: buffer)
+
+kernel.def @k_w8_qk_rope() {{
+  %gx = index.constant {T_r} : index
+  %c1 = index.constant 1 : index
+  %th = index.constant 256 : index
+  kernel.launch.config workgroups(%gx, %c1, %c1) workgroup_size(%th, %c1, %c1) : index
+}} launch(%q: buffer, %k: buffer, %v: buffer, %qn: buffer, %kn: buffer, %info: buffer, %orig: buffer, %arena: buffer) {{
+  %nh = index.constant {NH_r} : index
+  %nkv = index.constant {NKV_r} : index
+  %skip = scalar.constant true : i1
+  %tok = index.constant {T_r} : index
+  %lay = index.constant 0 : index
+  %rope = scalar.constant 1 : i32
+  %ctx = index.constant 64 : index
+  %pool = index.constant 64 : index
+  template.apply<@norm_rope.qk_rope_store_d128>(%nh, %nkv, %skip, %tok, %lay, %rope, %ctx, %pool, %q, %k, %v, %qn, %kn, %info, %orig, %arena) : (index, index, i1, index, index, i32, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+  kernel.return
+}}
+
+kernel.def @k_w8_split_gqa4() {{
+  %gx = index.constant 2 : index
+  %gy = index.constant 8 : index
+  %gz = index.constant 64 : index
+  %c1 = index.constant 1 : index
+  %th = index.constant 128 : index
+  kernel.launch.config workgroups(%gx, %gy, %gz) workgroup_size(%th, %c1, %c1) : index
+}} launch(%q: buffer, %info: buffer, %orig: buffer, %arena: buffer, %pa: buffer, %pm: buffer) {{
+  %nh = index.constant 32 : index
+  %nkv = index.constant 8 : index
+  %tok = index.constant 2 : index
+  %lay = index.constant 0 : index
+  %sl = scalar.constant 0 : i32
+  %ctx = index.constant 64 : index
+  %pool = index.constant 64 : index
+  template.apply<@attention.gqa_splitk_decode_gqa4_d128>(%nh, %nkv, %tok, %lay, %sl, %ctx, %pool, %q, %info, %orig, %arena, %pa, %pm) : (index, index, index, index, i32, index, index, buffer, buffer, buffer, buffer, buffer, buffer)
+  kernel.return
+}}
+
+kernel.def @k_w8_comb_gqa4() {{
+  %gx = index.constant 2 : index
+  %gy = index.constant 32 : index
+  %c1 = index.constant 1 : index
+  %th = index.constant 32 : index
+  kernel.launch.config workgroups(%gx, %gy, %c1) workgroup_size(%th, %c1, %c1) : index
+}} launch(%info: buffer, %pa: buffer, %pm: buffer, %out: buffer) {{
+  %nh = index.constant 32 : index
+  %tok = index.constant 2 : index
+  %sl = scalar.constant 0 : i32
+  template.apply<@attention.gqa_splitk_combine_d128>(%nh, %tok, %sl, %info, %pa, %pm, %out) : (index, index, i32, buffer, buffer, buffer, buffer)
+  kernel.return
+}}
+
+kernel.def @k_w8_split_gqa8() {{
+  %gx = index.constant 2 : index
+  %gy = index.constant 8 : index
+  %gz = index.constant 64 : index
+  %c1 = index.constant 1 : index
+  %th = index.constant 256 : index
+  kernel.launch.config workgroups(%gx, %gy, %gz) workgroup_size(%th, %c1, %c1) : index
+}} launch(%q: buffer, %info: buffer, %orig: buffer, %arena: buffer, %pa: buffer, %pm: buffer) {{
+  %nh = index.constant 64 : index
+  %nkv = index.constant 8 : index
+  %tok = index.constant 2 : index
+  %lay = index.constant 0 : index
+  %sl = scalar.constant 0 : i32
+  %ctx = index.constant 64 : index
+  %pool = index.constant 64 : index
+  template.apply<@attention.gqa_splitk_decode_gqa8_d128>(%nh, %nkv, %tok, %lay, %sl, %ctx, %pool, %q, %info, %orig, %arena, %pa, %pm) : (index, index, index, index, i32, index, index, buffer, buffer, buffer, buffer, buffer, buffer)
+  kernel.return
+}}
+
+kernel.def @k_w8_comb_gqa8() {{
+  %gx = index.constant 2 : index
+  %gy = index.constant 64 : index
+  %c1 = index.constant 1 : index
+  %th = index.constant 32 : index
+  kernel.launch.config workgroups(%gx, %gy, %c1) workgroup_size(%th, %c1, %c1) : index
+}} launch(%info: buffer, %pa: buffer, %pm: buffer, %out: buffer) {{
+  %nh = index.constant 64 : index
+  %tok = index.constant 2 : index
+  %sl = scalar.constant 0 : i32
+  template.apply<@attention.gqa_splitk_combine_d128>(%nh, %tok, %sl, %info, %pa, %pm, %out) : (index, index, i32, buffer, buffer, buffer, buffer)
+  kernel.return
+}}
+
+kernel.def @k_w8_split_listed() {{
+  %gx = index.constant 2 : index
+  %gy = index.constant 8 : index
+  %gz = index.constant 16 : index
+  %c1 = index.constant 1 : index
+  %th = index.constant 128 : index
+  kernel.launch.config workgroups(%gx, %gy, %gz) workgroup_size(%th, %c1, %c1) : index
+}} launch(%lst: buffer, %q: buffer, %info: buffer, %orig: buffer, %arena: buffer, %pa: buffer, %pm: buffer) {{
+  %nh = index.constant 32 : index
+  %nkv = index.constant 8 : index
+  %gqa = index.constant 4 : index
+  %tok = index.constant 4 : index
+  %lay = index.constant 0 : index
+  %sl = scalar.constant 0 : i32
+  %ctx = index.constant 64 : index
+  %pool = index.constant 64 : index
+  template.apply<@attention.gqa_splitk_listed_d128>(%nh, %nkv, %gqa, %tok, %lst, %lay, %sl, %ctx, %pool, %q, %info, %orig, %arena, %pa, %pm) : (index, index, index, index, buffer, index, i32, index, index, buffer, buffer, buffer, buffer, buffer, buffer)
+  kernel.return
+}}
+
+kernel.def @k_w8_comb_listed() {{
+  %gx = index.constant 2 : index
+  %gy = index.constant 32 : index
+  %c1 = index.constant 1 : index
+  %th = index.constant 32 : index
+  kernel.launch.config workgroups(%gx, %gy, %c1) workgroup_size(%th, %c1, %c1) : index
+}} launch(%lst: buffer, %info: buffer, %pa: buffer, %pm: buffer, %out: buffer) {{
+  %nh = index.constant 32 : index
+  %tok = index.constant 4 : index
+  %sl = scalar.constant 0 : i32
+  template.apply<@attention.gqa_splitk_combine_listed_d128>(%nh, %tok, %lst, %sl, %info, %pa, %pm, %out) : (index, index, buffer, i32, buffer, buffer, buffer, buffer)
+  kernel.return
+}}
+
+check.case public @test_w8_parity {{
+  %qr = check.file.read.npy path("{work / 'w8_q_in.npy'}") : tensor<{q_in.size}xf32>
+  %kr = check.file.read.npy path("{work / 'w8_k_in.npy'}") : tensor<{k_in.size}xf32>
+  %vr = check.file.read.npy path("{work / 'w8_v_in.npy'}") : tensor<{v_in.size}xf32>
+  %qn = check.file.read.npy path("{work / 'w8_q_nw.npy'}") : tensor<128xf32>
+  %kn = check.file.read.npy path("{work / 'w8_k_nw.npy'}") : tensor<128xf32>
+  %ir = check.file.read.npy path("{work / 'w8_info_r.npy'}") : tensor<{info_r.size}xi32>
+  %or = check.file.read.npy path("{work / 'w8_orig.npy'}") : tensor<{orig.size}xi8>
+  %ar = check.generate.fill value(0) : tensor<{arena_ref.nbytes}xi8>
+  kernel.launch @k_w8_qk_rope(%qr, %kr, %vr, %qn, %kn, %ir, %or, %ar) : (tensor<{q_in.size}xf32>, tensor<{k_in.size}xf32>, tensor<{v_in.size}xf32>, tensor<128xf32>, tensor<128xf32>, tensor<{info_r.size}xi32>, tensor<{orig.size}xi8>, tensor<{arena_ref.nbytes}xi8>)
+  check.file.write.npy value(%qr) path("w8_q_out.npy") mode(always) : tensor<{q_in.size}xf32>
+  check.file.write.npy value(%ar) path("w8_ar_out.npy") mode(always) : tensor<{arena_ref.nbytes}xi8>
+
+  %qs4 = check.file.read.npy path("{work / 'w8_q_s4.npy'}") : tensor<{q_s4.size}xf32>
+  %is4 = check.file.read.npy path("{work / 'w8_i_s4.npy'}") : tensor<{info_s4.size}xi32>
+  %as4 = check.file.read.npy path("{work / 'w8_a_s4.npy'}") : tensor<{arena_s4.nbytes}xi8>
+  %pa4 = check.generate.fill value(0.0) : tensor<{2 * 32 * 64 * 128}xf32>
+  %pm4 = check.generate.fill value(0.0) : tensor<{2 * 32 * 64 * 2}xf32>
+  %o4 = check.generate.fill value(0.0) : tensor<{ref_s4.size}xf32>
+  kernel.launch @k_w8_split_gqa4(%qs4, %is4, %or, %as4, %pa4, %pm4) : (tensor<{q_s4.size}xf32>, tensor<{info_s4.size}xi32>, tensor<{orig.size}xi8>, tensor<{arena_s4.nbytes}xi8>, tensor<{2 * 32 * 64 * 128}xf32>, tensor<{2 * 32 * 64 * 2}xf32>)
+  kernel.launch @k_w8_comb_gqa4(%is4, %pa4, %pm4, %o4) : (tensor<{info_s4.size}xi32>, tensor<{2 * 32 * 64 * 128}xf32>, tensor<{2 * 32 * 64 * 2}xf32>, tensor<{ref_s4.size}xf32>)
+  check.file.write.npy value(%o4) path("w8_o_s4.npy") mode(always) : tensor<{ref_s4.size}xf32>
+
+  %qs8 = check.file.read.npy path("{work / 'w8_q_s8.npy'}") : tensor<{q_s8.size}xf32>
+  %is8 = check.file.read.npy path("{work / 'w8_i_s8.npy'}") : tensor<{info_s8.size}xi32>
+  %as8 = check.file.read.npy path("{work / 'w8_a_s8.npy'}") : tensor<{arena_s8.nbytes}xi8>
+  %pa8 = check.generate.fill value(0.0) : tensor<{2 * 64 * 64 * 128}xf32>
+  %pm8 = check.generate.fill value(0.0) : tensor<{2 * 64 * 64 * 2}xf32>
+  %o8 = check.generate.fill value(0.0) : tensor<{ref_s8.size}xf32>
+  kernel.launch @k_w8_split_gqa8(%qs8, %is8, %or, %as8, %pa8, %pm8) : (tensor<{q_s8.size}xf32>, tensor<{info_s8.size}xi32>, tensor<{orig.size}xi8>, tensor<{arena_s8.nbytes}xi8>, tensor<{2 * 64 * 64 * 128}xf32>, tensor<{2 * 64 * 64 * 2}xf32>)
+  kernel.launch @k_w8_comb_gqa8(%is8, %pa8, %pm8, %o8) : (tensor<{info_s8.size}xi32>, tensor<{2 * 64 * 64 * 128}xf32>, tensor<{2 * 64 * 64 * 2}xf32>, tensor<{ref_s8.size}xf32>)
+  check.file.write.npy value(%o8) path("w8_o_s8.npy") mode(always) : tensor<{ref_s8.size}xf32>
+
+  %lst = check.file.read.npy path("{work / 'w8_list.npy'}") : tensor<4xi32>
+  %qsl = check.file.read.npy path("{work / 'w8_q_sl.npy'}") : tensor<{q_sl.size}xf32>
+  %isl = check.file.read.npy path("{work / 'w8_i_sl.npy'}") : tensor<{info_sl.size}xi32>
+  %asl = check.file.read.npy path("{work / 'w8_a_sl.npy'}") : tensor<{arena_sl.nbytes}xi8>
+  %pal = check.generate.fill value(0.0) : tensor<{4 * 32 * 16 * 128}xf32>
+  %pml = check.generate.fill value(0.0) : tensor<{4 * 32 * 16 * 2}xf32>
+  %ol = check.generate.fill value(0.0) : tensor<{ref_sl.size}xf32>
+  kernel.launch @k_w8_split_listed(%lst, %qsl, %isl, %or, %asl, %pal, %pml) : (tensor<4xi32>, tensor<{q_sl.size}xf32>, tensor<{info_sl.size}xi32>, tensor<{orig.size}xi8>, tensor<{arena_sl.nbytes}xi8>, tensor<{4 * 32 * 16 * 128}xf32>, tensor<{4 * 32 * 16 * 2}xf32>)
+  kernel.launch @k_w8_comb_listed(%lst, %isl, %pal, %pml, %ol) : (tensor<4xi32>, tensor<{info_sl.size}xi32>, tensor<{4 * 32 * 16 * 128}xf32>, tensor<{4 * 32 * 16 * 2}xf32>, tensor<{ref_sl.size}xf32>)
+  check.file.write.npy value(%ol) path("w8_o_sl.npy") mode(always) : tensor<{ref_sl.size}xf32>
+  check.return
+}}
+"""
+    p = work / "test_wave8.loom"
+    p.write_text(loom, encoding="utf-8")
+
+    def verify() -> str:
+        got_q = np.load(work / "w8_q_out.npy").reshape(q_ref.shape)
+        assert np.array_equal(got_q[2], q_in[2]), "dead token 2 Q was modified!"
+        e_q = float(np.max(np.abs(got_q - q_ref)))
+        got_ar = np.load(work / "w8_ar_out.npy").view(np.float16).reshape(arena_ref.shape)
+        e_ar = float(np.max(np.abs(got_ar.astype(np.float32) - arena_ref.astype(np.float32))))
+        e_s4 = float(np.max(np.abs(np.load(work / "w8_o_s4.npy").reshape(ref_s4.shape) - ref_s4)))
+        e_s8 = float(np.max(np.abs(np.load(work / "w8_o_s8.npy").reshape(ref_s8.shape) - ref_s8)))
+        got_sl = np.load(work / "w8_o_sl.npy").reshape(ref_sl.shape)
+        e_sl = float(np.max(np.abs(got_sl[[1, 3]] - ref_sl[[1, 3]])))
+        assert e_q < 1e-4 and e_ar < 2e-3 and e_s4 < 1e-4 and e_s8 < 1e-4 and e_sl < 1e-4, (
+            f"wave8 mismatch: q={e_q}, kv={e_ar}, s4={e_s4}, s8={e_s8}, listed={e_sl}"
+        )
+        return f"qk_rope(q={e_q:.2e},kv={e_ar:.2e},dead_EXACT), splitk(gqa4={e_s4:.2e},gqa8={e_s8:.2e},listed={e_sl:.2e})"
+
+    return {
+        "name": "wave8 (qk_rope_store + gqa_splitk gqa4/gqa8/listed + combine)",
+        "file": p,
+        "libraries": [
+            REPO_ROOT / "kernels/norm_rope/qk_rope_store.loom",
+            REPO_ROOT / "kernels/attention/gqa_splitk.loom",
+        ],
+        "test_cases": ["@test_w8_parity"],
+        "verify": verify,
+    }
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--loom-bin", default="/arboretum/zaya-loom.*", help="Path or glob to Loom bin dir")
@@ -2519,6 +2826,7 @@ def main() -> int:
             gen_wave5_case(work),
             gen_wave6_case(work),
             gen_wave7_case(work),
+            gen_wave8_case(work),
         ]
 
         for meta in cases:

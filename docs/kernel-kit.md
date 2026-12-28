@@ -1,6 +1,6 @@
 # Plug-and-Play Optimized Kernel Kit (`kernels/`)
 
-Status: **Draft / Phase 1–3 Wave 7 Verified on `gfx1151` (30 Ready Modules, 4 Starter Presets, 7/7 [100%] Programs Subscribed, `-49,404` IR Lines Deduplicated across 137 Migrated Kernels)**
+Status: **Ready for Review / Phase 1–3 Waves 1–8 Verified on `gfx1151` (32 Ready Modules, 4 Starter Presets, 7/7 [100%] Programs Subscribed, `-55,176` IR Lines Deduplicated across 149 Migrated Kernels)**
 
 This document records the stock-take of kernels across all supported programs in
 `peonist-ai/textiles`, explains why a shared plug-and-play kernel kit is needed
@@ -167,12 +167,12 @@ Generalization must **never** sacrifice measured silicon throughput:
   - *Acceptance:* Links canonical `kernels/**/*.loom` verbatim via `loom-test --library=... --device=amdgpu`, verifies numerical parity against `kernels/packers/`, and runs `loom-benchmark --measure=dispatch_complete`.
 
 ### Phase 3 — LLM Systems & Media Primitives
-- [x] **3.1 mHC4 Sinkhorn-Knopp & xIELU activations** (`kernels/norm_rope/mhc4.loom`, `kernels/norm_rope/xielu.loom`)
-  - *Acceptance:* Verified on `gfx1151`: `mhc4` (`16×24`, 20 iters, 0 B LDS: `max_abs=1.19e-7`, live Halogen verified on `deepseek-v41-flash`) and `xielu_f32` (`max_abs=1.91e-6`, exact Taylor `expm1` near zero; shared across `apertus-1-5-8b` and `apertus-1-5-70b`).
+- [x] **3.1 mHC4 Sinkhorn-Knopp, xIELU activations & fused QK-RMSNorm + RoPE + paged KV store** (`kernels/norm_rope/mhc4.loom`, `kernels/norm_rope/xielu.loom`, `kernels/norm_rope/qk_rope_store.loom`)
+  - *Acceptance:* Verified on `gfx1151`: `mhc4` (`16×24`, 20 iters, 0 B LDS: `max_abs=1.19e-7`, live Halogen verified on `deepseek-v41-flash`), `xielu_f32` (`max_abs=1.91e-6`, exact Taylor `expm1` near zero), and `qk_rope_store_d128` (`Q max_abs=6.32e-6`, paged F16 K/V `0.00` **BITWISE EXACT**, dead-token skip **EXACT**; shared across `apertus-1-5-{8b,70b}`).
 - [x] **3.2 Routed MoE tiled histogram/scatter + weighted reduce** (`kernels/moe/route_sort.loom`, `kernels/moe/reduce.loom`)
   - *Acceptance:* Verified on `gfx1151` (`route_sort`: exact 128 groups + perm; `weighted_reduce`: `max_abs=0.00` **BITWISE EXACT**; `weighted_reduce_bf16_live`: `4.88e-4`, 1 BF16 ULP, dead-token guarded) and live Halogen verified on BOTH `Quat3rnion/deepseek-v41-flash` and `Quat3rnion/hy41-flash`. Follow-up: cold-SIMT + hot-WMMA dispatch split.
-- [x] **3.3 Attention Families — Gated DeltaNet (`GDN`) & Dual-Target RDNA3/RDNA4 Paged-KV GQA FlashAttention-2** (`kernels/attention/gdn_wy.loom`, `kernels/attention/gqa_flash2.loom`)
-  - *Acceptance:* Verified on `gfx1151`: `gdn_step_d128_bf16` (`8` heads × `128×128`: `state max_abs=5.96e-8`, `BF16 out 0.00` **BITWISE EXACT**, onboarded on `wenis/ace-music-v1-flash`); `gqa_flash2` (`gqa=4` 128-th `2.18e-4`, `gqa=8` 256-th `1.83e-4`, `partial` `1.26e-4` over scrambled 16-position paged KV cache, dual-target `gfx11-generic` + `gfx12-generic`, deduplicating all 12 FlashAttention-2 kernels across `apertus-1-5-{8b,70b}`). Follow-up: MLA+DSA absorb/expand.
+- [x] **3.3 Attention Families — Gated DeltaNet (`GDN`), Dual-Target RDNA3/RDNA4 Paged-KV GQA FlashAttention-2 & Split-K Decode** (`kernels/attention/gdn_wy.loom`, `kernels/attention/gqa_flash2.loom`, `kernels/attention/gqa_splitk.loom`)
+  - *Acceptance:* Verified on `gfx1151`: `gdn_step_d128_bf16` (`8` heads × `128×128`: `state max_abs=5.96e-8`, `BF16 out 0.00` **BITWISE EXACT**, onboarded on `wenis/ace-music-v1-flash`); `gqa_flash2` (`gqa=4` 128-th `2.18e-4`, `gqa=8` 256-th `1.83e-4`, `partial` `1.26e-4`, dual-target `gfx11-generic` + `gfx12-generic`); `gqa_splitk` (`gqa4`/`gqa8`/`listed` + online-softmax combine: `4.47e-8` across all 3 paths over scrambled 16-pos paged KV). Completes end-to-end `dense-gguf` preset across `apertus-1-5-{8b,70b}`. Follow-up: MLA+DSA once a second model shares its KV/weight codec.
 - [x] **3.4 Runtime cache, logits, Engram gating & speculative proposer kit (`recurrent_fork`, `compact_active_rows` / `compact_verify_rows`, `ngram6_search_ring` / `ngram6_match_ring`, `engram_gate_add_f32` / `engram_gate_add_masked`)** (`kernels/runtime/{recurrent_fork,compact_logits,ngram6,engram}.loom`)
   - *Acceptance:* All verified **BITWISE EXACT** on `gfx1151` and live Halogen verified across production models (`recurrent_fork` on `hy41-flash` & `nemochonk`; `ngram6_search_ring` on `hy41-flash` & all 5 `nemochonk` `@ngram_propose_{1,2,4,8,16}`; `engram` on `deepseek-v41-flash` & `hy41-flash`; `compact_verify_rows` on `deepseek-v41-flash`).
 
@@ -200,6 +200,7 @@ Measured on AMD Strix Halo (`gfx1151`, `loom-test --device=amdgpu`, `loom-benchm
 | `linear/fp8_block` | `@linear.fp8_blk128_k4_1row` | `2048×8192`, `T=1` | PASS (`max_abs=9.35e-5`) | `116.51 us` (`144.4 GB/s`) | 0 B LDS 4-wave K-split 1-row (`+58%` over `mt1`) |
 | `norm_rope/wht` | `@transform.wht128_sign` | `4096`, `T=1` | PASS (`max_abs=1.79e-7`) | — | Wave32 XOR shuffle + 512 B LDS |
 | `norm_rope/xielu` | `@activation.xielu_f32` | `4×1024` F32 | PASS (`max_abs=1.91e-6`) | — | Taylor `expm1` near zero; shared across Apertus 8B & 70B |
+| `norm_rope/qk_rope_store` | `@norm_rope.qk_rope_store_d128` | `4×(32+8)×128` paged KV | PASS (`Q 6.32e-6`, `KV 0.00` EXACT) | — | QK-RMSNorm + RoPE + paged F16 KV store + dead-tok skip |
 | `linear/lds12_ht5` | `@linear.lds12_ht5_gemv_mt1` / `mt4` | `4096×4096`, `T=1` / `T=4` | PASS (`3.96e-5` / `4.01e-5`) | `40.84 us` (`258.4 GB/s`, `mt1`) | 16 KB LDS 12-bit Viterbi Gaussian codebook |
 | `linear/vq12` | `@linear.vq12_down_dec` | `4` experts × `5120×2304` | PASS (`max_abs=5.34e-5`) | — | 64 KiB LDS `4096×8xf16` codebook, `clpr=4`, 1024 th/WG |
 | `linear/vq13` | `@linear.vq13_i8_lds_{down,gate_up}_dec` | `4` experts × `5120×2304` / `512×1024` | PASS (`2.37e-4` / `6.71e-4`) | `42.61 us` (`225.9 GB/s`, down) | 64 KiB LDS `8192×8xi8` codebook, down + fused SwiGLU |
@@ -208,17 +209,18 @@ Measured on AMD Strix Halo (`gfx1151`, `loom-test --device=amdgpu`, `loom-benchm
 | `moe/reduce` | `@moe.weighted_reduce` / `weighted_reduce_bf16_live` | `T=4, R=6/8, H=1024/512` | PASS (`0.00` EXACT / `4.88e-4`, 1 BF16 ULP) | — | 0 B LDS format-agnostic + live-masked BF16 reduce |
 | `attention/gdn_wy` | `@attention.gdn_step_d128_bf16` | `8` heads × `128×128` BF16 | PASS (`state 5.96e-8`, `out 0.00`) | — | 1 KB LDS Gated DeltaNet recurrent step |
 | `attention/gqa_flash2` | `@attention.gqa_flash2{,_deep,_partial}_d128` | `32/8` & `64/8` paged KV | PASS (`2.18e-4` / `1.83e-4` / `1.26e-4`) | — | Dual-target RDNA3+RDNA4, `gqa in {1,2,4,8}` |
+| `attention/gqa_splitk` | `@attention.gqa_splitk_{decode_gqa4,decode_gqa8,listed,combine*}` | `32/8` & `64/8` paged KV | PASS (`4.47e-8` across all 3 paths) | — | 64-split decode + 16-split listed fallback + combine |
 | `runtime/recurrent_fork` | `@runtime.recurrent_fork` | `4` slots × `1024 B`, skip `[16,24)` | PASS (**BITWISE EXACT**) | — | Verifies non-spec skip + spec full copy |
 | `runtime/compact_logits` | `@runtime.compact_{active,verify}_rows` | `T=32, H=512`, `slots=8` | PASS (**BITWISE EXACT**) | — | Explicit row-map & meta-driven verify gather |
 | `runtime/ngram6` | `@runtime.ngram6_search_ring` / `match_ring` | `65,536`-entry ring, wrap-around | PASS (**BITWISE EXACT**) | — | Rolling 6-gram proposer (`hy41-flash` + 5× `nemochonk`) |
 | `runtime/engram` | `@runtime.engram_gate_add_{f32,masked}` | `T=4, S=4, H=512` | PASS (**BITWISE EXACT**, `0.00` ×2) | — | Cosine-gated Engram fusion (`ds41` & `hy41-flash`) |
 
-### Paired Live Halogen Multi-Program Migrations (**7 of 7 Programs [100%] Subscribed**, `-49,404` IR Lines Deduplicated across 137 Kernels)
+### Paired Live Halogen Multi-Program Migrations (**7 of 7 Programs [100%] Subscribed**, `-55,176` IR Lines Deduplicated across 149 Kernels)
 
 | Program | Kernel-Kit Modules Onboarded | Kernels Migrated | IR Lines Removed | Verification (`origin/main` vs `feat/kernel-kit`) |
 | --- | --- | ---: | ---: | --- |
-| `EgolOS/apertus-1-5-8b` | `dense-gguf` preset (`7` modules: `gqa_flash2`, `q8_quant`, `q4_k_q8`, `q6_k_q8`, `q4_k_wmma`, `q6_k_wmma`, `xielu`) | 43 | `-24,110` | Full merged `loom-opt` PASS + `gfx1151` `loom-test` PASS (`43,905 → 15,293` L, `-65%`) |
-| `EgolOS/apertus-1-5-70b` | `dense-gguf` preset (`7` modules: `gqa_flash2`, `q8_quant`, `q4_k_q8`, `q6_k_q8`, `q4_k_wmma`, `q6_k_wmma`, `xielu`) | 37 | `-21,096` | Full merged `loom-opt` PASS + `gfx1151` `loom-test` PASS (`52,144 → 26,546` L, `-49%`) |
+| `EgolOS/apertus-1-5-8b` | `dense-gguf` preset (`9` modules: `gqa_flash2`, `gqa_splitk`, `qk_rope_store`, `q8_quant`, `q4_k_q8`, `q6_k_q8`, `q4_k_wmma`, `q6_k_wmma`, `xielu`) | 49 | `-26,700` | Full merged `loom-opt` PASS + `gfx1151` `loom-test` PASS (`43,905 → 12,703` L, `-71%`) |
+| `EgolOS/apertus-1-5-70b` | `dense-gguf` preset (`9` modules: `gqa_flash2`, `gqa_splitk`, `qk_rope_store`, `q8_quant`, `q4_k_q8`, `q6_k_q8`, `q4_k_wmma`, `q6_k_wmma`, `xielu`) | 43 | `-24,278` | Full merged `loom-opt` PASS + `gfx1151` `loom-test` PASS (`52,144 → 23,364` L, `-55%`) |
 | `Quat3rnion/nemochonk` | `runtime/recurrent_fork`, `linear/q4_0`, `runtime/ngram6` | 25 | `-1,726` | **3/3 BITWISE SHA-256 EXACT** vs `960ae1b` (`greedy_code` `112.34 → 114.53`, `ngram_edit` `111.38 → 111.36 tok/s`) |
 | `Quat3rnion/deepseek-v41-flash` | `linear/q4_k`, `linear/vq12`, `linear/vq13`, `norm_rope/mhc4`, `moe/route_sort`, `moe/reduce`, `runtime/compact_logits`, `runtime/engram` | 12 | `-1,258` | **3/3 BITWISE SHA-256 EXACT** (`greedy_code` `24.33 → 25.40`, `ngram_edit` `24.45 → 24.98 tok/s`) |
 | `Quat3rnion/hy41-flash` | `linear/q4_0`, `linear/lds12_ht5`, `linear/fp8_block`, `norm_rope/wht`, `moe/route_sort`, `moe/reduce`, `runtime/recurrent_fork`, `runtime/ngram6`, `runtime/engram` | 12 | `-1,065` | **3/3 BITWISE SHA-256 EXACT** (`greedy_code` `30.12 → 30.34`, `ngram_edit` `30.64 → 29.00 tok/s`) |

@@ -4,9 +4,11 @@
   "description": "Canonical catalog of reusable Loom kernel modules vendored into textiles programs via tools/sync-kernels.py.",
   "presets": {
     "dense-gguf": {
-      "description": "Dense GGUF Q4_K/Q6_K LLM with dual-target RDNA3+RDNA4 GQA FlashAttention-2, WMMA prefill, dot4i Q8_1 GEMV/LM-head, and xIELU",
+      "description": "Complete end-to-end Dense GGUF Q4_K/Q6_K LLM kit: dual-target RDNA3+RDNA4 GQA FlashAttention-2, Split-K decode, QK-RoPE+KV store, WMMA prefill, dot4i Q8_1 GEMV/LM-head, and xIELU",
       "modules": [
         "attention/gqa_flash2",
+        "attention/gqa_splitk",
+        "norm_rope/qk_rope_store",
         "linear/q8_quant",
         "linear/q4_k_q8",
         "linear/q6_k_q8",
@@ -628,6 +630,40 @@
         "@linear.q6_k_q8_head_t16"
       ],
       "summary": "Universal vector.dot4i<s8s8> GGUF Q6_K x Q8_1 decode/verify GEMV and fused LM-head + per-128-chunk argmax (t1, t4, t8, t16)."
+    },
+    "attention/gqa_splitk": {
+      "family": "attention",
+      "status": "ready",
+      "source": "kernels/attention/gqa_splitk.loom",
+      "dest": "motif/gqa_splitk.loom",
+      "license": "Apache-2.0",
+      "targets": [
+        "device"
+      ],
+      "requires": [],
+      "templates": [
+        "@attention.gqa_splitk_decode_gqa4_d128",
+        "@attention.gqa_splitk_decode_gqa8_d128",
+        "@attention.gqa_splitk_listed_d128",
+        "@attention.gqa_splitk_combine_d128",
+        "@attention.gqa_splitk_combine_listed_d128"
+      ],
+      "summary": "Paged-KV Split-K GQA decode (64-split gqa4/gqa8 + 16-split listed fallback) and online-softmax combine (D=128)."
+    },
+    "norm_rope/qk_rope_store": {
+      "family": "norm_rope",
+      "status": "ready",
+      "source": "kernels/norm_rope/qk_rope_store.loom",
+      "dest": "motif/qk_rope_store.loom",
+      "license": "Apache-2.0",
+      "targets": [
+        "device"
+      ],
+      "requires": [],
+      "templates": [
+        "@norm_rope.qk_rope_store_d128"
+      ],
+      "summary": "Fused QK-RMSNorm + Llama-3/Apertus RoPE (D=128) + 16-position paged F16 KV cache store with optional live-token skip."
     }
   }
 }
