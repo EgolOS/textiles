@@ -1,0 +1,178 @@
+// Gated DeltaNet (GDN) single-token recurrent state update + query readout (head_dim = 128).
+//
+// For each head h in [0, heads):
+//   q = l2_norm(q_raw) / sqrt(128),  k = l2_norm(k_raw)
+//   S_dec = exp(g[h]) * S[h]
+//   kv_mem[v] = sum_k S_dec[v, k] * k[k]
+//   delta[v]  = beta[h] * (v[v] - kv_mem[v])
+//   S_new[v, k] = S_dec[v, k] + delta[v] * k[k]
+//   out[h, v]   = sum_k S_new[v, k] * q[k]
+//
+// Tensor contract:
+//   - qkv:      [3 * heads * 128] BF16 (concatenated Q, K, V)
+//   - beta_buf: [heads] F32 (post-sigmoid update gate)
+//   - g_buf:    [heads] F32 (log-decay gate; applied as exp(g))
+//   - state_io: [heads, 128, 128] F32 (updated in-place)
+//   - out_buf:  [heads * 128] BF16
+//
+// Launch contract:
+//   - workgroups = (heads * 4, 1, 1)  (4 V-tiles of 32 columns per head)
+//   - workgroup_size = (128, 1, 1)    (4 wave32 subgroups, 1024 B LDS for normalized q & k)
+//   - heads in [1, 64]
+
+template.decl @attention.gdn_step_d128_bf16(%heads: index, %qkv: buffer, %beta_buf: buffer, %g_buf: buffer, %state_io: buffer, %out_buf: buffer)
+
+template.def<@attention.gdn_step_d128_bf16> device requires [#target.subgroup.size<32>] @k_attention_gdn_step_d128_bf16(%heads_arg: index, %qkv_a: buffer, %beta_a: buffer, %g_a: buffer, %state_a: buffer, %out_a: buffer) {
+  %qkv, %beta_buf, %g_buf, %state_io, %out_buf = buffer.assume.noalias %qkv_a, %beta_a, %g_a, %state_a, %out_a : buffer, buffer, buffer, buffer, buffer
+  %heads = index.assume %heads_arg [range(%heads_arg, 1, 64)] : index
+  %origin = index.constant 0 : offset
+  %c0 = index.constant 0 : index
+  %c1 = index.constant 1 : index
+  %c2 = index.constant 2 : index
+  %c3 = index.constant 3 : index
+  %c4 = index.constant 4 : index
+  %c8 = index.constant 8 : index
+  %c16 = index.constant 16 : index
+  %c24 = index.constant 24 : index
+  %c32 = index.constant 32 : index
+  %c128 = index.constant 128 : index
+
+  %d_tot = index.mul %heads, %c128 : index
+  %qkv_len = index.mul %d_tot, %c3 : index
+  %v_base_off = index.mul %d_tot, %c2 : index
+
+  %wg = kernel.workgroup.id<x> : index
+  %head_r = index.div %wg, %c4 : index
+  %head = index.assume %head_r [lt(%head_r, %heads)] : index
+  %vt = index.rem %wg, %c4 : index
+  %v_tile_base = index.mul %vt, %c32 : index
+
+  %tid_r = kernel.workitem.id<x> : index
+  %tid = index.assume %tid_r [range(%tid_r, 0, 127)] : index
+  %v_local = index.div %tid, %c4 : index
+  %k_stripe = index.rem %tid, %c4 : index
+  %v_col_r = index.add %v_tile_base, %v_local : index
+  %v_col = index.assume %v_col_r [range(%v_col_r, 0, 127)] : index
+  %k_base = index.mul %k_stripe, %c32 : index
+  %k_off0 = index.add %k_base, %c0 : index
+  %k_off1 = index.add %k_base, %c8 : index
+  %k_off2 = index.add %k_base, %c16 : index
+  %k_off3 = index.add %k_base, %c24 : index
+
+  %h_off = index.mul %head, %c128 : index
+  %q_c_tid = index.add %h_off, %tid : index
+  %k_c_tid = index.add %d_tot, %q_c_tid : index
+  %v_c_glob = index.add %v_base_off, %h_off : index
+  %v_c_col = index.add %v_c_glob, %v_col : index
+  %o_c_col = index.add %h_off, %v_col : index
+
+  %qkv_v = buffer.view %qkv[%origin] : buffer -> view<[%qkv_len]xbf16>
+  %bv = buffer.view %beta_buf[%origin] : buffer -> view<[%heads]xf32>
+  %gv = buffer.view %g_buf[%origin] : buffer -> view<[%heads]xf32>
+  %stv = buffer.view %state_io[%origin] : buffer -> view<[%heads]x128x128xf32>
+  %ov = buffer.view %out_buf[%origin] : buffer -> view<[%d_tot]xbf16>
+
+  %lds_b = index.constant 1024 : offset
+  %k_lds_off = index.constant 512 : offset
+  %lds = buffer.alloca<workgroup> align(16) %lds_b : buffer
+  %sq = buffer.view %lds[%origin] : buffer -> view<128xf32>
+  %sk = buffer.view %lds[%k_lds_off] : buffer -> view<128xf32>
+
+  %eps = scalar.constant 1.0e-6 : f32
+  %q_scale = scalar.constant 0.08838834764831845 : f32
+  %qb = view.load %qkv_v[%q_c_tid] : view<[%qkv_len]xbf16> -> bf16
+  %kb = view.load %qkv_v[%k_c_tid] : view<[%qkv_len]xbf16> -> bf16
+  %qf = scalar.extf %qb : bf16 to f32
+  %kf = scalar.extf %kb : bf16 to f32
+  %q2 = scalar.mulf %qf, %qf : f32
+  %k2 = scalar.mulf %kf, %kf : f32
+  %qsum = kernel.workgroup.reduce<addf> %q2 : f32
+  %ksum = kernel.workgroup.reduce<addf> %k2 : f32
+  %qvar = scalar.addf %qsum, %eps : f32
+  %kvar = scalar.addf %ksum, %eps : f32
+  %qinv0 = scalar.rsqrtf<afn> %qvar : f32
+  %qinv = scalar.mulf %qinv0, %q_scale : f32
+  %kinv = scalar.rsqrtf<afn> %kvar : f32
+  %qn = scalar.mulf %qf, %qinv : f32
+  %kn = scalar.mulf %kf, %kinv : f32
+  view.store %qn, %sq[%tid] : f32, view<128xf32>
+  view.store %kn, %sk[%tid] : f32, view<128xf32>
+  kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
+
+  %h0 = vector.load %stv[%head, %v_col, %k_off0] : view<[%heads]x128x128xf32> -> vector<8xf32>
+  %h1 = vector.load %stv[%head, %v_col, %k_off1] : view<[%heads]x128x128xf32> -> vector<8xf32>
+  %h2 = vector.load %stv[%head, %v_col, %k_off2] : view<[%heads]x128x128xf32> -> vector<8xf32>
+  %h3 = vector.load %stv[%head, %v_col, %k_off3] : view<[%heads]x128x128xf32> -> vector<8xf32>
+
+  %g_raw = view.load %gv[%head] : view<[%heads]xf32> -> f32
+  %decay_s = scalar.expf<afn> %g_raw : f32
+  %decay = vector.splat %decay_s : vector<8xf32>
+  %beta_s = view.load %bv[%head] : view<[%heads]xf32> -> f32
+  %vb = view.load %qkv_v[%v_c_col] : view<[%qkv_len]xbf16> -> bf16
+  %v_s = scalar.extf %vb : bf16 to f32
+
+  %kv0 = vector.load %sk[%k_off0] : view<128xf32> -> vector<8xf32>
+  %kv1 = vector.load %sk[%k_off1] : view<128xf32> -> vector<8xf32>
+  %kv2 = vector.load %sk[%k_off2] : view<128xf32> -> vector<8xf32>
+  %kv3 = vector.load %sk[%k_off3] : view<128xf32> -> vector<8xf32>
+  %qv0 = vector.load %sq[%k_off0] : view<128xf32> -> vector<8xf32>
+  %qv1 = vector.load %sq[%k_off1] : view<128xf32> -> vector<8xf32>
+  %qv2 = vector.load %sq[%k_off2] : view<128xf32> -> vector<8xf32>
+  %qv3 = vector.load %sq[%k_off3] : view<128xf32> -> vector<8xf32>
+
+  %d0 = vector.mulf %h0, %decay : vector<8xf32>
+  %d1 = vector.mulf %h1, %decay : vector<8xf32>
+  %d2 = vector.mulf %h2, %decay : vector<8xf32>
+  %d3 = vector.mulf %h3, %decay : vector<8xf32>
+
+  %p0 = vector.mulf %d0, %kv0 : vector<8xf32>
+  %p1 = vector.mulf %d1, %kv1 : vector<8xf32>
+  %p2 = vector.mulf %d2, %kv2 : vector<8xf32>
+  %p3 = vector.mulf %d3, %kv3 : vector<8xf32>
+  %p01 = vector.addf %p0, %p1 : vector<8xf32>
+  %p23 = vector.addf %p2, %p3 : vector<8xf32>
+  %psum = vector.addf %p01, %p23 : vector<8xf32>
+  %zf = scalar.constant 0.0 : f32
+  %kvm0 = vector.reduce<addf> %psum, %zf : vector<8xf32>, f32
+
+  %sw32 = scalar.constant 32 : i32
+  %xo1 = scalar.constant 1 : i32
+  %xo2 = scalar.constant 2 : i32
+  %kp1, %_k1 = kernel.subgroup.shuffle<xor> %kvm0, %xo1, %sw32 : f32, i32, i32
+  %kvm1 = scalar.addf %kvm0, %kp1 : f32
+  %kp2, %_k2 = kernel.subgroup.shuffle<xor> %kvm1, %xo2, %sw32 : f32, i32, i32
+  %kv_mem = scalar.addf %kvm1, %kp2 : f32
+
+  %diff = scalar.subf %v_s, %kv_mem : f32
+  %delta_s = scalar.mulf %beta_s, %diff : f32
+  %delta = vector.splat %delta_s : vector<8xf32>
+
+  %n0 = vector.fmaf %kv0, %delta, %d0 : vector<8xf32>
+  %n1 = vector.fmaf %kv1, %delta, %d1 : vector<8xf32>
+  %n2 = vector.fmaf %kv2, %delta, %d2 : vector<8xf32>
+  %n3 = vector.fmaf %kv3, %delta, %d3 : vector<8xf32>
+  vector.store %n0, %stv[%head, %v_col, %k_off0] : vector<8xf32>, view<[%heads]x128x128xf32>
+  vector.store %n1, %stv[%head, %v_col, %k_off1] : vector<8xf32>, view<[%heads]x128x128xf32>
+  vector.store %n2, %stv[%head, %v_col, %k_off2] : vector<8xf32>, view<[%heads]x128x128xf32>
+  vector.store %n3, %stv[%head, %v_col, %k_off3] : vector<8xf32>, view<[%heads]x128x128xf32>
+
+  %o0 = vector.mulf %n0, %qv0 : vector<8xf32>
+  %o1 = vector.mulf %n1, %qv1 : vector<8xf32>
+  %o2 = vector.mulf %n2, %qv2 : vector<8xf32>
+  %o3 = vector.mulf %n3, %qv3 : vector<8xf32>
+  %o01 = vector.addf %o0, %o1 : vector<8xf32>
+  %o23 = vector.addf %o2, %o3 : vector<8xf32>
+  %osum = vector.addf %o01, %o23 : vector<8xf32>
+  %ov0 = vector.reduce<addf> %osum, %zf : vector<8xf32>, f32
+  %op1, %_o1 = kernel.subgroup.shuffle<xor> %ov0, %xo1, %sw32 : f32, i32, i32
+  %ov1 = scalar.addf %ov0, %op1 : f32
+  %op2, %_o2 = kernel.subgroup.shuffle<xor> %ov1, %xo2, %sw32 : f32, i32, i32
+  %out_f = scalar.addf %ov1, %op2 : f32
+
+  %is_k0 = index.cmp eq, %k_stripe, %c0 : index
+  scf.if %is_k0 {
+    %out_b = scalar.fptrunc %out_f : f32 to bf16
+    view.store %out_b, %ov[%o_c_col] : bf16, view<[%d_tot]xbf16>
+  }
+  template.return
+}

@@ -24,6 +24,7 @@
         "program/service.loom"
       ],
       "libraries": [
+        "motif/gdn_wy.loom",
         "program/qwen35_kernels.loom",
         "program/spec_decoder.loom",
         "program/dit_stages.loom",

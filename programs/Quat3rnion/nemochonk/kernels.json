@@ -1,0 +1,7 @@
+{
+  "schema": 1,
+  "program_key": "source",
+  "modules": [
+    "runtime/recurrent_fork"
+  ]
+}

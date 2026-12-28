@@ -1,3 +1,4 @@
+template.decl @runtime.recurrent_fork(%spans: index, %max_rows: index, %vec4_count: index, %skip_lo: index, %skip_hi: index, %meta: buffer, %origins: buffer, %arena: buffer)
 // [cmd_conc_decode:mode=cross_full,mtp=1,only_mtp=0,adv1=1]
 // The runtime can move a conversation between physical recurrent slots.
 // encode_state publishes byte origins, not lane numbers. Layer offsets in
@@ -67,50 +68,11 @@ kernel.def export("recurrent_fork") @recurrent_fork() {
   %one = index.constant 1 : index
   kernel.launch.config workgroups(%groups, %spans, %one) workgroup_size(%threads, %one, %one) : index
 } launch(%meta: buffer, %table: buffer, %arena: buffer) {
-  %o = index.constant 0 : offset
-  %o16 = index.constant 16 : offset
-  %hdr = buffer.view %meta[%o] : buffer -> view<4xi32>
-  %records = buffer.view %meta[%o16] : buffer -> view<16x9xi32>
-  %origins = buffer.view %table[%o] : buffer -> view<16x5xi64>
-  %span = kernel.workgroup.id<y> : index
-  %count = view.load %hdr[0] : view<4xi32> -> i32
-  %sp = index.cast %span : index to i32
-  %live = scalar.cmpi slt, %sp, %count : i32
-  scf.if %live {
-    %row32 = view.load %records[%span, 3] : view<16x9xi32> -> i32
-    %row_b = scalar.assume %row32 [range(%row32, 0, 15)] : i32
-    %row = index.cast %row_b : i32 to index
-    %start = view.load %records[%span, 1] : view<16x9xi32> -> i32
-    %pos = scalar.extui %start : i32 to i64
-    %r = view.load %origins[%row, 0] : view<16x5xi64> -> i64
-    %w = view.load %origins[%row, 1] : view<16x5xi64> -> i64
-    %frontier = view.load %origins[%row, 3] : view<16x5xi64> -> i64
-    %fork = scalar.cmpi ne, %r, %w : i64
-    %first = scalar.cmpi eq, %pos, %frontier : i64
-    %zero = scalar.constant 0 : i64
-    %history = scalar.cmpi ne, %pos, %zero : i64
-    %init = scalar.andi %fork, %first : i1
-    %copy = scalar.andi %init, %history : i1
-    scf.if %copy {
-      %reader = scalar.assume %r [range(%r, 0, 9223372036854775807)] : i64
-      %writer = scalar.assume %w [range(%w, 0, 9223372036854775807)] : i64
-      %ro = index.cast %reader : i64 to offset
-      %wo = index.cast %writer : i64 to offset
-      // 2502656 vectors of 16 bytes cover one recurrent region (storage.loom).
-      %from = buffer.view %arena[%ro] : buffer -> view<2506768x4xi32>
-      %to = buffer.view %arena[%wo] : buffer -> view<2506768x4xi32>
-      %group = kernel.workgroup.id<x> : index
-      %tid = kernel.workitem.id<x> : index
-      %wg = index.constant 256 : index
-      %begin = index.madd %group, %wg, %tid : index
-      %end = index.constant 2506768 : index
-      %step = index.constant 65536 : index
-      scf.for %i = [%begin to %end step %step] {
-        %data = vector.load %from[%i, 0] : view<2506768x4xi32> -> vector<4xi32>
-        vector.store %data, %to[%i, 0] : vector<4xi32>, view<2506768x4xi32>
-      }
-    }
-  }
+  %spans = index.constant 16 : index
+  %max_rows = index.constant 16 : index
+  %vec4_count = index.constant 2506768 : index
+  %zero = index.constant 0 : index
+  template.apply<@runtime.recurrent_fork>(%spans, %max_rows, %vec4_count, %zero, %zero, %meta, %table, %arena) : (index, index, index, index, index, buffer, buffer, buffer)
   kernel.return
 }
 

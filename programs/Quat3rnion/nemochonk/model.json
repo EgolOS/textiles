@@ -36,7 +36,9 @@
       "kind": "text",
       "version": 1,
       "components": {
-        "image": {"version": 1}
+        "image": {
+          "version": 1
+        }
       }
     }
   },
@@ -57,6 +59,7 @@
         "program/vision_control.loom"
       ],
       "libraries": [
+        "motif/recurrent_fork.loom",
         "program/llm.loom",
         "program/vision_stages.loom",
         "program/vision_encoder.loom"

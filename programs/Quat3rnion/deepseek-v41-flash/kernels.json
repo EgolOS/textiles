@@ -3,6 +3,7 @@
   "program_key": "source",
   "modules": [
     "linear/q4_k",
+    "linear/vq12",
     "norm_rope/mhc4",
     "moe/reduce"
   ]

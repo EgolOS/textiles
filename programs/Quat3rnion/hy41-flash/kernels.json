@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "program_key": "source",
+  "modules": [
+    "linear/q4_0",
+    "linear/lds12_ht5",
+    "linear/fp8_block",
+    "norm_rope/wht",
+    "moe/route_sort",
+    "runtime/recurrent_fork"
+  ]
+}
