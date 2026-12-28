@@ -16,6 +16,7 @@ from kernels.packers.lds12_ht5 import decode_ht12_np, make_ht12_codebook, make_h
 from kernels.packers.q4_0 import dequantize_q4_0_aligned, quantize_q4_0_aligned
 from kernels.packers.q4_k import q4k_decode_matrix, q4k_encode_matrix
 from kernels.packers.vq12 import dequantize_vq12_expert, pack_vq12_idx8, unpack_vq12_idx8
+from kernels.packers.vq13 import dequantize_vq13, pack_vq13_indices, unpack_vq13_indices
 
 
 class TestPackers(unittest.TestCase):
@@ -91,6 +92,19 @@ class TestPackers(unittest.TestCase):
         gains = rng.uniform(0.1, 1.0, size=(16,)).astype(np.float16)
         dec = dequantize_vq12_expert(words, gains, cb)
         self.assertEqual(dec.shape, (16, 256))
+        self.assertTrue(np.all(np.isfinite(dec)))
+
+    def test_vq13_pack_unpack_and_decode(self) -> None:
+        rng = np.random.default_rng(7)
+        idx = rng.integers(0, 8192, size=(2, 16, 4, 8), dtype=np.int32)
+        d_idx = pack_vq13_indices(idx)
+        self.assertEqual(d_idx.shape, (2, 16, 1, 13))
+        back = unpack_vq13_indices(d_idx)
+        np.testing.assert_array_equal(back, idx)
+        cb = rng.integers(-127, 128, size=(8192, 8), dtype=np.int8)
+        gains = rng.uniform(0.01, 0.2, size=(2, 16)).astype(np.float16)
+        dec = dequantize_vq13(d_idx, cb, gains)
+        self.assertEqual(dec.shape, (2, 16, 256))
         self.assertTrue(np.all(np.isfinite(dec)))
 
 

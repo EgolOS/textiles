@@ -1,6 +1,6 @@
 # Plug-and-Play Optimized Kernel Kit (`kernels/`)
 
-Status: **Draft / Phase 1–3 Wave 3 Verified on `gfx1151` (21 Ready Modules, 5/7 Programs Subscribed)**
+Status: **Draft / Phase 1–3 Wave 4 Verified on `gfx1151` (24 Ready Modules, 7/7 [100%] Programs Subscribed)**
 
 This document records the stock-take of kernels across all supported programs in
 `peonist-ai/textiles`, explains why a shared plug-and-play kernel kit is needed
@@ -158,22 +158,22 @@ Generalization must **never** sacrifice measured silicon throughput:
 ### Phase 2 — Unified Linear & Quantization Kit + Coupled Packers
 - [x] **2.1 Dense BF16/F16 WMMA `64×128 k64` template** (`kernels/linear/bf16_wmma.loom`, RDNA3 + RDNA4) + `kernels/packers/bf16_n16.py`
   - *Acceptance:* Verified on `gfx1151` via `loom-test --device=amdgpu` (`M=512, K=2048, N=2048`, `max_abs=0.0625, SNR=78.6 dB`) and `loom-benchmark --measure=dispatch_complete` (`294.5 us`, `14.58 TF/s` at small `M=512`).
-- [x] **2.2 Q4_0 & Q4_K decode/verify GEMV templates** (`kernels/linear/q4_0.loom`: `mt1` + `mt4`; `kernels/linear/q4_k.loom`: `ks4_2r` + `ks4_4r` + `p160_4r`) + coupled packers (`kernels/packers/q4_0.py`, `kernels/packers/q4_k.py`)
-  - *Acceptance:* Verified on `gfx1151` (`4096×4096`): `q4_0` `mt1`/`mt4` (`6.68e-5`/`7.06e-5`), `q4_k` `ks4_2r`/`ks4_4r`/`p160_4r` (`1.05e-4`/`5.15e-5`/`1.01e-4`), and live Halogen pilot onboarded on `Quat3rnion/deepseek-v41-flash` with **bitwise SHA-256 greedy parity**. Follow-up: add `T=5..16` WMMA16 variants + onboard `nemochonk`/`apertus`.
-- [x] **2.3 FP8 block-128 & Lattice/Codebook kit (`LDS12-HT5` `mt1`/`mt4`, `WHT128`, `VQ12` `clpr=4`, `FP8` K-split `1row`)** (`kernels/linear/fp8_block.loom`, `kernels/linear/lds12_ht5.loom`, `kernels/linear/vq12.loom`, `kernels/norm_rope/wht.loom`, `kernels/packers/fp8_blk.py`, `kernels/packers/lds12_ht5.py`, `kernels/packers/vq12.py`)
-  - *Acceptance:* Verified on `gfx1151`: `fp8_blk128_gemv_mt1` `max_abs=4.67e-5` (`183.9 us`, `91.4 GB/s`), `fp8_blk128_k4_1row` `max_abs=9.35e-5` (`116.51 us`, `144.4 GB/s` cold DRAM on `2048×8192`, `+58%`), `wht128_sign` `max_abs=1.79e-7`, `lds12_ht5` `mt1`/`mt4` (`3.96e-5`/`4.01e-5`), `vq12_down_dec` (`5.34e-5` across `4` experts `5120×2304`, 64 KiB LDS `clpr=4`). Live Halogen verified on `hy41-flash` and `deepseek-v41-flash`. Follow-up: add `VQ13`/`1MAD13` `clpr=4`.
+- [x] **2.2 Q4_0, Q4_K & Q8_1 / F16 activation quantization kit** (`kernels/linear/q4_0.loom`: `mt1`, `mt4`, `ggml_q4_0_gemv_r1`, `packed_q4_0_gemv_r1`; `kernels/linear/q4_k.loom`: `ks4_2r`, `ks4_4r`, `p160_4r`; `kernels/linear/q8_quant.loom`: `f32_to_q8_1`, `row_scale_f16`) + coupled packers (`q4_0.py`, `q4_k.py`)
+  - *Acceptance:* Verified on `gfx1151`: `q4_0` `mt1`/`mt4`/`ggml_r1`/`packed_r1` (`6.68e-5`/`7.06e-5`/`4.77e-5`/`5.72e-6`), `q4_k` `ks4_2r`/`ks4_4r`/`p160_4r` (`1.05e-4`/`5.15e-5`/`1.01e-4`), `q8_quant` (**BITWISE EXACT** `q8_diff=0` & `row_scale=EXACT`). Live Halogen verified on `deepseek-v41-flash`, `hy41-flash`, and `nemochonk` (13 `q4_linear_*` kernels deduplicated) plus `loom-opt` verified on `apertus-1-5-{8b,70b}`.
+- [x] **2.3 FP8 block-128 & Lattice/Codebook kit (`LDS12-HT5` `mt1`/`mt4`, `WHT128`, `VQ12` & `VQ13` `clpr=4`, `FP8` K-split `1row`)** (`kernels/linear/{fp8_block,lds12_ht5,vq12,vq13}.loom`, `kernels/norm_rope/wht.loom`, `kernels/packers/{fp8_blk,lds12_ht5,vq12,vq13}.py`)
+  - *Acceptance:* Verified on `gfx1151`: `fp8_blk128_gemv_mt1` `max_abs=4.67e-5` (`183.9 us`, `91.4 GB/s`), `fp8_blk128_k4_1row` `max_abs=9.35e-5` (`116.51 us`, `144.4 GB/s` cold DRAM on `2048×8192`, `+58%`), `wht128_sign` `max_abs=1.79e-7`, `lds12_ht5` `mt1`/`mt4` (`3.96e-5`/`4.01e-5`), `vq12_down_dec` (`5.34e-5`), `vq13_i8_lds_down_dec` (`2.37e-4`, `42.61 us` = `225.9 GB/s` on `4` experts `5120×2304`, 64 KiB LDS `clpr=4`). Live Halogen verified on `hy41-flash` and `deepseek-v41-flash`.
 - [x] **2.4 Standalone kernel test & microbench harness** (`kernels/tests/run_kernel_suite.py` + `tools/test-packers.py`)
   - *Acceptance:* Links canonical `kernels/**/*.loom` verbatim via `loom-test --library=... --device=amdgpu`, verifies numerical parity against `kernels/packers/`, and runs `loom-benchmark --measure=dispatch_complete`.
 
 ### Phase 3 — LLM Systems & Media Primitives
-- [x] **3.1 mHC4 Sinkhorn-Knopp gate projection** (`kernels/norm_rope/mhc4.loom`)
-  - *Acceptance:* Verified on `gfx1151` (`16×24`, 20 iters, 0 B LDS: `max_abs=1.19e-7`) and live Halogen pilot onboarded on `Quat3rnion/deepseek-v41-flash` (80+ launches/step, bitwise SHA-256 parity). Follow-up: composable Norm/RoPE epilogue bricks.
+- [x] **3.1 mHC4 Sinkhorn-Knopp & xIELU activations** (`kernels/norm_rope/mhc4.loom`, `kernels/norm_rope/xielu.loom`)
+  - *Acceptance:* Verified on `gfx1151`: `mhc4` (`16×24`, 20 iters, 0 B LDS: `max_abs=1.19e-7`, live Halogen verified on `deepseek-v41-flash`) and `xielu_f32` (`max_abs=1.91e-6`, exact Taylor `expm1` near zero; shared across `apertus-1-5-8b` and `apertus-1-5-70b`).
 - [x] **3.2 Routed MoE tiled histogram/scatter + weighted reduce** (`kernels/moe/route_sort.loom`, `kernels/moe/reduce.loom`)
   - *Acceptance:* Verified on `gfx1151` (`route_sort`: exact 128 groups + perm; `weighted_reduce`: `max_abs=0.00` **BITWISE EXACT**) and live Halogen pilot onboarded on `Quat3rnion/deepseek-v41-flash`. Follow-up: cold-SIMT + hot-WMMA dispatch split.
 - [x] **3.3 Attention Families — Gated DeltaNet (`GDN`) single-token recurrent step** (`kernels/attention/gdn_wy.loom`)
   - *Acceptance:* Verified on `gfx1151` (`8` heads × `128×128`: `state max_abs=5.96e-8`, `BF16 out max_abs=0.00` **BITWISE EXACT**) and onboarded onto `wenis/ace-music-v1-flash` (`@lm_gdn_scan_t1`, `-149` lines). Follow-up: MLA+DSA absorb/expand and GQA Split-K decode.
-- [x] **3.4 Runtime cache, logits & speculative proposer kit (`recurrent_fork`, `compact_active_rows`, `ngram6_match_ring`)** (`kernels/runtime/recurrent_fork.loom`, `kernels/runtime/compact_logits.loom`, `kernels/runtime/ngram6.loom`)
-  - *Acceptance:* All three verified **BITWISE EXACT** on `gfx1151` (including 65,536-entry ring wrap-around continuation hits on `ngram6_match_ring`), and `recurrent_fork` live Halogen verified on `Quat3rnion/hy41-flash` and `Quat3rnion/nemochonk`. Follow-up: dynamic-`nlive` compact verify, Engram `read_indirect`.
+- [x] **3.4 Runtime cache, logits & speculative proposer kit (`recurrent_fork`, `compact_active_rows`, `ngram6_search_ring` / `ngram6_match_ring`)** (`kernels/runtime/{recurrent_fork,compact_logits,ngram6}.loom`)
+  - *Acceptance:* All three verified **BITWISE EXACT** on `gfx1151` (including 65,536-entry ring wrap-around continuation hits on `ngram6`), `recurrent_fork` live Halogen verified on `hy41-flash` and `nemochonk`, and `ngram6_search_ring` live Halogen verified on `hy41-flash` (`@hy41_ngram_propose_s6`).
 
 ---
 
@@ -187,42 +187,47 @@ Measured on AMD Strix Halo (`gfx1151`, `loom-test --device=amdgpu`, `loom-benchm
 | --- | --- | --- | --- | --- | --- |
 | `linear/bf16_wmma` | `@linear.bf16_wmma_64x128_k64` | `512×2048×2048` BF16+bias | PASS (`max_abs=0.0625`, `SNR=78.6 dB`) | `294.5 us` (`14.58 TF/s`) | 27 KB LDS, 4 waves/WG (2 WGs/CU), RDNA3+RDNA4 |
 | `linear/q4_0` | `@linear.q4_0_gemv_mt1` / `mt4` | `4096×4096`, `T=1` / `T=4` | PASS (`6.68e-5` / `7.06e-5`) | `22.76 us` (`416.0 GB/s`, `mt1`) | 0 B LDS; 3×9.5 MB fits 32 MB MALL |
+| `linear/q4_0` | `@linear.ggml_q4_0_gemv_r1` / `packed_q4_0_gemv_r1` | `24×3072` / `256×3072` | PASS (`4.77e-5` / `5.72e-6`) | — | GGML 18B & split-`d`/`w` Q4_0 (`nemochonk` 13 kernels) |
 | `linear/q4_k` | `@linear.q4_k_gemv_ks4_2r` / `ks4_4r` | `4096×4096`, `T=1` | PASS (`1.05e-4` / `5.15e-5`) | `35.61 us` (`265.9 GB/s`, `2r`) | 32–64 B LDS intra-WG Split-K (0 extra launches) |
 | `linear/q4_k` | `@linear.q4_k_gemv_p160_4r` | `4096×4096`, `T=1` | PASS (`max_abs=1.01e-4`) | `43.09 us` (`219.8 GB/s`) | 0 B LDS persistent 160-WG `lm_head` |
+| `linear/q8_quant` | `@quant.f32_to_q8_1` / `@quant.row_scale_f16` | `4×1024` F32 | PASS (**EXACT**: `q8_diff=0`, `row_scale=EXACT`) | — | Shared across `apertus-1-5-8b` & `apertus-1-5-70b` |
 | `linear/fp8_block` | `@linear.fp8_blk128_gemv_mt1` | `4096×4096`, `T=1` | PASS (`max_abs=4.67e-5`) | `183.9 us` (`91.4 GB/s`) | 0 B LDS ALU E4M3FN; 3×16.8 MB cold DRAM |
 | `linear/fp8_block` | `@linear.fp8_blk128_k4_1row` | `2048×8192`, `T=1` | PASS (`max_abs=9.35e-5`) | `116.51 us` (`144.4 GB/s`) | 0 B LDS 4-wave K-split 1-row (`+58%` over `mt1`) |
 | `norm_rope/wht` | `@transform.wht128_sign` | `4096`, `T=1` | PASS (`max_abs=1.79e-7`) | — | Wave32 XOR shuffle + 512 B LDS |
+| `norm_rope/xielu` | `@activation.xielu_f32` | `4×1024` F32 | PASS (`max_abs=1.91e-6`) | — | Taylor `expm1` near zero; shared across Apertus 8B & 70B |
 | `linear/lds12_ht5` | `@linear.lds12_ht5_gemv_mt1` / `mt4` | `4096×4096`, `T=1` / `T=4` | PASS (`3.96e-5` / `4.01e-5`) | `40.84 us` (`258.4 GB/s`, `mt1`) | 16 KB LDS 12-bit Viterbi Gaussian codebook |
 | `linear/vq12` | `@linear.vq12_down_dec` | `4` experts × `5120×2304` | PASS (`max_abs=5.34e-5`) | — | 64 KiB LDS `4096×8xf16` codebook, `clpr=4`, 1024 th/WG |
+| `linear/vq13` | `@linear.vq13_i8_lds_down_dec` | `4` experts × `5120×2304` | PASS (`max_abs=2.37e-4`) | `42.61 us` (`225.9 GB/s`) | 64 KiB LDS `8192×8xi8` codebook, `clpr=4`, 1024 th/WG |
 | `norm_rope/mhc4` | `@mhc4.split_sinkhorn` | `16×24`, `20` iters | PASS (`max_abs=1.19e-7`) | — | 0 B LDS wave32 XOR-shuffle Sinkhorn |
 | `moe/route_sort` | `@moe.route_sort_tiled` | `128` experts, `tile_m=16`, `1024` pairs | PASS (`128` groups, exact perm) | — | 4 KB LDS histogram + tiled group scatter |
 | `moe/reduce` | `@moe.weighted_reduce` | `T=4, R=6, H=1024` + shared | PASS (**BITWISE EXACT**, `0.00`) | — | 0 B LDS format-agnostic top-k reduce |
 | `attention/gdn_wy` | `@attention.gdn_step_d128_bf16` | `8` heads × `128×128` BF16 | PASS (`state 5.96e-8`, `out 0.00`) | — | 1 KB LDS Gated DeltaNet recurrent step |
 | `runtime/recurrent_fork` | `@runtime.recurrent_fork` | `4` slots × `1024 B`, skip `[16,24)` | PASS (**BITWISE EXACT**) | — | Verifies non-spec skip + spec full copy |
 | `runtime/compact_logits` | `@runtime.compact_active_rows` | `T=32, H=512`, `active=5` | PASS (**BITWISE EXACT**) | — | Vectorized active-row gather before `lm_head` |
-| `runtime/ngram6` | `@runtime.ngram6_match_ring` | `65,536`-entry ring, wrap-around | PASS (**BITWISE EXACT**) | — | Rolling 6-gram proposer; exact 5-token hit past wrap |
+| `runtime/ngram6` | `@runtime.ngram6_search_ring` / `match_ring` | `65,536`-entry ring, wrap-around | PASS (**BITWISE EXACT**) | — | Rolling 6-gram proposer; exact 5-token hit past wrap |
 
-### Paired Live Halogen Multi-Program Migrations (5 of 7 Programs Subscribed, `-1,768` IR Lines Deduplicated)
+### Paired Live Halogen Multi-Program Migrations (**7 of 7 Programs [100%] Subscribed**, `-3,022` IR Lines Deduplicated)
 
-| Program | Kernel-Kit Modules Onboarded | Kernels Migrated | IR Lines Removed | Live Halogen `0.24.2` Parity (`origin/main` vs `feat/kernel-kit`) |
+| Program | Kernel-Kit Modules Onboarded | Kernels Migrated | IR Lines Removed | Verification (`origin/main` vs `feat/kernel-kit`) |
 | --- | --- | ---: | ---: | --- |
 | `wenis/moss-soundeffect-v2` | 7 upstream `motif/*` | 7 (baseline) | `0` | Zero-byte baseline onboarding (`check.sh` PASS) |
-| `Quat3rnion/deepseek-v41-flash` | `linear/q4_k`, `linear/vq12`, `norm_rope/mhc4`, `moe/reduce` | 7 | `-755` | **2/2 BITWISE SHA-256 EXACT** (`greedy_math` `85ba5611003c2beb`, `greedy_code` `fbd348fba8c444a7`) |
-| `Quat3rnion/hy41-flash` | `linear/q4_0`, `linear/lds12_ht5`, `linear/fp8_block`, `norm_rope/wht`, `moe/route_sort`, `runtime/recurrent_fork` | 9 | `-826` | **4/4 BITWISE SHA-256 EXACT** (`greedy_code` `29.89 → 30.20 tok/s`, `prefix_a` `24.40 → 24.95`, `prefix_b` `25.55 → 26.03`) |
+| `Quat3rnion/deepseek-v41-flash` | `linear/q4_k`, `linear/vq12`, `linear/vq13`, `norm_rope/mhc4`, `moe/reduce` | 8 | `-874` | **3/3 BITWISE SHA-256 EXACT** (`greedy_code` `23.01 → 25.26`, `ngram_edit` `22.18 → 25.00 tok/s`) |
+| `Quat3rnion/hy41-flash` | `linear/q4_0`, `linear/lds12_ht5`, `linear/fp8_block`, `norm_rope/wht`, `moe/route_sort`, `runtime/recurrent_fork`, `runtime/ngram6` | 10 | `-938` | **3/3 BITWISE SHA-256 EXACT** (`greedy_code` `29.72 → 30.11`, `ngram_edit` `29.95 → 30.62 tok/s`) |
+| `Quat3rnion/nemochonk` | `runtime/recurrent_fork`, `linear/q4_0` | 14 | `-761` | **3/3 BITWISE SHA-256 EXACT** (`greedy_code` `114.59 → 114.32 tok/s`) |
+| `EgolOS/apertus-1-5-8b` | `linear/q8_quant`, `norm_rope/xielu` | 3 | `-150` | `loom-opt` PASS + `gfx1151` `loom-test` exact (`q8_diff=0`, `row_scale=EXACT`, `xielu=1.91e-6`) |
+| `EgolOS/apertus-1-5-70b` | `linear/q8_quant`, `norm_rope/xielu` | 3 | `-150` | `loom-opt` PASS + `gfx1151` `loom-test` exact (`q8_diff=0`, `row_scale=EXACT`, `xielu=1.91e-6`) |
 | `wenis/ace-music-v1-flash` | `attention/gdn_wy` | 1 | `-149` | `gdn_wy` verified bitwise-exact BF16 output on `gfx1151` (`loom-test`) |
-| `Quat3rnion/nemochonk` | `runtime/recurrent_fork` | 1 | `-38` | **4/4 BITWISE SHA-256 EXACT** (`greedy_code` `114.88 → 115.14 tok/s`, `prefix_a` `85.73 → 85.80`, `prefix_b` `76.71 → 76.87`) |
 
-Detailed paired A/B on `frame` (`gfx1151`, stock `ghcr.io/peonist-ai/halogen-flash-server:0.24.2`, stock 110 GB pool, NO memory wrapper, identical weights, `temperature=0.0, seed=42, max_tokens=96`):
+Detailed Wave 4 paired A/B on `frame` (`gfx1151`, stock `ghcr.io/peonist-ai/halogen-flash-server:0.24.2`, stock 110 GB pool, NO memory wrapper, identical weights, `temperature=0.0, seed=42, max_tokens=96`):
 
 | Program | Prompt | `origin/main` | `feat/kernel-kit` | Speed Delta | Greedy SHA-256 Parity |
 | --- | --- | ---: | ---: | ---: | --- |
-| `deepseek-v41-flash` | `greedy_math` (cold) | `4.66 tok/s` | `4.51 tok/s` | `-3.2%` | **EXACT** (`85ba5611003c2beb`) |
-| `deepseek-v41-flash` | `greedy_code` (warm) | `23.97 tok/s` | `23.38 tok/s` | `-2.5%` | **EXACT** (`fbd348fba8c444a7`) |
-| `hy41-flash` | `greedy_math` (cold) | `5.06 tok/s` | `6.21 tok/s` | `+22.7%` | **EXACT** (`913d37ceb8c8a1b3`) |
-| `hy41-flash` | `greedy_code` (warm) | `29.89 tok/s` | `30.20 tok/s` | `+1.0%` | **EXACT** (`2fde5d046071e063`) |
-| `hy41-flash` | `prefix_a` | `24.40 tok/s` | `24.95 tok/s` | `+2.3%` | **EXACT** (`0d311196ecd1c1b1`) |
-| `hy41-flash` | `prefix_b` | `25.55 tok/s` | `26.03 tok/s` | `+1.9%` | **EXACT** (`071b4087f49ca0ae`) |
-| `nemochonk` | `greedy_math` (cold) | `8.28 tok/s` | `11.43 tok/s` | `+38.0%` | **EXACT** (`f83c345ecfed353e`) |
-| `nemochonk` | `greedy_code` (warm) | `114.88 tok/s` | `115.14 tok/s` | `+0.2%` | **EXACT** (`85903d21e8f0ec62`) |
-| `nemochonk` | `prefix_a` | `85.73 tok/s` | `85.80 tok/s` | `+0.1%` | **EXACT** (`bcc13f614bce88fd`) |
-| `nemochonk` | `prefix_b` | `76.71 tok/s` | `76.87 tok/s` | `+0.2%` | **EXACT** (`3179b890da4d9d2e`) |
+| `deepseek-v41-flash` | `greedy_math` (cold) | `3.19 tok/s` | `4.62 tok/s` | `+44.8%` | **EXACT** (`85ba5611003c2beb`) |
+| `deepseek-v41-flash` | `greedy_code` (warm) | `23.01 tok/s` | `25.26 tok/s` | `+9.8%` | **EXACT** (`fbd348fba8c444a7`) |
+| `deepseek-v41-flash` | `ngram_edit` | `22.18 tok/s` | `25.00 tok/s` | `+12.7%` | **EXACT** (`668f8b830a8f764b`) |
+| `hy41-flash` | `greedy_math` (cold) | `4.95 tok/s` | `6.07 tok/s` | `+22.6%` | **EXACT** (`913d37ceb8c8a1b3`) |
+| `hy41-flash` | `greedy_code` (warm) | `29.72 tok/s` | `30.11 tok/s` | `+1.3%` | **EXACT** (`2fde5d046071e063`) |
+| `hy41-flash` | `ngram_edit` | `29.95 tok/s` | `30.62 tok/s` | `+2.2%` | **EXACT** (`2df6a0b56eee204f`) |
+| `nemochonk` | `greedy_math` (cold) | `8.27 tok/s` | `8.03 tok/s` | `-2.9%` | **EXACT** (`f83c345ecfed353e`) |
+| `nemochonk` | `greedy_code` (warm) | `114.59 tok/s` | `114.32 tok/s` | `-0.2%` | **EXACT** (`85903d21e8f0ec62`) |
+| `nemochonk` | `ngram_edit` | `111.22 tok/s` | `108.25 tok/s` | `-2.7%` | **EXACT** (`503e64d02ea4938c`) |

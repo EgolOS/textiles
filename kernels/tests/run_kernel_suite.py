@@ -36,6 +36,7 @@ from kernels.packers.lds12_ht5 import (
 from kernels.packers.q4_0 import dequantize_q4_0_aligned, quantize_q4_0_aligned
 from kernels.packers.q4_k import q4k_decode_matrix, q4k_encode_matrix
 from kernels.packers.vq12 import dequantize_vq12_expert, pack_vq12_idx8
+from kernels.packers.vq13 import dequantize_vq13, pack_vq13_indices
 
 
 def gen_bf16_wmma_case(work: Path) -> dict:
@@ -1178,6 +1179,296 @@ def merge_for_benchmark(harness: Path, libraries: list[Path], out_path: Path) ->
     return out_path
 
 
+def gen_wave4_case(work: Path) -> dict:
+    # 1. VQ13 i8 LDS down-proj (4 experts, M=5120, K=2304 -> K_blk64=36, K_sb256=9, pairs=4)
+    rng = np.random.default_rng(401)
+    n_exp, M_v, K_blk64, K_sb256, pairs_v = 4, 5120, 36, 9, 4
+    K_v = K_blk64 * 64
+    cb13 = rng.integers(-64, 65, size=(8192, 8), dtype=np.int8)
+    idx13 = rng.integers(0, 8192, size=(n_exp, M_v, K_blk64, 8), dtype=np.int32)
+    d_idx13 = pack_vq13_indices(idx13)
+    gains13 = rng.uniform(0.01, 0.08, size=(n_exp, M_v)).astype(np.float16)
+    ids13 = np.array([2, 0, 3, 1], dtype=np.int32)
+    mid13 = rng.normal(0.0, 0.25, size=(pairs_v, K_v)).astype(np.float32)
+    w13 = dequantize_vq13(d_idx13, cb13, gains13)  # [n_exp, M_v, K_v]
+    ref_vq13 = np.stack([(mid13[p] @ w13[ids13[p]].T) for p in range(pairs_v)], axis=0).astype(np.float32)
+
+    np.save(work / "w4_vq13_ids.npy", ids13)
+    np.save(work / "w4_vq13_mid.npy", mid13.reshape(-1))
+    np.save(work / "w4_vq13_cb.npy", cb13.reshape(-1))
+    np.save(work / "w4_vq13_idx.npy", d_idx13.reshape(-1))
+    np.save(work / "w4_vq13_gains.npy", gains13.view(np.int8).reshape(-1))
+
+    # 2. Q8_1 activation quantizer + row_scale_f16 (4 x 1024)
+    q_rows, q_width = 4, 1024
+    x_q8 = rng.normal(0.0, 2.0, size=(q_rows, q_width)).astype(np.float32)
+    x_q8[1, :32] = 0.0  # zero block edge case
+    x_q8[2, 0] = 20000.0  # triggers power-of-two scaling in row_scale_f16 (20000 > 2^13=8192)
+    x_q8_g = x_q8.reshape(q_rows, q_width // 32, 32)
+    amax = np.max(np.abs(x_q8_g), axis=-1)
+    d_q8 = amax / 127.0
+    nz = amax != 0.0
+    q_ref = np.where(nz[..., None], np.round(x_q8_g / np.where(nz[..., None], d_q8[..., None], 1.0)), 0.0).astype(np.int8)
+    d_ref = d_q8.astype(np.float16).astype(np.float32)
+    sum_ref = np.sum(q_ref.astype(np.int32), axis=-1).astype(np.float32)
+    meta_ref = np.stack([d_ref, sum_ref], axis=-1).astype(np.float32)
+
+    # row_scale_f16 reference
+    rmax = np.max(np.abs(x_q8), axis=-1)
+    bits = rmax.view(np.int32)
+    biased = (bits >> 23) & 255
+    e = np.clip((biased - 127) - 13, 0, 100)
+    sc_ref = ((127 - e) << 23).astype(np.int32).view(np.float32)
+    inv_ref = ((127 + e) << 23).astype(np.int32).view(np.float32)
+    x16_ref = (x_q8 * sc_ref[:, None]).astype(np.float16)
+
+    np.save(work / "w4_x_q8.npy", x_q8.reshape(-1))
+
+    # 3. xIELU (4 x 1024)
+    x_xi = np.linspace(-6.0, 6.0, q_rows * q_width, dtype=np.float32).reshape(q_rows, q_width)
+    x_xi[0, :64] = np.linspace(-0.04, 0.04, 64, dtype=np.float32)  # straddles |x| < 1/32 Taylor branch
+    an, ap, bt, eps = 0.8, 0.35, 0.5, -1e-6
+    pos = ap * x_xi * x_xi + bt * x_xi
+    xmin = np.minimum(x_xi, eps)
+    neg = (np.expm1(xmin) - x_xi) * an + bt * x_xi
+    xi_ref = np.where(x_xi > 0.0, pos, neg).astype(np.float32)
+    np.save(work / "w4_x_xi.npy", x_xi.reshape(-1))
+
+    # 4. GGML 18-byte Q4_0 r1 (M=24, K=3072 -> K_blk1024=3)
+    M_g, K_g = 24, 3072
+    x_g = rng.normal(0.0, 0.5, size=(K_g,)).astype(np.float32)
+    # Build raw 18-byte GGML Q4_0 blocks [M_g, K_g/32, 18] int8
+    g_scales = rng.uniform(0.02, 0.2, size=(M_g, K_g // 32)).astype(np.float16)
+    g_lo = rng.integers(0, 16, size=(M_g, K_g // 32, 16), dtype=np.uint8)
+    g_hi = rng.integers(0, 16, size=(M_g, K_g // 32, 16), dtype=np.uint8)
+    g_raw = np.empty((M_g, K_g // 32, 18), dtype=np.uint8)
+    g_raw[:, :, :2] = g_scales.view(np.uint8).reshape(M_g, K_g // 32, 2)
+    g_raw[:, :, 2:] = g_lo | (g_hi << 4)
+    g_vals = np.concatenate([g_lo.astype(np.float32) - 8.0, g_hi.astype(np.float32) - 8.0], axis=-1)
+    g_w = (g_vals * g_scales.astype(np.float32)[:, :, None]).reshape(M_g, K_g)
+    ref_ggml = (g_w @ x_g).astype(np.float32)
+    np.save(work / "w4_ggml_x.npy", x_g)
+    np.save(work / "w4_ggml_w.npy", g_raw.view(np.int8).reshape(-1))
+
+    # 5. Packed split-d/w Q4_0 r1 (M=256, step_b=16, end=3 -> K=3072)
+    M_p, step_b, end_p = 256, 16, 3
+    step_w = step_b * 4
+    w_rows = M_p * end_p * step_w
+    d_tail = M_p * end_p * step_b
+    # Pack codes [M_p, end_p, step_b, 4, 8] -> [w_rows, 8] uint8, scales [M_p, end_p, step_b, 2] f16
+    p_lo0 = rng.integers(0, 16, size=(M_p, end_p, step_b, 4, 4), dtype=np.uint8)
+    p_hi0 = rng.integers(0, 16, size=(M_p, end_p, step_b, 4, 4), dtype=np.uint8)
+    p_lo1 = rng.integers(0, 16, size=(M_p, end_p, step_b, 4, 4), dtype=np.uint8)
+    p_hi1 = rng.integers(0, 16, size=(M_p, end_p, step_b, 4, 4), dtype=np.uint8)
+    p_codes = np.concatenate([p_lo0 | (p_hi0 << 4), p_lo1 | (p_hi1 << 4)], axis=-1).reshape(w_rows, 8)
+    p_scales = rng.uniform(0.02, 0.2, size=(M_p, end_p, step_b, 2)).astype(np.float16)
+    p_buf = np.concatenate([p_codes.reshape(-1), p_scales.view(np.uint8).reshape(-1)])
+    # Input x viewed as [end_p, 2, step_b, 2, 4, 4] f32
+    x_p = x_g.reshape(end_p, 2, step_b, 2, 4, 4)
+    # Reconstruct dot product
+    v0_w = np.concatenate([p_lo0.astype(np.float32) - 8.0, p_hi0.astype(np.float32) - 8.0], axis=-1)  # [M,end,sb,4,8]
+    v1_w = np.concatenate([p_lo1.astype(np.float32) - 8.0, p_hi1.astype(np.float32) - 8.0], axis=-1)
+    x0 = np.concatenate([x_p[:, 0, :, 0, :, :], x_p[:, 0, :, 1, :, :]], axis=-1)  # [end,sb,4,8]
+    x1 = np.concatenate([x_p[:, 1, :, 0, :, :], x_p[:, 1, :, 1, :, :]], axis=-1)
+    dot0 = np.sum(v0_w * x0[None, ...], axis=(-2, -1)) * p_scales[..., 0].astype(np.float32)
+    dot1 = np.sum(v1_w * x1[None, ...], axis=(-2, -1)) * p_scales[..., 1].astype(np.float32)
+    ref_packed = np.sum(dot0 + dot1, axis=(-2, -1)).astype(np.float32)
+    np.save(work / "w4_packed_w.npy", p_buf.view(np.int8))
+
+    xq_bytes = q_rows * q_width + q_rows * (q_width // 32) * 8
+    loom = f"""
+amdgpu.target<gfx11-generic> @test_w4_w32 {{subgroup_size = 32}}
+
+template.decl @linear.vq13_i8_lds_down_dec(%pairs: index, %n_exp: index, %M_out: index, %K_blk64: index, %K_sb256: index, %round_bf16: i1, %ids: buffer, %mid: buffer, %codebook: buffer, %d_idx: buffer, %d_gains: buffer, %out: buffer)
+template.decl @quant.f32_to_q8_1(%rows: index, %width: index, %x: buffer, %xq: buffer)
+template.decl @quant.row_scale_f16(%rows: index, %k: index, %x: buffer, %scales: buffer, %x16: buffer)
+template.decl @activation.xielu_f32(%tokens: index, %n: index, %f: buffer, %alpha_n: f32, %alpha_p: f32, %beta: f32, %eps: f32)
+template.decl @linear.ggml_q4_0_gemv_r1(%M: index, %K_blk1024: index, %input: buffer, %weights: buffer, %out: buffer)
+template.decl @linear.packed_q4_0_gemv_r1(%M: index, %step_b: index, %end: index, %input: buffer, %weights: buffer, %out: buffer)
+
+kernel.def target(@test_w4_w32) @test_vq13() {{
+  %wg = index.constant {M_v // 256} : index
+  %pr = index.constant {pairs_v} : index
+  %c1 = index.constant 1 : index
+  %th = index.constant 1024 : index
+  kernel.launch.config workgroups(%wg, %pr, %c1) workgroup_size(%th, %c1, %c1) : index
+}} launch(%ids: buffer, %mid: buffer, %cb: buffer, %d_idx: buffer, %d_gains: buffer, %out: buffer) {{
+  %pr = index.constant {pairs_v} : index
+  %ne = index.constant {n_exp} : index
+  %mo = index.constant {M_v} : index
+  %kb = index.constant {K_blk64} : index
+  %ks = index.constant {K_sb256} : index
+  %rb = scalar.constant false : i1
+  template.apply<@linear.vq13_i8_lds_down_dec>(%pr, %ne, %mo, %kb, %ks, %rb, %ids, %mid, %cb, %d_idx, %d_gains, %out) : (index, index, index, index, index, i1, buffer, buffer, buffer, buffer, buffer, buffer)
+  kernel.return
+}}
+
+kernel.def @test_q8_quant() {{
+  %wgs = index.constant 1 : index
+  %rows = index.constant {q_rows} : index
+  %c1 = index.constant 1 : index
+  %th = index.constant 64 : index
+  kernel.launch.config workgroups(%wgs, %rows, %c1) workgroup_size(%th, %c1, %c1) : index
+}} launch(%x: buffer, %xq: buffer) {{
+  %rows = index.constant {q_rows} : index
+  %w = index.constant {q_width} : index
+  template.apply<@quant.f32_to_q8_1>(%rows, %w, %x, %xq) : (index, index, buffer, buffer)
+  kernel.return
+}}
+
+kernel.def @test_row_scale() {{
+  %rows = index.constant {q_rows} : index
+  %c1 = index.constant 1 : index
+  %th = index.constant 256 : index
+  kernel.launch.config workgroups(%rows, %c1, %c1) workgroup_size(%th, %c1, %c1) : index
+}} launch(%x: buffer, %scales: buffer, %x16: buffer) {{
+  %rows = index.constant {q_rows} : index
+  %k = index.constant {q_width} : index
+  template.apply<@quant.row_scale_f16>(%rows, %k, %x, %scales, %x16) : (index, index, buffer, buffer, buffer)
+  kernel.return
+}}
+
+kernel.def @test_xielu() {{
+  %toks = index.constant {q_rows} : index
+  %c1 = index.constant 1 : index
+  %th = index.constant 256 : index
+  kernel.launch.config workgroups(%toks, %c1, %c1) workgroup_size(%th, %c1, %c1) : index
+}} launch(%f: buffer) {{
+  %toks = index.constant {q_rows} : index
+  %n = index.constant {q_width} : index
+  %an = scalar.constant {an} : f32
+  %ap = scalar.constant {ap} : f32
+  %bt = scalar.constant {bt} : f32
+  %ep = scalar.constant {eps} : f32
+  template.apply<@activation.xielu_f32>(%toks, %n, %f, %an, %ap, %bt, %ep) : (index, index, buffer, f32, f32, f32, f32)
+  kernel.return
+}}
+
+kernel.def @test_ggml_q4() {{
+  %m = index.constant {M_g} : index
+  %c1 = index.constant 1 : index
+  %th = index.constant 128 : index
+  kernel.launch.config workgroups(%m, %c1, %c1) workgroup_size(%th, %c1, %c1) : index
+}} launch(%x: buffer, %w: buffer, %y: buffer) {{
+  %m = index.constant {M_g} : index
+  %kb = index.constant {K_g // 1024} : index
+  template.apply<@linear.ggml_q4_0_gemv_r1>(%m, %kb, %x, %w, %y) : (index, index, buffer, buffer, buffer)
+  kernel.return
+}}
+
+kernel.def @test_packed_q4() {{
+  %m = index.constant {M_p} : index
+  %c1 = index.constant 1 : index
+  %th = index.constant {step_b * 4} : index
+  kernel.launch.config workgroups(%m, %c1, %c1) workgroup_size(%th, %c1, %c1) : index
+}} launch(%x: buffer, %w: buffer, %y: buffer) {{
+  %m = index.constant {M_p} : index
+  %sb = index.constant {step_b} : index
+  %en = index.constant {end_p} : index
+  template.apply<@linear.packed_q4_0_gemv_r1>(%m, %sb, %en, %x, %w, %y) : (index, index, index, buffer, buffer, buffer)
+  kernel.return
+}}
+
+check.case public @test_vq13_parity {{
+  %ids = check.file.read.npy path("{work / 'w4_vq13_ids.npy'}") : tensor<{pairs_v}xi32>
+  %mid = check.file.read.npy path("{work / 'w4_vq13_mid.npy'}") : tensor<{pairs_v * K_v}xf32>
+  %cb = check.file.read.npy path("{work / 'w4_vq13_cb.npy'}") : tensor<{8192 * 8}xi8>
+  %idx = check.file.read.npy path("{work / 'w4_vq13_idx.npy'}") : tensor<{d_idx13.size}xi32>
+  %gn = check.file.read.npy path("{work / 'w4_vq13_gains.npy'}") : tensor<{gains13.nbytes}xi8>
+  %o = check.generate.fill value(0.0) : tensor<{pairs_v * M_v}xf32>
+  kernel.launch @test_vq13(%ids, %mid, %cb, %idx, %gn, %o) : (tensor<{pairs_v}xi32>, tensor<{pairs_v * K_v}xf32>, tensor<{8192 * 8}xi8>, tensor<{d_idx13.size}xi32>, tensor<{gains13.nbytes}xi8>, tensor<{pairs_v * M_v}xf32>)
+  check.file.write.npy value(%o) path("w4_vq13_out.npy") mode(always) : tensor<{pairs_v * M_v}xf32>
+  check.return
+}}
+
+check.case public @test_q8_and_scale_parity {{
+  %x = check.file.read.npy path("{work / 'w4_x_q8.npy'}") : tensor<{q_rows * q_width}xf32>
+  %xq = check.generate.fill value(0) : tensor<{xq_bytes}xi8>
+  %sc = check.generate.fill value(0.0) : tensor<{q_rows * 2}xf32>
+  %x16 = check.generate.fill value(0) : tensor<{q_rows * q_width * 2}xi8>
+  kernel.launch @test_q8_quant(%x, %xq) : (tensor<{q_rows * q_width}xf32>, tensor<{xq_bytes}xi8>)
+  kernel.launch @test_row_scale(%x, %sc, %x16) : (tensor<{q_rows * q_width}xf32>, tensor<{q_rows * 2}xf32>, tensor<{q_rows * q_width * 2}xi8>)
+  check.file.write.npy value(%xq) path("w4_xq.npy") mode(always) : tensor<{xq_bytes}xi8>
+  check.file.write.npy value(%sc) path("w4_sc.npy") mode(always) : tensor<{q_rows * 2}xf32>
+  check.file.write.npy value(%x16) path("w4_x16.npy") mode(always) : tensor<{q_rows * q_width * 2}xi8>
+  check.return
+}}
+
+check.case public @test_xielu_parity {{
+  %f = check.file.read.npy path("{work / 'w4_x_xi.npy'}") : tensor<{q_rows * q_width}xf32>
+  kernel.launch @test_xielu(%f) : (tensor<{q_rows * q_width}xf32>)
+  check.file.write.npy value(%f) path("w4_xi_out.npy") mode(always) : tensor<{q_rows * q_width}xf32>
+  check.return
+}}
+
+check.case public @test_q4_variants_parity {{
+  %x = check.file.read.npy path("{work / 'w4_ggml_x.npy'}") : tensor<{K_g}xf32>
+  %wg = check.file.read.npy path("{work / 'w4_ggml_w.npy'}") : tensor<{g_raw.size}xi8>
+  %yg = check.generate.fill value(0.0) : tensor<{M_g}xf32>
+  %wp = check.file.read.npy path("{work / 'w4_packed_w.npy'}") : tensor<{p_buf.size}xi8>
+  %yp = check.generate.fill value(0.0) : tensor<{M_p}xf32>
+  kernel.launch @test_ggml_q4(%x, %wg, %yg) : (tensor<{K_g}xf32>, tensor<{g_raw.size}xi8>, tensor<{M_g}xf32>)
+  kernel.launch @test_packed_q4(%x, %wp, %yp) : (tensor<{K_g}xf32>, tensor<{p_buf.size}xi8>, tensor<{M_p}xf32>)
+  check.file.write.npy value(%yg) path("w4_ggml_y.npy") mode(always) : tensor<{M_g}xf32>
+  check.file.write.npy value(%yp) path("w4_packed_y.npy") mode(always) : tensor<{M_p}xf32>
+  check.return
+}}
+
+check.case public @bench_vq13_case {{
+  %ids = check.file.read.npy path("{work / 'w4_vq13_ids.npy'}") : tensor<{pairs_v}xi32>
+  %mid = check.file.read.npy path("{work / 'w4_vq13_mid.npy'}") : tensor<{pairs_v * K_v}xf32>
+  %cb = check.file.read.npy path("{work / 'w4_vq13_cb.npy'}") : tensor<{8192 * 8}xi8>
+  %idx = check.file.read.npy path("{work / 'w4_vq13_idx.npy'}") : tensor<{d_idx13.size}xi32>
+  %gn = check.file.read.npy path("{work / 'w4_vq13_gains.npy'}") : tensor<{gains13.nbytes}xi8>
+  %o = check.generate.fill value(0.0) : tensor<{pairs_v * M_v}xf32>
+  kernel.launch @test_vq13(%ids, %mid, %cb, %idx, %gn, %o) : (tensor<{pairs_v}xi32>, tensor<{pairs_v * K_v}xf32>, tensor<{8192 * 8}xi8>, tensor<{d_idx13.size}xi32>, tensor<{gains13.nbytes}xi8>, tensor<{pairs_v * M_v}xf32>)
+  check.return
+}}
+
+check.benchmark<@bench_vq13_case> @bench_vq13 {{}}
+"""
+    p = work / "test_wave4.loom"
+    p.write_text(loom, encoding="utf-8")
+
+    def verify() -> str:
+        e_vq13 = float(np.max(np.abs(np.load(work / "w4_vq13_out.npy").reshape(pairs_v, M_v) - ref_vq13)))
+        xq_raw = np.load(work / "w4_xq.npy")
+        got_q = xq_raw[: q_rows * q_width].reshape(q_rows, q_width // 32, 32)
+        got_m = xq_raw[q_rows * q_width :].view(np.float32).reshape(q_rows, q_width // 32, 2)
+        q_diff = int(np.max(np.abs(got_q.astype(np.int32) - q_ref.astype(np.int32))))
+        e_m0 = float(np.max(np.abs(got_m[..., 0] - meta_ref[..., 0])))
+        got_sc = np.load(work / "w4_sc.npy").reshape(q_rows, 2)
+        got_x16 = np.load(work / "w4_x16.npy").view(np.float16).reshape(q_rows, q_width)
+        assert np.array_equal(got_sc[:, 0], sc_ref) and np.array_equal(got_sc[:, 1], inv_ref), "row_scale mismatch"
+        assert np.array_equal(got_x16, x16_ref), "row_scale x16 mismatch"
+        e_xi = float(np.max(np.abs(np.load(work / "w4_xi_out.npy").reshape(q_rows, q_width) - xi_ref)))
+        e_ggml = float(np.max(np.abs(np.load(work / "w4_ggml_y.npy") - ref_ggml)))
+        e_pack = float(np.max(np.abs(np.load(work / "w4_packed_y.npy") - ref_packed)))
+        assert e_vq13 < 5e-3 and q_diff <= 1 and e_m0 < 1e-4 and e_xi < 1e-4 and e_ggml < 1e-3 and e_pack < 1e-3, (
+            f"wave4 mismatch: vq13={e_vq13}, q8_diff={q_diff}, m0={e_m0}, xi={e_xi}, ggml={e_ggml}, pack={e_pack}"
+        )
+        return f"vq13={e_vq13:.2e}, q8_diff={q_diff}, row_scale=EXACT, xielu={e_xi:.2e}, ggml_q4={e_ggml:.2e}, packed_q4={e_pack:.2e}"
+
+    return {
+        "name": "wave4 (vq13 + q8_quant + row_scale_f16 + xielu + ggml_q4 + packed_q4)",
+        "file": p,
+        "libraries": [
+            REPO_ROOT / "kernels/linear/vq13.loom",
+            REPO_ROOT / "kernels/linear/q8_quant.loom",
+            REPO_ROOT / "kernels/norm_rope/xielu.loom",
+            REPO_ROOT / "kernels/linear/q4_0.loom",
+        ],
+        "test_cases": [
+            "@test_vq13_parity",
+            "@test_q8_and_scale_parity",
+            "@test_xielu_parity",
+            "@test_q4_variants_parity",
+        ],
+        "verify": verify,
+        "bytes": pairs_v * M_v * K_sb256 * 13 * 4 + pairs_v * M_v * 2,
+    }
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--loom-bin", default="/arboretum/zaya-loom.*", help="Path or glob to Loom bin dir")
@@ -1209,6 +1500,7 @@ def main() -> int:
             gen_wave2_batch_and_fp8_case(work),
             gen_wave2_systems_case(work),
             gen_wave3_case(work),
+            gen_wave4_case(work),
         ]
 
         for meta in cases:

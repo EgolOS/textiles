@@ -213,9 +213,11 @@
       "packer": "kernels/packers/q4_0.py",
       "templates": [
         "@linear.q4_0_gemv_mt1",
-        "@linear.q4_0_gemv_mt4"
+        "@linear.q4_0_gemv_mt4",
+        "@linear.ggml_q4_0_gemv_r1",
+        "@linear.packed_q4_0_gemv_r1"
       ],
-      "summary": "Zero-LDS wave32 aligned group-32 Q4_0 decode/verify GEMV (mt1 & 4-token batched mt4)."
+      "summary": "Zero-LDS Q4_0 decode/verify GEMV (aligned mt1/mt4, GGML 18-byte r1, and split-d/w packed r1)."
     },
     "linear/q4_k": {
       "family": "linear",
@@ -285,6 +287,53 @@
         "@linear.vq12_down_dec"
       ],
       "summary": "VQ12 (4096x8 F16 codebook in 64 KiB LDS, clpr=4, 1024 threads/WG) MoE down-projection (~172 GB/s)."
+    },
+    "linear/vq13": {
+      "family": "linear",
+      "status": "ready",
+      "source": "kernels/linear/vq13.loom",
+      "dest": "motif/vq13.loom",
+      "license": "Apache-2.0",
+      "targets": [
+        "device:wave32"
+      ],
+      "requires": [],
+      "packer": "kernels/packers/vq13.py",
+      "templates": [
+        "@linear.vq13_i8_lds_down_dec"
+      ],
+      "summary": "VQ13 (8192x8 signed int8 codebook in 64 KiB LDS, clpr=4, 1024 threads/WG) MoE down-projection."
+    },
+    "linear/q8_quant": {
+      "family": "linear",
+      "status": "ready",
+      "source": "kernels/linear/q8_quant.loom",
+      "dest": "motif/q8_quant.loom",
+      "license": "Apache-2.0",
+      "targets": [
+        "device"
+      ],
+      "requires": [],
+      "templates": [
+        "@quant.f32_to_q8_1",
+        "@quant.row_scale_f16"
+      ],
+      "summary": "Row-wise block-32 F32->Q8_1 activation quantizer (vector.dot4i) and power-of-two F16 WMMA row scaler."
+    },
+    "norm_rope/xielu": {
+      "family": "norm_rope",
+      "status": "ready",
+      "source": "kernels/norm_rope/xielu.loom",
+      "dest": "motif/xielu.loom",
+      "license": "Apache-2.0",
+      "targets": [
+        "device"
+      ],
+      "requires": [],
+      "templates": [
+        "@activation.xielu_f32"
+      ],
+      "summary": "Vectorized in-place xIELU activation with Taylor expm1 near zero (llama.cpp ggml_xielu parity)."
     },
     "norm_rope/wht": {
       "family": "norm_rope",
@@ -389,9 +438,10 @@
       ],
       "requires": [],
       "templates": [
+        "@runtime.ngram6_search_ring",
         "@runtime.ngram6_match_ring"
       ],
-      "summary": "6-gram-only speculative proposer over a 65,536-token rolling carry ring (0 B LDS, 512 threads)."
+      "summary": "6-gram-only speculative proposer & composable search brick over a 65,536-token rolling carry ring (0 B LDS, 512 threads)."
     },
     "attention/gdn_wy": {
       "family": "attention",
