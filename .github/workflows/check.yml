@@ -18,6 +18,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - run: bash tools/check.sh
+      - run: python3 tools/test-sync-kernels.py
       - run: python3 tools/test-index.py
       - run: python3 tools/test-progression.py
       # Reports bad chart data. progression.yml commits the result after the merge.

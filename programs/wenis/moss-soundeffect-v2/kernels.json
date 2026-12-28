@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "program_key": "source",
+  "modules": [
+    "motif/embedding",
+    "motif/linear_tiled",
+    "motif/rmsnorm",
+    "motif/rotary",
+    "motif/attention_expanded",
+    "motif/pointwise",
+    "motif/random"
+  ]
+}

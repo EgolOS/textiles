@@ -1,0 +1,185 @@
+{
+  "schema": 1,
+  "loom_version": "0.3.0",
+  "description": "Canonical catalog of reusable Loom kernel modules vendored into textiles programs via tools/sync-kernels.py.",
+  "modules": {
+    "motif/embedding": {
+      "family": "embedding",
+      "status": "ready",
+      "source": "kernels/motif/embedding.loom",
+      "dest": "motif/embedding.loom",
+      "license": "MIT",
+      "license_file": "kernels/ROCM-LOOM-LICENSE",
+      "license_dest": "ROCM-LOOM-LICENSE",
+      "upstream": {
+        "repository": "https://github.com/ROCm/hrx-loom-library",
+        "revision": "8966651c36f2895cd53ac904e32954f9213a4c55",
+        "path": "motif/embedding.loom",
+        "license_path": "LICENSE"
+      },
+      "targets": [
+        "device"
+      ],
+      "requires": [],
+      "templates": [
+        "@embedding.lookup_bf16"
+      ],
+      "summary": "Row-major BF16 embedding table lookup template."
+    },
+    "motif/linear_tiled": {
+      "family": "linear",
+      "status": "ready",
+      "source": "kernels/motif/linear_tiled.loom",
+      "dest": "motif/linear_tiled.loom",
+      "license": "MIT",
+      "license_file": "kernels/ROCM-LOOM-LICENSE",
+      "license_dest": "ROCM-LOOM-LICENSE",
+      "upstream": {
+        "repository": "https://github.com/ROCm/hrx-loom-library",
+        "revision": "8966651c36f2895cd53ac904e32954f9213a4c55",
+        "path": "motif/linear_tiled.loom",
+        "license_path": "LICENSE"
+      },
+      "targets": [
+        "gfx11-generic:wave32"
+      ],
+      "requires": [],
+      "templates": [
+        "@projection.linear_tiled_coordinates",
+        "@projection.linear_tiled_bf16"
+      ],
+      "summary": "Cooperative LDS-tiled BF16 WMMA projection (64x64 output tile, K64 pipeline, explicit output layout)."
+    },
+    "motif/rmsnorm": {
+      "family": "norm_rope",
+      "status": "ready",
+      "source": "kernels/motif/rmsnorm.loom",
+      "dest": "motif/rmsnorm.loom",
+      "license": "MIT",
+      "license_file": "kernels/ROCM-LOOM-LICENSE",
+      "license_dest": "ROCM-LOOM-LICENSE",
+      "upstream": {
+        "repository": "https://github.com/ROCm/hrx-loom-library",
+        "revision": "8966651c36f2895cd53ac904e32954f9213a4c55",
+        "path": "motif/rmsnorm.loom",
+        "license_path": "LICENSE"
+      },
+      "targets": [
+        "device"
+      ],
+      "requires": [],
+      "templates": [
+        "@normalization.rms_row_f32",
+        "@normalization.rms_row_f32.values",
+        "@normalization.rms_inverse_bf16",
+        "@normalization.zero_centered_bf16",
+        "@normalization.zero_centered_rows_bf16",
+        "@normalization.scaled_bf16",
+        "@normalization.scaled_rows_bf16"
+      ],
+      "summary": "Composable RMSNorm templates (F32/BF16, scaled & zero-centered, including register-returning .values brick)."
+    },
+    "motif/rotary": {
+      "family": "norm_rope",
+      "status": "ready",
+      "source": "kernels/motif/rotary.loom",
+      "dest": "motif/rotary.loom",
+      "license": "MIT",
+      "license_file": "kernels/ROCM-LOOM-LICENSE",
+      "license_dest": "ROCM-LOOM-LICENSE",
+      "upstream": {
+        "repository": "https://github.com/ROCm/hrx-loom-library",
+        "revision": "8966651c36f2895cd53ac904e32954f9213a4c55",
+        "path": "motif/rotary.loom",
+        "license_path": "LICENSE"
+      },
+      "targets": [
+        "device"
+      ],
+      "requires": [
+        "motif/rmsnorm"
+      ],
+      "templates": [
+        "@attention.normalize_rotary_bf16",
+        "@attention.half_pair_bf16",
+        "@attention.normalize_half_rotary_bf16",
+        "@attention.half_rotary_bf16"
+      ],
+      "summary": "BF16 rotary embeddings (interleaved & NeoX half-split) with optional fused QK RMSNorm."
+    },
+    "motif/attention_expanded": {
+      "family": "attention",
+      "status": "ready",
+      "source": "kernels/motif/attention_expanded.loom",
+      "dest": "motif/attention_expanded.loom",
+      "license": "MIT",
+      "license_file": "kernels/ROCM-LOOM-LICENSE",
+      "license_dest": "ROCM-LOOM-LICENSE",
+      "upstream": {
+        "repository": "https://github.com/ROCm/hrx-loom-library",
+        "revision": "8966651c36f2895cd53ac904e32954f9213a4c55",
+        "path": "motif/attention_expanded.loom",
+        "license_path": "LICENSE"
+      },
+      "targets": [
+        "gfx11-generic:wave64"
+      ],
+      "requires": [],
+      "templates": [
+        "@attention.expanded_masked_gqa_128_bf16",
+        "@attention.store_128_bf16",
+        "@attention.gate_128_bf16"
+      ],
+      "summary": "Masked/causal BF16 GQA (head_dim=128) attention with LDS softmax exchange and separate store/gate epilogues."
+    },
+    "motif/pointwise": {
+      "family": "norm_rope",
+      "status": "ready",
+      "source": "kernels/motif/pointwise.loom",
+      "dest": "motif/pointwise.loom",
+      "license": "MIT",
+      "license_file": "kernels/ROCM-LOOM-LICENSE",
+      "license_dest": "ROCM-LOOM-LICENSE",
+      "upstream": {
+        "repository": "https://github.com/ROCm/hrx-loom-library",
+        "revision": "8966651c36f2895cd53ac904e32954f9213a4c55",
+        "path": "motif/pointwise.loom",
+        "license_path": "LICENSE"
+      },
+      "targets": [
+        "device"
+      ],
+      "requires": [],
+      "templates": [
+        "@activation.silu_bf16",
+        "@activation.gelu_bf16",
+        "@residual.gated_bf16"
+      ],
+      "summary": "BF16 scalar activations (SiLU, tanh-GELU) and gated residual update templates."
+    },
+    "motif/random": {
+      "family": "media",
+      "status": "ready",
+      "source": "kernels/motif/random.loom",
+      "dest": "motif/random.loom",
+      "license": "MIT",
+      "license_file": "kernels/ROCM-LOOM-LICENSE",
+      "license_dest": "ROCM-LOOM-LICENSE",
+      "upstream": {
+        "repository": "https://github.com/ROCm/hrx-loom-library",
+        "revision": "8966651c36f2895cd53ac904e32954f9213a4c55",
+        "path": "motif/random.loom",
+        "license_path": "LICENSE"
+      },
+      "targets": [
+        "device"
+      ],
+      "requires": [],
+      "templates": [
+        "@random.philox4x32",
+        "@random.normal_pair"
+      ],
+      "summary": "Counter-based Philox4x32-10 PRNG and Box-Muller Gaussian normal pair generator."
+    }
+  }
+}

@@ -1,0 +1,204 @@
+#!/usr/bin/env python3
+"""Unit tests for tools/sync-kernels.py."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+SYNC_SCRIPT = REPO_ROOT / "tools" / "sync-kernels.py"
+
+
+def run_sync(*args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, str(SYNC_SCRIPT), *args],
+        capture_output=True,
+        text=True,
+    )
+
+
+def make_fixture(tmp: Path) -> Path:
+    root = tmp / "repo"
+    (root / "kernels" / "motif").mkdir(parents=True)
+    (root / "kernels" / "linear").mkdir(parents=True)
+    (root / "kernels" / "motif" / "rmsnorm.loom").write_text("// rmsnorm v1\n", encoding="utf-8")
+    (root / "kernels" / "motif" / "rotary.loom").write_text("// rotary v1\n", encoding="utf-8")
+    (root / "kernels" / "linear" / "bf16.loom").write_text("// bf16 apache v1\n", encoding="utf-8")
+    (root / "kernels" / "MIT-LICENSE").write_text("MIT License\n", encoding="utf-8")
+
+    registry = {
+        "schema": 1,
+        "loom_version": "0.3.0",
+        "modules": {
+            "motif/rmsnorm": {
+                "family": "norm_rope",
+                "status": "ready",
+                "source": "kernels/motif/rmsnorm.loom",
+                "dest": "motif/rmsnorm.loom",
+                "license": "MIT",
+                "license_file": "kernels/MIT-LICENSE",
+                "license_dest": "MIT-LICENSE",
+                "targets": ["device"],
+                "requires": [],
+                "templates": ["@normalization.rms_row_f32"],
+                "summary": "RMSNorm",
+            },
+            "motif/rotary": {
+                "family": "norm_rope",
+                "status": "ready",
+                "source": "kernels/motif/rotary.loom",
+                "dest": "motif/rotary.loom",
+                "license": "MIT",
+                "license_file": "kernels/MIT-LICENSE",
+                "license_dest": "MIT-LICENSE",
+                "targets": ["device"],
+                "requires": ["motif/rmsnorm"],
+                "templates": ["@attention.half_rotary_bf16"],
+                "summary": "Rotary",
+            },
+            "linear/bf16": {
+                "family": "linear",
+                "status": "ready",
+                "source": "kernels/linear/bf16.loom",
+                "dest": "motif/bf16.loom",
+                "license": "Apache-2.0",
+                "targets": ["gfx11-generic:wave32"],
+                "requires": [],
+                "templates": ["@linear.bf16"],
+                "summary": "BF16 linear",
+            },
+        },
+    }
+    (root / "kernels" / "registry.json").write_text(json.dumps(registry, indent=2), encoding="utf-8")
+
+    prog = root / "programs" / "tester" / "demo"
+    prog.mkdir(parents=True)
+    card = {
+        "schema_version": 1,
+        "model": {"id": "tester/demo", "name": "Demo"},
+        "programs": {"source": {"inputs": ["program/service.loom"], "libraries": ["program/llm.loom"]}},
+        "presets": {"chat": {"execution": {"rows": 2, "max_sessions": 2}}},
+    }
+    (prog / "model.json").write_text(json.dumps(card, indent=2), encoding="utf-8")
+    prov = {
+        "schema": 1,
+        "program": "tester/demo",
+        "authors": [{"github": "tester"}],
+        "license": "Apache-2.0",
+        "derived_from": [],
+        "weights": [],
+        "third_party_files": [
+            {"path": "MIT-LICENSE", "source": "https://example.org/LICENSE", "license": "MIT"},
+            {"path": "motif/rmsnorm.loom", "source": "https://example.org/rmsnorm.loom", "license": "MIT"},
+            {"path": "motif/rotary.loom", "source": "https://example.org/rotary.loom", "license": "MIT"},
+        ],
+        "loom_version": "0.3.0",
+        "tested_with": "test",
+    }
+    (prog / "provenance.json").write_text(json.dumps(prov, indent=2), encoding="utf-8")
+    return root
+
+
+class TestSyncKernels(unittest.TestCase):
+    def test_real_repo_passes_check_and_list(self) -> None:
+        res = run_sync("--check", str(REPO_ROOT))
+        self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
+        lst = run_sync("--list", str(REPO_ROOT))
+        self.assertEqual(lst.returncode, 0, lst.stderr)
+        self.assertIn("motif/linear_tiled", lst.stdout)
+
+    def test_init_resolves_dependencies_and_registers_libraries(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = make_fixture(Path(td))
+            res = run_sync("--init", "tester/demo", "motif/rotary", "linear/bf16", "--root", str(root))
+            self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
+
+            prog = root / "programs" / "tester" / "demo"
+            manifest = json.loads((prog / "kernels.json").read_text(encoding="utf-8"))
+            self.assertEqual(manifest["modules"], ["motif/rmsnorm", "motif/rotary", "linear/bf16"])
+            self.assertTrue((prog / "motif" / "rmsnorm.loom").is_file())
+            self.assertTrue((prog / "motif" / "rotary.loom").is_file())
+            self.assertTrue((prog / "motif" / "bf16.loom").is_file())
+            self.assertTrue((prog / "MIT-LICENSE").is_file())
+
+            card = json.loads((prog / "model.json").read_text(encoding="utf-8"))
+            libs = card["programs"]["source"]["libraries"]
+            self.assertIn("motif/rmsnorm.loom", libs)
+            self.assertIn("motif/rotary.loom", libs)
+            self.assertIn("motif/bf16.loom", libs)
+            self.assertIn("program/llm.loom", libs)
+
+            chk = run_sync("--check", str(root))
+            self.assertEqual(chk.returncode, 0, chk.stderr + chk.stdout)
+
+    def test_drift_detection_and_resync(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = make_fixture(Path(td))
+            run_sync("--init", "tester/demo", "linear/bf16", "--root", str(root))
+            prog_file = root / "programs" / "tester" / "demo" / "motif" / "bf16.loom"
+            prog_file.write_text("// tampered\n", encoding="utf-8")
+
+            bad = run_sync("--check", str(root))
+            self.assertNotEqual(bad.returncode, 0)
+            self.assertIn("out of sync", bad.stderr)
+
+            fix = run_sync("--sync", "--root", str(root))
+            self.assertEqual(fix.returncode, 0, fix.stderr + fix.stdout)
+            self.assertEqual(prog_file.read_text(encoding="utf-8"), "// bf16 apache v1\n")
+
+    def test_missing_dependency_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = make_fixture(Path(td))
+            run_sync("--init", "tester/demo", "motif/rotary", "--root", str(root))
+            manifest_path = root / "programs" / "tester" / "demo" / "kernels.json"
+            manifest_path.write_text(json.dumps({"schema": 1, "modules": ["motif/rotary"]}), encoding="utf-8")
+            bad = run_sync("--check", str(root))
+            self.assertNotEqual(bad.returncode, 0)
+            self.assertIn("requires 'motif/rmsnorm'", bad.stderr)
+
+    def test_path_traversal_and_symlink_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = make_fixture(Path(td))
+            run_sync("--init", "tester/demo", "linear/bf16", "--root", str(root))
+            prog = root / "programs" / "tester" / "demo"
+
+            # Path traversal in kernels.json
+            (prog / "kernels.json").write_text(
+                json.dumps({"schema": 1, "modules": [{"id": "linear/bf16", "dest": "../escape.loom"}]}),
+                encoding="utf-8",
+            )
+            bad_path = run_sync("--check", str(root))
+            self.assertNotEqual(bad_path.returncode, 0)
+            self.assertIn("unsafe dest", bad_path.stderr)
+
+            # Symlink instead of vendored copy
+            (prog / "kernels.json").write_text(
+                json.dumps({"schema": 1, "modules": ["linear/bf16"]}), encoding="utf-8"
+            )
+            dst = prog / "motif" / "bf16.loom"
+            dst.unlink()
+            dst.symlink_to(root / "kernels" / "linear" / "bf16.loom")
+            bad_link = run_sync("--check", str(root))
+            self.assertNotEqual(bad_link.returncode, 0)
+            self.assertIn("not a symlink", bad_link.stderr)
+
+    def test_missing_third_party_attribution_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = make_fixture(Path(td))
+            prog = root / "programs" / "tester" / "demo"
+            prov = json.loads((prog / "provenance.json").read_text(encoding="utf-8"))
+            prov["third_party_files"] = []
+            (prog / "provenance.json").write_text(json.dumps(prov, indent=2), encoding="utf-8")
+
+            run_sync("--init", "tester/demo", "motif/rmsnorm", "--root", str(root))
+            bad = run_sync("--check", str(root))
+            self.assertNotEqual(bad.returncode, 0)
+            self.assertIn("third_party_files must list", bad.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()
