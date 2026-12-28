@@ -19,6 +19,8 @@
         "program/service.loom"
       ],
       "libraries": [
+        "motif/gqa_splitk.loom",
+        "motif/qk_rope_store.loom",
         "motif/gqa_flash2.loom",
         "motif/q4_k_q8.loom",
         "motif/q6_k_q8.loom",

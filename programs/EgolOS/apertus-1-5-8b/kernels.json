@@ -3,6 +3,8 @@
   "program_key": "source",
   "modules": [
     "attention/gqa_flash2",
+    "attention/gqa_splitk",
+    "norm_rope/qk_rope_store",
     "linear/q8_quant",
     "linear/q4_k_q8",
     "linear/q6_k_q8",
