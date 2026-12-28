@@ -40,11 +40,19 @@ def sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
-def is_safe_relpath(rel: str) -> bool:
-    if not isinstance(rel, str) or not rel or rel.startswith("/") or "\\" in rel:
+def is_safe_relpath(rel: object) -> bool:
+    """Return True iff rel is a canonical relative POSIX path without traversal."""
+    if not isinstance(rel, str) or not rel:
         return False
-    parts = Path(rel).parts
-    return bool(parts) and all(p not in ("", ".", "..") for p in parts)
+    if rel.startswith("/") or rel.endswith("/") or "\\" in rel or "\x00" in rel:
+        return False
+    parts = rel.split("/")
+    return all(p not in ("", ".", "..") for p in parts)
+
+
+def is_valid_loom_dest(rel: object) -> bool:
+    """Return True iff rel is a canonical relative path to a .loom library file."""
+    return is_safe_relpath(rel) and isinstance(rel, str) and rel.endswith(".loom") and rel.split("/")[-1] != ".loom"
 
 
 def load_json(path: Path) -> dict:
@@ -86,8 +94,8 @@ def load_registry(root: Path) -> tuple[dict, list[str]]:
             errors.append(f"{prefix}: source must be a safe path under kernels/")
         elif not (root / src).is_file() or (root / src).is_symlink():
             errors.append(f"{prefix}: source file {src} does not exist or is a symlink")
-        if not is_safe_relpath(dest) or not dest.endswith(".loom"):
-            errors.append(f"{prefix}: dest must be a safe relative .loom path")
+        if not is_valid_loom_dest(dest):
+            errors.append(f"{prefix}: dest must be a canonical relative .loom path")
         if lic not in ALLOWED_LICENSES:
             errors.append(f"{prefix}: license {lic!r} is not in allowed SPDX list")
         lic_file = meta.get("license_file")
@@ -149,7 +157,11 @@ def resolve_closure(module_ids: list[str], modules: dict) -> list[str]:
     return ordered
 
 
-def parse_manifest_data(data: dict, label: str, modules: dict) -> tuple[str, list[tuple[str, str]], list[str]]:
+def parse_manifest_data(
+    data: dict,
+    label: str,
+    modules: dict,
+) -> tuple[str, list[tuple[str, str]], list[str], list[str]]:
     errors: list[str] = []
     if data.get("schema") != 1:
         errors.append(f"{label}: schema must be 1")
@@ -160,7 +172,7 @@ def parse_manifest_data(data: dict, label: str, modules: dict) -> tuple[str, lis
     raw_mods = data.get("modules")
     if not isinstance(raw_mods, list) or not raw_mods:
         errors.append(f"{label}: modules must be a non-empty array")
-        return prog_key, [], errors
+        return prog_key, [], [], errors
 
     entries: list[tuple[str, str]] = []
     seen_ids: set[str] = set()
@@ -185,8 +197,8 @@ def parse_manifest_data(data: dict, label: str, modules: dict) -> tuple[str, lis
         seen_ids.add(mid)
 
         dest = custom_dest if custom_dest is not None else modules[mid]["dest"]
-        if not is_safe_relpath(dest) or not dest.endswith(".loom"):
-            errors.append(f"{label}: unsafe dest {dest!r} for {mid!r}")
+        if not is_valid_loom_dest(dest):
+            errors.append(f"{label}: unsafe dest {dest!r} for {mid!r} (must be a canonical relative .loom path)")
             continue
         if dest in seen_dests:
             errors.append(f"{label}: duplicate destination {dest!r}")
@@ -194,15 +206,70 @@ def parse_manifest_data(data: dict, label: str, modules: dict) -> tuple[str, lis
         seen_dests.add(dest)
         entries.append((mid, dest))
 
-    return prog_key, entries, errors
+    prev_synced: list[str] = []
+    if "synced_libraries" in data:
+        raw_synced = data["synced_libraries"]
+        if not isinstance(raw_synced, list):
+            errors.append(f"{label}: synced_libraries must be an array of canonical .loom paths")
+        else:
+            seen_synced: set[str] = set()
+            for item in raw_synced:
+                if not is_valid_loom_dest(item):
+                    errors.append(
+                        f"{label}: invalid synced_libraries entry {item!r} (must be a canonical relative .loom path)"
+                    )
+                    continue
+                if item in seen_synced:
+                    errors.append(f"{label}: duplicate synced_libraries entry {item!r}")
+                    continue
+                seen_synced.add(item)
+                prev_synced.append(item)
+
+    return prog_key, entries, prev_synced, errors
 
 
-def parse_manifest(manifest_path: Path, modules: dict) -> tuple[str, list[tuple[str, str]], list[str]]:
+def parse_manifest(manifest_path: Path, modules: dict) -> tuple[str, list[tuple[str, str]], list[str], list[str]]:
     try:
         data = load_json(manifest_path)
     except ValueError as exc:
-        return "source", [], [str(exc)]
+        return "source", [], [], [str(exc)]
     return parse_manifest_data(data, str(manifest_path), modules)
+
+
+def validate_card_libraries(
+    card: dict,
+    prog_id: str,
+    prog_key: str,
+    prev_synced: list[str],
+    require_program_block: bool,
+) -> tuple[list[str] | None, list[str]]:
+    errors: list[str] = []
+    prog_block = (card.get("programs") or {}).get(prog_key)
+    if not isinstance(prog_block, dict):
+        if require_program_block:
+            errors.append(f"programs/{prog_id}/model.json: missing programs.{prog_key}")
+        return None, errors
+
+    inputs = prog_block.get("inputs", [])
+    if isinstance(inputs, list):
+        input_set = {p for p in inputs if isinstance(p, str)}
+        for p in prev_synced:
+            if p in input_set:
+                errors.append(
+                    f"programs/{prog_id}/kernels.json: synced_libraries entry {p!r} matches a program input in model.json"
+                )
+
+    libs = prog_block.get("libraries", [])
+    if not isinstance(libs, list):
+        errors.append(f"programs/{prog_id}/model.json: programs.{prog_key}.libraries must be an array")
+        return None, errors
+
+    for lib in libs:
+        if not is_valid_loom_dest(lib):
+            errors.append(
+                f"programs/{prog_id}/model.json: invalid or noncanonical library registration {lib!r}"
+            )
+    return libs, errors
 
 
 def discover_manifests(root: Path, filter_programs: list[str] | None = None) -> list[tuple[str, Path]]:
@@ -221,7 +288,7 @@ def discover_manifests(root: Path, filter_programs: list[str] | None = None) -> 
 
 def check_program(root: Path, prog_id: str, manifest_path: Path, modules: dict) -> list[str]:
     prog_dir = manifest_path.parent
-    prog_key, entries, errors = parse_manifest(manifest_path, modules)
+    prog_key, entries, prev_synced, errors = parse_manifest(manifest_path, modules)
     if errors:
         return errors
 
@@ -233,6 +300,24 @@ def check_program(root: Path, prog_id: str, manifest_path: Path, modules: dict) 
                     f"programs/{prog_id}/kernels.json: module {mid!r} requires {dep!r}, which is not listed"
                 )
 
+    dest_owners = {dest: mid for mid, dest in entries}
+    lic_owners: dict[str, tuple[str, str]] = {}
+    for mid, _ in entries:
+        meta = modules[mid]
+        lic_file = meta.get("license_file")
+        lic_dest = meta.get("license_dest")
+        if lic_file and lic_dest:
+            if lic_dest in dest_owners:
+                errors.append(
+                    f"programs/{prog_id}/kernels.json: destination collision on {lic_dest!r} between license for {mid!r} and module {dest_owners[lic_dest]!r}"
+                )
+            elif lic_dest in lic_owners and lic_owners[lic_dest][0] != lic_file:
+                errors.append(
+                    f"programs/{prog_id}/kernels.json: license destination collision on {lic_dest!r} between {lic_owners[lic_dest][1]!r} and {mid!r}"
+                )
+            else:
+                lic_owners[lic_dest] = (lic_file, mid)
+
     # Check model.json libraries registration
     card_path = prog_dir / "model.json"
     libraries: list[str] | None = None
@@ -241,15 +326,10 @@ def check_program(root: Path, prog_id: str, manifest_path: Path, modules: dict) 
     else:
         try:
             card = load_json(card_path)
-            prog_block = (card.get("programs") or {}).get(prog_key)
-            if not isinstance(prog_block, dict):
-                errors.append(f"programs/{prog_id}/model.json: missing programs.{prog_key}")
-            else:
-                libs = prog_block.get("libraries", [])
-                if not isinstance(libs, list):
-                    errors.append(f"programs/{prog_id}/model.json: programs.{prog_key}.libraries must be an array")
-                else:
-                    libraries = libs
+            libraries, card_errs = validate_card_libraries(
+                card, prog_id, prog_key, prev_synced, require_program_block=True
+            )
+            errors.extend(card_errs)
         except ValueError as exc:
             errors.append(str(exc))
 
@@ -321,23 +401,15 @@ def plan_sync_program(
     prog_dir = manifest_path.parent
     if manifest_override is not None:
         manifest_data = dict(manifest_override)
-        prog_key, entries, errors = parse_manifest_data(manifest_data, str(manifest_path), modules)
+        prog_key, entries, prev_synced, errors = parse_manifest_data(manifest_data, str(manifest_path), modules)
     else:
         try:
             manifest_data = load_json(manifest_path)
         except ValueError as exc:
             return None, [str(exc)]
-        prog_key, entries, errors = parse_manifest_data(manifest_data, str(manifest_path), modules)
+        prog_key, entries, prev_synced, errors = parse_manifest_data(manifest_data, str(manifest_path), modules)
     if errors:
         return None, errors
-
-    raw_synced = manifest_data.get("synced_libraries", [])
-    if not isinstance(raw_synced, list):
-        return None, [f"{manifest_path}: synced_libraries must be an array of paths"]
-    prev_synced = [
-        p for p in raw_synced
-        if isinstance(p, str) and is_safe_relpath(p)
-    ]
 
     # Expand transitive dependencies while preserving custom destinations
     custom_dests = {mid: dest for mid, dest in entries}
@@ -348,8 +420,10 @@ def plan_sync_program(
     plan_errors: list[str] = []
     dest_owners: dict[str, str] = {}
     for mid, dest in resolved_entries:
-        if not is_safe_relpath(dest) or not dest.endswith(".loom"):
-            plan_errors.append(f"{manifest_path}: unsafe dest {dest!r} for {mid!r}")
+        if not is_valid_loom_dest(dest):
+            plan_errors.append(
+                f"{manifest_path}: unsafe dest {dest!r} for {mid!r} (must be a canonical relative .loom path)"
+            )
             continue
         if dest in dest_owners:
             plan_errors.append(
@@ -364,7 +438,9 @@ def plan_sync_program(
         lic_file = meta.get("license_file")
         lic_dest = meta.get("license_dest")
         if lic_file and lic_dest:
-            if lic_dest in dest_owners:
+            if not is_safe_relpath(lic_dest):
+                plan_errors.append(f"{manifest_path}: unsafe or noncanonical license_dest {lic_dest!r} for {mid!r}")
+            elif lic_dest in dest_owners:
                 plan_errors.append(
                     f"{manifest_path}: destination collision on {lic_dest!r} between license for {mid!r} and module {dest_owners[lic_dest]!r}"
                 )
@@ -383,11 +459,10 @@ def plan_sync_program(
         except ValueError as exc:
             plan_errors.append(str(exc))
         else:
-            prog_block = (card_data.get("programs") or {}).get(prog_key)
-            if isinstance(prog_block, dict) and "libraries" in prog_block and not isinstance(prog_block["libraries"], list):
-                plan_errors.append(
-                    f"programs/{prog_id}/model.json: programs.{prog_key}.libraries must be an array"
-                )
+            _, card_errs = validate_card_libraries(
+                card_data, prog_id, prog_key, prev_synced, require_program_block=False
+            )
+            plan_errors.extend(card_errs)
 
     if plan_errors:
         return None, plan_errors
@@ -505,7 +580,7 @@ def sync_program(root: Path, prog_id: str, manifest_path: Path, modules: dict) -
 def cmd_list(root: Path, modules: dict) -> int:
     consumers: dict[str, list[str]] = {mid: [] for mid in modules}
     for prog_id, manifest_path in discover_manifests(root):
-        _, entries, errs = parse_manifest(manifest_path, modules)
+        _, entries, _, errs = parse_manifest(manifest_path, modules)
         if not errs:
             for mid, _ in entries:
                 consumers[mid].append(prog_id)
@@ -576,22 +651,13 @@ def cmd_init(root: Path, modules: dict, prog_id: str, requested: list[str], prog
     existing_synced: list[str] = []
     effective_key = program_key or "source"
     if manifest_path.is_file():
-        existing_key, existing_entries, errs = parse_manifest(manifest_path, modules)
+        existing_key, existing_entries, existing_synced, errs = parse_manifest(manifest_path, modules)
         if errs:
             for err in errs:
                 print(f"sync-kernels: {err}", file=sys.stderr)
             return 1
         if program_key is None:
             effective_key = existing_key
-        existing_data = load_json(manifest_path)
-        raw_synced = existing_data.get("synced_libraries", [])
-        if not isinstance(raw_synced, list):
-            print(f"sync-kernels: {manifest_path}: synced_libraries must be an array of paths", file=sys.stderr)
-            return 1
-        existing_synced = [
-            p for p in raw_synced
-            if isinstance(p, str) and is_safe_relpath(p)
-        ]
 
     merged_ids: list[str] = []
     custom_dests: dict[str, str] = {}

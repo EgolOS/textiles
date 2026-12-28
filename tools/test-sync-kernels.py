@@ -358,6 +358,156 @@ class TestSyncKernels(unittest.TestCase):
                 "failed --init modified the fixture on disk",
             )
 
+    def test_sync_rejects_non_loom_and_malformed_synced_libraries_without_deletions(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = make_fixture(Path(td))
+            prog = root / "programs" / "tester" / "demo"
+            r1 = run_sync("--init", "tester/demo", "linear/bf16", "--root", str(root))
+            self.assertEqual(r1.returncode, 0, r1.stderr + r1.stdout)
+
+            manifest_path = prog / "kernels.json"
+            for bad_entry in ("provenance.json", "model.json", "../escape.loom", "motif/./bf16.loom", "motif//bf16.loom", 123):
+                manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+                manifest["synced_libraries"] = ["motif/bf16.loom", bad_entry]
+                manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+
+                before = snapshot_tree(root)
+                res_sync = run_sync("--sync", "tester/demo", "--root", str(root))
+                self.assertNotEqual(res_sync.returncode, 0, f"expected --sync to reject synced_libraries entry {bad_entry!r}")
+                self.assertTrue((prog / "provenance.json").is_file(), "provenance.json was deleted")
+                self.assertEqual(snapshot_tree(root), before, f"failed --sync mutated fixture for {bad_entry!r}")
+
+                res_chk = run_sync("--check", str(root))
+                self.assertNotEqual(res_chk.returncode, 0, f"expected --check to reject synced_libraries entry {bad_entry!r}")
+
+                res_init = run_sync("--init", "tester/demo", "motif/rmsnorm", "--root", str(root))
+                self.assertNotEqual(res_init.returncode, 0, f"expected --init to reject synced_libraries entry {bad_entry!r}")
+                self.assertEqual(snapshot_tree(root), before, f"failed --init mutated fixture for {bad_entry!r}")
+
+    def test_sync_rejects_noncanonical_dest_spellings_without_deleting_file(self) -> None:
+        for bad_dest in ("motif/./bf16.loom", "motif//bf16.loom", "./motif/bf16.loom", "motif/bf16.loom/"):
+            with tempfile.TemporaryDirectory() as td:
+                root = make_fixture(Path(td))
+                prog = root / "programs" / "tester" / "demo"
+                r1 = run_sync("--init", "tester/demo", "linear/bf16", "--root", str(root))
+                self.assertEqual(r1.returncode, 0, r1.stderr + r1.stdout)
+
+                manifest_path = prog / "kernels.json"
+                manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+                manifest["modules"] = [{"id": "linear/bf16", "dest": bad_dest}]
+                manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+
+                before = snapshot_tree(root)
+                res_sync = run_sync("--sync", "tester/demo", "--root", str(root))
+                self.assertNotEqual(res_sync.returncode, 0, f"expected --sync to reject noncanonical dest {bad_dest!r}")
+                self.assertTrue((prog / "motif" / "bf16.loom").is_file(), f"motif/bf16.loom deleted for {bad_dest!r}")
+                self.assertEqual(snapshot_tree(root), before, f"failed --sync mutated fixture for {bad_dest!r}")
+
+                res_chk = run_sync("--check", str(root))
+                self.assertNotEqual(res_chk.returncode, 0, f"expected --check to reject noncanonical dest {bad_dest!r}")
+
+                res_init = run_sync("--init", "tester/demo", "motif/rmsnorm", "--root", str(root))
+                self.assertNotEqual(res_init.returncode, 0, f"expected --init to reject noncanonical dest {bad_dest!r}")
+                self.assertEqual(snapshot_tree(root), before, f"failed --init mutated fixture for {bad_dest!r}")
+
+    def test_sync_rejects_noncanonical_expanded_collision_without_writes(self) -> None:
+        for bad_dest in ("motif/./rmsnorm.loom", "motif//rmsnorm.loom"):
+            with tempfile.TemporaryDirectory() as td:
+                root = make_fixture(Path(td))
+                prog = root / "programs" / "tester" / "demo"
+                manifest = {
+                    "schema": 1,
+                    "program_key": "source",
+                    "modules": [{"id": "motif/rotary", "dest": bad_dest}],
+                }
+                (prog / "kernels.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+
+                before = snapshot_tree(root)
+                res_sync = run_sync("--sync", "tester/demo", "--root", str(root))
+                self.assertNotEqual(res_sync.returncode, 0, f"expected --sync to reject {bad_dest!r}")
+                self.assertEqual(snapshot_tree(root), before, f"failed --sync mutated fixture for {bad_dest!r}")
+
+                res_chk = run_sync("--check", str(root))
+                self.assertNotEqual(res_chk.returncode, 0, f"expected --check to reject {bad_dest!r}")
+
+    def test_sync_and_check_reject_noncanonical_model_json_library_without_writes(self) -> None:
+        for bad_lib in ("motif/./bf16.loom", "motif//bf16.loom"):
+            with tempfile.TemporaryDirectory() as td:
+                root = make_fixture(Path(td))
+                prog = root / "programs" / "tester" / "demo"
+                r1 = run_sync("--init", "tester/demo", "linear/bf16", "--root", str(root))
+                self.assertEqual(r1.returncode, 0, r1.stderr + r1.stdout)
+
+                card_path = prog / "model.json"
+                card = json.loads(card_path.read_text(encoding="utf-8"))
+                card["programs"]["source"]["libraries"] = [
+                    bad_lib if lib == "motif/bf16.loom" else lib
+                    for lib in card["programs"]["source"]["libraries"]
+                ]
+                card_path.write_text(json.dumps(card, indent=2) + "\n", encoding="utf-8")
+
+                before = snapshot_tree(root)
+                res_sync = run_sync("--sync", "tester/demo", "--root", str(root))
+                self.assertNotEqual(res_sync.returncode, 0, f"expected --sync to reject model.json lib {bad_lib!r}")
+                self.assertEqual(snapshot_tree(root), before, f"failed --sync mutated fixture for {bad_lib!r}")
+
+                res_chk = run_sync("--check", str(root))
+                self.assertNotEqual(res_chk.returncode, 0, f"expected --check to reject model.json lib {bad_lib!r}")
+
+    def test_multi_program_sync_failure_leaves_all_programs_unchanged(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = make_fixture(Path(td))
+            good = root / "programs" / "tester" / "good"
+            (good / "program").mkdir(parents=True)
+            (good / "program" / "llm.loom").write_text("// good llm\n", encoding="utf-8")
+            (good / "model.json").write_text(
+                json.dumps(
+                    {
+                        "schema_version": 1,
+                        "model": {"id": "tester/good", "name": "Good"},
+                        "programs": {"source": {"inputs": ["program/service.loom"], "libraries": ["program/llm.loom"]}},
+                        "presets": {"chat": {"execution": {"rows": 2, "max_sessions": 2}}},
+                    },
+                    indent=2,
+                ),
+                encoding="utf-8",
+            )
+            (good / "provenance.json").write_text(
+                json.dumps(
+                    {
+                        "schema": 1,
+                        "program": "tester/good",
+                        "authors": [{"github": "tester"}],
+                        "license": "Apache-2.0",
+                        "derived_from": [],
+                        "weights": [],
+                        "third_party_files": [],
+                        "loom_version": "0.3.0",
+                        "tested_with": "test",
+                    },
+                    indent=2,
+                ),
+                encoding="utf-8",
+            )
+            self.assertEqual(run_sync("--init", "tester/good", "linear/bf16", "--root", str(root)).returncode, 0)
+            self.assertEqual(run_sync("--init", "tester/demo", "linear/bf16", "--root", str(root)).returncode, 0)
+
+            # Introduce drift in tester/good and an invalid synced_libraries entry in tester/demo
+            (good / "motif" / "bf16.loom").write_text("// drifted\n", encoding="utf-8")
+            bad_manifest = root / "programs" / "tester" / "demo" / "kernels.json"
+            mdata = json.loads(bad_manifest.read_text(encoding="utf-8"))
+            mdata["synced_libraries"].append("provenance.json")
+            bad_manifest.write_text(json.dumps(mdata, indent=2) + "\n", encoding="utf-8")
+
+            before = snapshot_tree(root)
+            res = run_sync("--sync", "--root", str(root))
+            self.assertNotEqual(res.returncode, 0)
+            self.assertEqual(
+                snapshot_tree(root),
+                before,
+                "failed multi-program --sync modified another program",
+            )
+
 
 if __name__ == "__main__":
     unittest.main()
