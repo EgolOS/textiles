@@ -1,0 +1,171 @@
+// 6-gram-only speculative proposer over a 65,536-token rolling history ring.
+//
+// Searches a session's 65,536-entry ring buffer for the most recent exact 6-token
+// match ending with `query_tok` preceded by history[L-5..L-1]. On hit, emits up to
+// `max_k` continuation tokens from history[match_pos + 1 .. match_pos + max_k].
+//
+// Tensor contract:
+//   - hist:     [65536] i32 (rolling token ring; token at logical pos p lives at p & 65535)
+//   - hist_len: i32 (total logical tokens committed before query_tok, i.e. L)
+//   - query:    i32 (current last emitted token q5)
+//   - max_k:    i32 (maximum draft tokens to emit, 0..16)
+//   - out_cnt:  [1] i32 -> emitted draft token count (0 on miss, <= max_k on hit)
+//   - out_toks: [16] i32 -> emitted draft token IDs
+//
+// Launch contract:
+//   - workgroups = (1, 1, 1)
+//   - workgroup_size = (512, 1, 1)  (0 B LDS, workgroup.reduce<maxsi>)
+
+template.decl @runtime.ngram6_match_ring(%hist_len: i32, %query_tok: i32, %max_k: i32, %hist: buffer, %out_cnt: buffer, %out_toks: buffer)
+
+template.def<@runtime.ngram6_match_ring> device @k_runtime_ngram6_match_ring(%L32: i32, %q5: i32, %max_k_in: i32, %hist_a: buffer, %out_cnt_a: buffer, %out_toks_a: buffer) {
+  %hist, %out_cnt, %out_toks = buffer.assume.noalias %hist_a, %out_cnt_a, %out_toks_a : buffer, buffer, buffer
+  %o0 = index.constant 0 : offset
+  %tid_r = kernel.workitem.id<x> : index
+  %tid = index.assume %tid_r [range(%tid_r, 0, 511)] : index
+  %c0 = index.constant 0 : index
+  %c1 = index.constant 1 : index
+  %c5 = index.constant 5 : index
+  %c512 = index.constant 512 : index
+  %z32 = scalar.constant 0 : i32
+  %c1_32 = scalar.constant 1 : i32
+  %c2_32 = scalar.constant 2 : i32
+  %c3_32 = scalar.constant 3 : i32
+  %c4_32 = scalar.constant 4 : i32
+  %c5_32 = scalar.constant 5 : i32
+  %c16_32 = scalar.constant 16 : i32
+  %min_h = scalar.constant 7 : i32
+  %hcap32 = scalar.constant 65536 : i32
+  %rmask = scalar.constant 65535 : i32
+  %neg1 = scalar.constant -1 : i32
+
+  %max_k0 = scalar.maxsi %max_k_in, %z32 : i32
+  %max_k = scalar.minsi %max_k0, %c16_32 : i32
+  %win_len = scalar.minsi %L32, %hcap32 : i32
+  %win_start = scalar.subi %L32, %win_len : i32
+  %ok_L = scalar.cmpi sge, %win_len, %min_h : i32
+  %ok_k = scalar.cmpi sge, %max_k, %c1_32 : i32
+  %do_search = scalar.andi %ok_L, %ok_k : i1
+
+  %hv = buffer.view %hist[%o0] : buffer -> view<65536xi32>
+  %cv = buffer.view %out_cnt[%o0] : buffer -> view<1xi32>
+  %ov = buffer.view %out_toks[%o0] : buffer -> view<16xi32>
+
+  %loc_best = scf.if %do_search -> (i32) {
+    %a4 = scalar.subi %L32, %c1_32 : i32
+    %a3 = scalar.subi %L32, %c2_32 : i32
+    %a2 = scalar.subi %L32, %c3_32 : i32
+    %a1 = scalar.subi %L32, %c4_32 : i32
+    %a0 = scalar.subi %L32, %c5_32 : i32
+    %r4 = scalar.andi %a4, %rmask : i32
+    %r3 = scalar.andi %a3, %rmask : i32
+    %r2 = scalar.andi %a2, %rmask : i32
+    %r1 = scalar.andi %a1, %rmask : i32
+    %r0 = scalar.andi %a0, %rmask : i32
+    %b4 = scalar.assume %r4 [range(%r4, 0, 65535)] : i32
+    %b3 = scalar.assume %r3 [range(%r3, 0, 65535)] : i32
+    %b2 = scalar.assume %r2 [range(%r2, 0, 65535)] : i32
+    %b1 = scalar.assume %r1 [range(%r1, 0, 65535)] : i32
+    %b0 = scalar.assume %r0 [range(%r0, 0, 65535)] : i32
+    %i4 = index.cast %b4 : i32 to index
+    %i3 = index.cast %b3 : i32 to index
+    %i2 = index.cast %b2 : i32 to index
+    %i1 = index.cast %b1 : i32 to index
+    %i0 = index.cast %b0 : i32 to index
+    %q4 = view.load %hv[%i4] : view<65536xi32> -> i32
+    %q3 = view.load %hv[%i3] : view<65536xi32> -> i32
+    %q2 = view.load %hv[%i2] : view<65536xi32> -> i32
+    %q1 = view.load %hv[%i1] : view<65536xi32> -> i32
+    %q0 = view.load %hv[%i0] : view<65536xi32> -> i32
+
+    %start_o = index.add %c5, %tid : index
+    %end_o32 = scalar.subi %win_len, %c1_32 : i32
+    %end_ob = scalar.assume %end_o32 [range(%end_o32, 5, 65535)] : i32
+    %end_o = index.cast %end_ob : i32 to index
+
+    %best = scf.for %off = [%start_o to %end_o step %c512](%acc = %neg1 : i32) -> (i32) {
+      %off32 = index.cast %off : index to i32
+      %p5 = scalar.addi %win_start, %off32 : i32
+      %s5 = scalar.andi %p5, %rmask : i32
+      %sb5 = scalar.assume %s5 [range(%s5, 0, 65535)] : i32
+      %si5 = index.cast %sb5 : i32 to index
+      %h5 = view.load %hv[%si5] : view<65536xi32> -> i32
+      %m5 = scalar.cmpi eq, %h5, %q5 : i32
+      %na = scf.if %m5 -> (i32) {
+        %p4 = scalar.subi %p5, %c1_32 : i32
+        %p3 = scalar.subi %p5, %c2_32 : i32
+        %p2 = scalar.subi %p5, %c3_32 : i32
+        %p1 = scalar.subi %p5, %c4_32 : i32
+        %p0 = scalar.subi %p5, %c5_32 : i32
+        %s4 = scalar.andi %p4, %rmask : i32
+        %s3 = scalar.andi %p3, %rmask : i32
+        %s2 = scalar.andi %p2, %rmask : i32
+        %s1 = scalar.andi %p1, %rmask : i32
+        %s0 = scalar.andi %p0, %rmask : i32
+        %sb4 = scalar.assume %s4 [range(%s4, 0, 65535)] : i32
+        %sb3 = scalar.assume %s3 [range(%s3, 0, 65535)] : i32
+        %sb2 = scalar.assume %s2 [range(%s2, 0, 65535)] : i32
+        %sb1 = scalar.assume %s1 [range(%s1, 0, 65535)] : i32
+        %sb0 = scalar.assume %s0 [range(%s0, 0, 65535)] : i32
+        %si4 = index.cast %sb4 : i32 to index
+        %si3 = index.cast %sb3 : i32 to index
+        %si2 = index.cast %sb2 : i32 to index
+        %si1 = index.cast %sb1 : i32 to index
+        %si0 = index.cast %sb0 : i32 to index
+        %h4 = view.load %hv[%si4] : view<65536xi32> -> i32
+        %h3 = view.load %hv[%si3] : view<65536xi32> -> i32
+        %h2 = view.load %hv[%si2] : view<65536xi32> -> i32
+        %h1 = view.load %hv[%si1] : view<65536xi32> -> i32
+        %h0 = view.load %hv[%si0] : view<65536xi32> -> i32
+        %m4 = scalar.cmpi eq, %h4, %q4 : i32
+        %m3 = scalar.cmpi eq, %h3, %q3 : i32
+        %m2 = scalar.cmpi eq, %h2, %q2 : i32
+        %m1 = scalar.cmpi eq, %h1, %q1 : i32
+        %m0 = scalar.cmpi eq, %h0, %q0 : i32
+        %a43 = scalar.andi %m4, %m3 : i1
+        %a21 = scalar.andi %m2, %m1 : i1
+        %a41 = scalar.andi %a43, %a21 : i1
+        %m6 = scalar.andi %a41, %m0 : i1
+        %cand = scf.select %m6, %off32, %neg1 : i32
+        %upd = scalar.maxsi %acc, %cand : i32
+        scf.yield %upd : i32
+      } else {
+        scf.yield %acc : i32
+      }
+      scf.yield %na : i32
+    }
+    scf.yield %best : i32
+  } else {
+    scf.yield %neg1 : i32
+  }
+
+  %best_off = kernel.workgroup.reduce<maxsi> %loc_best : i32
+  %is_t0 = index.cmp eq, %tid, %c0 : index
+  scf.if %is_t0 {
+    %hit = scalar.cmpi sge, %best_off, %z32 : i32
+    scf.if %hit {
+      %avail = scalar.subi %win_len, %best_off : i32
+      %avail_m1 = scalar.subi %avail, %c1_32 : i32
+      %emit0 = scalar.minsi %avail_m1, %max_k : i32
+      %emit = scalar.maxsi %emit0, %z32 : i32
+      view.store %emit, %cv[0] : i32, view<1xi32>
+      %emit_b = scalar.assume %emit [range(%emit, 0, 16)] : i32
+      %emit_idx = index.cast %emit_b : i32 to index
+      %base_p = scalar.addi %win_start, %best_off : i32
+      scf.for %j = [%c0 to %emit_idx step %c1] {
+        %jb = index.assume %j [range(%j, 0, 15)] : index
+        %j32 = index.cast %jb : index to i32
+        %jp1 = scalar.addi %j32, %c1_32 : i32
+        %pos = scalar.addi %base_p, %jp1 : i32
+        %slot = scalar.andi %pos, %rmask : i32
+        %slot_b = scalar.assume %slot [range(%slot, 0, 65535)] : i32
+        %slot_i = index.cast %slot_b : i32 to index
+        %tok = view.load %hv[%slot_i] : view<65536xi32> -> i32
+        view.store %tok, %ov[%jb] : i32, view<16xi32>
+      }
+    } else {
+      view.store %z32, %cv[0] : i32, view<1xi32>
+    }
+  }
+  template.return
+}

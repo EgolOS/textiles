@@ -265,9 +265,26 @@
       "packer": "kernels/packers/fp8_blk.py",
       "templates": [
         "@codec.e4m3_unpack4_f32",
-        "@linear.fp8_blk128_gemv_mt1"
+        "@linear.fp8_blk128_gemv_mt1",
+        "@linear.fp8_blk128_k4_1row"
       ],
-      "summary": "FP8 E4M3FN block-128 ALU decode GEMV (0 B LDS) + composable 4-wide E4M3FN unpack brick."
+      "summary": "FP8 E4M3FN block-128 ALU decode GEMV (4-row mt1 & 191 GB/s K-split 1-row) + 4-wide unpack brick."
+    },
+    "linear/vq12": {
+      "family": "linear",
+      "status": "ready",
+      "source": "kernels/linear/vq12.loom",
+      "dest": "motif/vq12.loom",
+      "license": "Apache-2.0",
+      "targets": [
+        "device:wave32"
+      ],
+      "requires": [],
+      "packer": "kernels/packers/vq12.py",
+      "templates": [
+        "@linear.vq12_down_dec"
+      ],
+      "summary": "VQ12 (4096x8 F16 codebook in 64 KiB LDS, clpr=4, 1024 threads/WG) MoE down-projection (~172 GB/s)."
     },
     "norm_rope/wht": {
       "family": "norm_rope",
@@ -360,6 +377,21 @@
         "@runtime.compact_active_rows"
       ],
       "summary": "Vectorized active-row hidden gather before lm_head to prevent oversized logit buffers in mixed prefill+verify."
+    },
+    "runtime/ngram6": {
+      "family": "runtime",
+      "status": "ready",
+      "source": "kernels/runtime/ngram6.loom",
+      "dest": "motif/ngram6.loom",
+      "license": "Apache-2.0",
+      "targets": [
+        "device"
+      ],
+      "requires": [],
+      "templates": [
+        "@runtime.ngram6_match_ring"
+      ],
+      "summary": "6-gram-only speculative proposer over a 65,536-token rolling carry ring (0 B LDS, 512 threads)."
     },
     "attention/gdn_wy": {
       "family": "attention",

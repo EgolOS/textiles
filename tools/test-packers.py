@@ -15,6 +15,7 @@ from kernels.packers.fp8_blk import dequantize_fp8_e4m3_blk128, quantize_fp8_e4m
 from kernels.packers.lds12_ht5 import decode_ht12_np, make_ht12_codebook, make_ht12_shared_signs, pack_ht_msb_u32, wht_block_np
 from kernels.packers.q4_0 import dequantize_q4_0_aligned, quantize_q4_0_aligned
 from kernels.packers.q4_k import q4k_decode_matrix, q4k_encode_matrix
+from kernels.packers.vq12 import dequantize_vq12_expert, pack_vq12_idx8, unpack_vq12_idx8
 
 
 class TestPackers(unittest.TestCase):
@@ -78,6 +79,19 @@ class TestPackers(unittest.TestCase):
         rec = dequantize_fp8_e4m3_blk128(codes, scales)
         snr = 10.0 * np.log10(np.mean(w ** 2) / np.mean((w - rec) ** 2))
         self.assertGreater(snr, 28.0)
+
+    def test_vq12_pack_unpack_and_decode(self) -> None:
+        rng = np.random.default_rng(6)
+        idx = rng.integers(0, 4096, size=(16, 4, 8), dtype=np.uint16)
+        words = pack_vq12_idx8(idx)
+        self.assertEqual(words.shape, (16, 4, 3))
+        back = unpack_vq12_idx8(words)
+        np.testing.assert_array_equal(back, idx)
+        cb = rng.normal(0.0, 0.5, size=(4096, 8)).astype(np.float16)
+        gains = rng.uniform(0.1, 1.0, size=(16,)).astype(np.float16)
+        dec = dequantize_vq12_expert(words, gains, cb)
+        self.assertEqual(dec.shape, (16, 256))
+        self.assertTrue(np.all(np.isfinite(dec)))
 
 
 if __name__ == "__main__":

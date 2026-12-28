@@ -35,6 +35,7 @@ from kernels.packers.lds12_ht5 import (
 )
 from kernels.packers.q4_0 import dequantize_q4_0_aligned, quantize_q4_0_aligned
 from kernels.packers.q4_k import q4k_decode_matrix, q4k_encode_matrix
+from kernels.packers.vq12 import dequantize_vq12_expert, pack_vq12_idx8
 
 
 def gen_bf16_wmma_case(work: Path) -> dict:
@@ -967,6 +968,180 @@ check.case public @test_gdn_step_parity {{
     }
 
 
+def gen_wave3_case(work: Path) -> dict:
+    # 1. FP8 blk128 K-split 1-row/WG (M=2048 < K=8192, typical o_proj shape)
+    M_f, K_f = 2048, 8192
+    rng = np.random.default_rng(301)
+    x_f = rng.normal(0.0, 0.4, size=(1, K_f)).astype(np.float32)
+    w_f = rng.normal(0.0, 0.25, size=(M_f, K_f)).astype(np.float32)
+    fp8_c, fp8_s = quantize_fp8_e4m3_blk128(w_f)
+    fp8_ref = (x_f @ dequantize_fp8_e4m3_blk128(fp8_c, fp8_s).T).astype(np.float32)
+
+    # 2. VQ12 down-proj (n_exp=4, pairs=2, out_dim=5120, k_blk64=36 -> in_dim=2304, matches DeepSeek-V4.1)
+    n_exp, pairs, out_dim, k_blk64 = 4, 2, 5120, 36
+    ids_v = np.array([2, 0], dtype=np.int32)
+    mid_v = rng.normal(0.0, 0.5, size=(pairs, k_blk64 * 64)).astype(np.float32)
+    cb_v = rng.normal(0.0, 0.4, size=(4096, 8)).astype(np.float16)
+    idx_v = rng.integers(0, 4096, size=(n_exp, out_dim, k_blk64, 8), dtype=np.uint16)
+    d_idx_v = pack_vq12_idx8(idx_v)
+    d_gains_v = rng.uniform(0.1, 0.8, size=(n_exp, out_dim)).astype(np.float16)
+    vq12_ref = np.empty((pairs, out_dim), dtype=np.float32)
+    for pi in range(pairs):
+        e = int(ids_v[pi])
+        w_e = dequantize_vq12_expert(d_idx_v[e], d_gains_v[e], cb_v)
+        vq12_ref[pi] = mid_v[pi] @ w_e.T
+
+    # 3. 6-gram rolling ring proposer (testing wrap-around past 65,536!)
+    hist = rng.integers(100, 50000, size=(65536,), dtype=np.int32)
+    hist_len = 66000
+    pattern = np.array([701, 702, 703, 704, 705, 706], dtype=np.int32)
+    cont_early = np.array([801, 802, 803, 804, 805], dtype=np.int32)
+    cont_late = np.array([901, 902, 903, 904, 905], dtype=np.int32)
+    # Place earlier match at logical pos 10000..10005, later match at 65533..65538 (wraps ring!)
+    for i, tok in enumerate(np.concatenate([pattern, cont_early])):
+        hist[(10000 + i) & 65535] = tok
+    for i, tok in enumerate(np.concatenate([pattern, cont_late])):
+        hist[(65533 + i) & 65535] = tok
+    # Place preceding 5 tokens of query at hist_len - 5 .. hist_len - 1
+    for i in range(5):
+        hist[(hist_len - 5 + i) & 65535] = pattern[i]
+    query_tok = int(pattern[5])
+    max_k = 5
+
+    np.save(work / "w3_fp8_x.npy", x_f.reshape(-1))
+    np.save(work / "w3_fp8_c.npy", fp8_c.view(np.int8).reshape(-1))
+    np.save(work / "w3_fp8_s.npy", fp8_s.view(np.int8).reshape(-1))
+    np.save(work / "w3_vq_ids.npy", ids_v)
+    np.save(work / "w3_vq_mid.npy", mid_v.reshape(-1))
+    np.save(work / "w3_vq_cb.npy", cb_v.view(np.int8).reshape(-1))
+    np.save(work / "w3_vq_idx.npy", d_idx_v.view(np.int32).reshape(-1))
+    np.save(work / "w3_vq_g.npy", d_gains_v.view(np.int8).reshape(-1))
+    np.save(work / "w3_ng_hist.npy", hist)
+
+    loom = f"""
+amdgpu.target<gfx11-generic> @test_w3_w32 {{subgroup_size = 32}}
+
+template.decl @linear.fp8_blk128_k4_1row(%M: index, %K: index, %T: index, %round_bf16: i1, %x: buffer, %codes: buffer, %scales: buffer, %out: buffer)
+template.decl @linear.vq12_down_dec(%pairs: index, %n_exp: index, %out_dim: index, %k_blk64: index, %round_bf16: i1, %ids: buffer, %mid: buffer, %codebook: buffer, %d_idx: buffer, %d_gains: buffer, %out: buffer)
+template.decl @runtime.ngram6_match_ring(%hist_len: i32, %query_tok: i32, %max_k: i32, %hist: buffer, %out_cnt: buffer, %out_toks: buffer)
+
+kernel.def target(@test_w3_w32) @test_fp8_1row() {{
+  %m = index.constant {M_f} : index
+  %c1 = index.constant 1 : index
+  %th = index.constant 128 : index
+  kernel.launch.config workgroups(%m, %c1, %c1) workgroup_size(%th, %c1, %c1) : index
+}} launch(%x: buffer, %c: buffer, %s: buffer, %o: buffer) {{
+  %M = index.constant {M_f} : index
+  %K = index.constant {K_f} : index
+  %T = index.constant 1 : index
+  %rb = scalar.constant false : i1
+  template.apply<@linear.fp8_blk128_k4_1row>(%M, %K, %T, %rb, %x, %c, %s, %o) : (index, index, index, i1, buffer, buffer, buffer, buffer)
+  kernel.return
+}}
+
+kernel.def target(@test_w3_w32) @test_vq12_down() {{
+  %wg = index.constant {out_dim // 256} : index
+  %pr = index.constant {pairs} : index
+  %c1 = index.constant 1 : index
+  %th = index.constant 1024 : index
+  kernel.launch.config workgroups(%wg, %pr, %c1) workgroup_size(%th, %c1, %c1) : index
+}} launch(%ids: buffer, %mid: buffer, %cb: buffer, %didx: buffer, %dg: buffer, %out: buffer) {{
+  %P = index.constant {pairs} : index
+  %E = index.constant {n_exp} : index
+  %OD = index.constant {out_dim} : index
+  %KB = index.constant {k_blk64} : index
+  %rb = scalar.constant false : i1
+  template.apply<@linear.vq12_down_dec>(%P, %E, %OD, %KB, %rb, %ids, %mid, %cb, %didx, %dg, %out) : (index, index, index, index, i1, buffer, buffer, buffer, buffer, buffer, buffer)
+  kernel.return
+}}
+
+kernel.def target(@test_w3_w32) @test_ngram6() {{
+  %c1 = index.constant 1 : index
+  %th = index.constant 512 : index
+  kernel.launch.config workgroups(%c1, %c1, %c1) workgroup_size(%th, %c1, %c1) : index
+}} launch(%hist: buffer, %cnt: buffer, %toks: buffer) {{
+  %L = scalar.constant {hist_len} : i32
+  %q = scalar.constant {query_tok} : i32
+  %mk = scalar.constant {max_k} : i32
+  template.apply<@runtime.ngram6_match_ring>(%L, %q, %mk, %hist, %cnt, %toks) : (i32, i32, i32, buffer, buffer, buffer)
+  kernel.return
+}}
+
+check.case public @test_fp8_1row_parity {{
+  %x = check.file.read.npy path("{work / 'w3_fp8_x.npy'}") : tensor<{K_f}xf32>
+  %c = check.file.read.npy path("{work / 'w3_fp8_c.npy'}") : tensor<{fp8_c.size}xi8>
+  %s = check.file.read.npy path("{work / 'w3_fp8_s.npy'}") : tensor<{fp8_s.nbytes}xi8>
+  %o = check.generate.fill value(0.0) : tensor<{M_f}xf32>
+  kernel.launch @test_fp8_1row(%x, %c, %s, %o) : (tensor<{K_f}xf32>, tensor<{fp8_c.size}xi8>, tensor<{fp8_s.nbytes}xi8>, tensor<{M_f}xf32>)
+  check.file.write.npy value(%o) path("w3_fp8_1row_out.npy") mode(always) : tensor<{M_f}xf32>
+  check.return
+}}
+
+check.case public @test_vq12_down_parity {{
+  %ids = check.file.read.npy path("{work / 'w3_vq_ids.npy'}") : tensor<{pairs}xi32>
+  %mid = check.file.read.npy path("{work / 'w3_vq_mid.npy'}") : tensor<{mid_v.size}xf32>
+  %cb = check.file.read.npy path("{work / 'w3_vq_cb.npy'}") : tensor<{cb_v.nbytes}xi8>
+  %didx = check.file.read.npy path("{work / 'w3_vq_idx.npy'}") : tensor<{d_idx_v.size}xi32>
+  %dg = check.file.read.npy path("{work / 'w3_vq_g.npy'}") : tensor<{d_gains_v.nbytes}xi8>
+  %o = check.generate.fill value(0.0) : tensor<{pairs * out_dim}xf32>
+  kernel.launch @test_vq12_down(%ids, %mid, %cb, %didx, %dg, %o) : (tensor<{pairs}xi32>, tensor<{mid_v.size}xf32>, tensor<{cb_v.nbytes}xi8>, tensor<{d_idx_v.size}xi32>, tensor<{d_gains_v.nbytes}xi8>, tensor<{pairs * out_dim}xf32>)
+  check.file.write.npy value(%o) path("w3_vq12_out.npy") mode(always) : tensor<{pairs * out_dim}xf32>
+  check.return
+}}
+
+check.case public @test_ngram6_parity {{
+  %h = check.file.read.npy path("{work / 'w3_ng_hist.npy'}") : tensor<65536xi32>
+  %c = check.generate.fill value(0) : tensor<1xi32>
+  %t = check.generate.fill value(0) : tensor<16xi32>
+  kernel.launch @test_ngram6(%h, %c, %t) : (tensor<65536xi32>, tensor<1xi32>, tensor<16xi32>)
+  check.file.write.npy value(%c) path("w3_ng_cnt.npy") mode(always) : tensor<1xi32>
+  check.file.write.npy value(%t) path("w3_ng_toks.npy") mode(always) : tensor<16xi32>
+  check.return
+}}
+
+check.case public @bench_fp8_1row_case {{
+  %x = check.file.read.npy path("{work / 'w3_fp8_x.npy'}") : tensor<{K_f}xf32>
+  %c = check.file.read.npy path("{work / 'w3_fp8_c.npy'}") : tensor<{fp8_c.size}xi8>
+  %s = check.file.read.npy path("{work / 'w3_fp8_s.npy'}") : tensor<{fp8_s.nbytes}xi8>
+  %o = check.generate.fill value(0.0) : tensor<{M_f}xf32>
+  kernel.launch @test_fp8_1row(%x, %c, %s, %o) : (tensor<{K_f}xf32>, tensor<{fp8_c.size}xi8>, tensor<{fp8_s.nbytes}xi8>, tensor<{M_f}xf32>)
+  check.return
+}}
+
+check.benchmark<@bench_fp8_1row_case> @bench_fp8_1row {{}}
+"""
+    p = work / "test_wave3.loom"
+    p.write_text(loom, encoding="utf-8")
+
+    def verify() -> str:
+        e_fp8 = float(np.max(np.abs(np.load(work / "w3_fp8_1row_out.npy").reshape(1, M_f) - fp8_ref)))
+        e_vq = float(np.max(np.abs(np.load(work / "w3_vq12_out.npy").reshape(pairs, out_dim) - vq12_ref)))
+        ng_cnt = int(np.load(work / "w3_ng_cnt.npy")[0])
+        ng_toks = np.load(work / "w3_ng_toks.npy")[:ng_cnt]
+        assert e_fp8 < 1e-3 and e_vq < 1e-3, f"wave3 mismatch: fp8_1row={e_fp8}, vq12={e_vq}"
+        assert ng_cnt == max_k and np.array_equal(ng_toks, cont_late), (
+            f"ngram6 mismatch: cnt={ng_cnt}, toks={ng_toks.tolist()} vs {cont_late.tolist()}"
+        )
+        return f"fp8_1row={e_fp8:.2e}, vq12_down={e_vq:.2e}, ngram6=EXACT (wrap-around hit {ng_cnt} toks)"
+
+    return {
+        "name": "wave3 (fp8_1row + vq12_down + ngram6_ring)",
+        "file": p,
+        "libraries": [
+            REPO_ROOT / "kernels/linear/fp8_block.loom",
+            REPO_ROOT / "kernels/linear/vq12.loom",
+            REPO_ROOT / "kernels/runtime/ngram6.loom",
+        ],
+        "test_cases": [
+            "@test_fp8_1row_parity",
+            "@test_vq12_down_parity",
+            "@test_ngram6_parity",
+        ],
+        "verify": verify,
+        "bytes": fp8_c.nbytes + fp8_s.nbytes + x_f.nbytes + fp8_ref.nbytes,
+    }
+
+
 def resolve_loom_bin(pattern: str) -> Path:
     matches = sorted(glob.glob(pattern))
     if not matches:
@@ -1033,6 +1208,7 @@ def main() -> int:
             gen_moe_route_sort_case(work),
             gen_wave2_batch_and_fp8_case(work),
             gen_wave2_systems_case(work),
+            gen_wave3_case(work),
         ]
 
         for meta in cases:

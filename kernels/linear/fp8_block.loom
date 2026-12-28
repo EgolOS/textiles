@@ -120,3 +120,94 @@ template.def<@linear.fp8_blk128_gemv_mt1> device requires [#target.subgroup.size
   }
   template.return
 }
+
+// K-split 1-row/WG FP8 E4M3FN block-128 ALU GEMV (16 B LDS, ~191 GB/s on gfx1151 for M < K).
+// All 4 waves (128 threads) cooperate across K on a single output row (stride 16 blocks of 128).
+// Launch: workgroups = (M, T, 1), workgroup_size = (128, 1, 1).
+template.decl @linear.fp8_blk128_k4_1row(%M: index, %K: index, %T: index, %round_bf16: i1, %x: buffer, %codes: buffer, %scales: buffer, %out: buffer)
+
+template.def<@linear.fp8_blk128_k4_1row> device requires [#target.subgroup.size<32>] @k_linear_fp8_blk128_k4_1row(%M_arg: index, %K_arg: index, %T_arg: index, %round_bf16: i1, %x_a: buffer, %codes_a: buffer, %scales_a: buffer, %out_a: buffer) {
+  %x, %codes, %scales, %out = buffer.assume.noalias %x_a, %codes_a, %scales_a, %out_a : buffer, buffer, buffer, buffer
+  %M = index.assume %M_arg [range(%M_arg, 128, 131072)] : index
+  %K = index.assume %K_arg [range(%K_arg, 128, 32768)] : index
+  %T = index.assume %T_arg [range(%T_arg, 1, 8192)] : index
+  %o0 = index.constant 0 : offset
+  %row = kernel.workgroup.id<x> : index
+  %tok = kernel.workgroup.id<y> : index
+  %tid = kernel.workitem.id<x> : index
+  %tid_b = index.assume %tid [range(%tid, 0, 127)] : index
+  %rb = index.assume %row [lt(%row, %M)] : index
+  %tb = index.assume %tok [lt(%tok, %T)] : index
+  %c0 = index.constant 0 : index
+  %c8 = index.constant 8 : index
+  %c16 = index.constant 16 : index
+  %c32 = index.constant 32 : index
+  %c128 = index.constant 128 : index
+
+  %wave = index.div %tid_b, %c32 : index
+  %lane = index.rem %tid_b, %c32 : index
+  %sb_off = index.div %tid_b, %c8 : index
+  %c_off = index.rem %tid_b, %c8 : index
+  %s_rows = index.div %M, %c128 : index
+  %s_cols = index.div %K, %c128 : index
+  %s_row_r = index.div %rb, %c128 : index
+  %s_row = index.assume %s_row_r [lt(%s_row_r, %s_rows)] : index
+
+  %cv = buffer.view %codes[%o0] : buffer -> view<[%M]x[%s_cols]x8x16xi8>
+  %sv = buffer.view %scales[%o0] : buffer -> view<[%s_rows]x[%s_cols]xbf16>
+  %xv = buffer.view %x[%o0] : buffer -> view<[%T]x[%s_cols]x8x4x4xf32>
+
+  %lds_sz = index.constant 16 : offset
+  %lds = buffer.alloca<workgroup> align(16) %lds_sz : buffer
+  %wsums = buffer.view %lds[%o0] : buffer -> view<4xf32>
+
+  %f0 = scalar.constant 0.0 : f32
+  %acc = scf.for %sb = [%sb_off to %s_cols step %c16](%a = %f0 : f32) -> (f32) {
+    %sbb = index.assume %sb [lt(%sb, %s_cols)] : index
+    %s_bf = view.load %sv[%s_row, %sbb] : view<[%s_rows]x[%s_cols]xbf16> -> bf16
+    %sf = scalar.extf %s_bf : bf16 to f32
+    %c16b = vector.load %cv[%rb, %sbb, %c_off, 0] : view<[%M]x[%s_cols]x8x16xi8> -> vector<16xi8>
+    %b0 = vector.slice %c16b[0] : vector<16xi8> -> vector<4xi8>
+    %b1 = vector.slice %c16b[4] : vector<16xi8> -> vector<4xi8>
+    %b2 = vector.slice %c16b[8] : vector<16xi8> -> vector<4xi8>
+    %b3 = vector.slice %c16b[12] : vector<16xi8> -> vector<4xi8>
+    %w0 = template.apply<@codec.e4m3_unpack4_f32>(%b0) : (vector<4xi8>) -> (vector<4xf32>)
+    %w1 = template.apply<@codec.e4m3_unpack4_f32>(%b1) : (vector<4xi8>) -> (vector<4xf32>)
+    %w2 = template.apply<@codec.e4m3_unpack4_f32>(%b2) : (vector<4xi8>) -> (vector<4xf32>)
+    %w3 = template.apply<@codec.e4m3_unpack4_f32>(%b3) : (vector<4xi8>) -> (vector<4xf32>)
+    %x0 = vector.load %xv[%tb, %sbb, %c_off, 0, 0] : view<[%T]x[%s_cols]x8x4x4xf32> -> vector<4xf32>
+    %x1 = vector.load %xv[%tb, %sbb, %c_off, 1, 0] : view<[%T]x[%s_cols]x8x4x4xf32> -> vector<4xf32>
+    %x2 = vector.load %xv[%tb, %sbb, %c_off, 2, 0] : view<[%T]x[%s_cols]x8x4x4xf32> -> vector<4xf32>
+    %x3 = vector.load %xv[%tb, %sbb, %c_off, 3, 0] : view<[%T]x[%s_cols]x8x4x4xf32> -> vector<4xf32>
+    %p0 = vector.mulf %w0, %x0 : vector<4xf32>
+    %p1 = vector.fmaf %w1, %x1, %p0 : vector<4xf32>
+    %p2 = vector.fmaf %w2, %x2, %p1 : vector<4xf32>
+    %p3 = vector.fmaf %w3, %x3, %p2 : vector<4xf32>
+    %s4 = vector.reduce<addf> %p3, %f0 : vector<4xf32>, f32
+    %na = scalar.fmaf %s4, %sf, %a : f32
+    scf.yield %na : f32
+  }
+  %ws = kernel.subgroup.reduce<addf> %acc : f32
+  %is_l0 = index.cmp eq, %lane, %c0 : index
+  scf.if %is_l0 {
+    %wb = index.assume %wave [range(%wave, 0, 3)] : index
+    view.store %ws, %wsums[%wb] : f32, view<4xf32>
+  }
+  kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
+  %is_t0 = index.cmp eq, %tid_b, %c0 : index
+  scf.if %is_t0 {
+    %v0 = view.load %wsums[0] : view<4xf32> -> f32
+    %v1 = view.load %wsums[1] : view<4xf32> -> f32
+    %v2 = view.load %wsums[2] : view<4xf32> -> f32
+    %v3 = view.load %wsums[3] : view<4xf32> -> f32
+    %s01 = scalar.addf %v0, %v1 : f32
+    %s23 = scalar.addf %v2, %v3 : f32
+    %tot = scalar.addf %s01, %s23 : f32
+    %b16 = scalar.fptrunc %tot : f32 to bf16
+    %bf = scalar.extf %b16 : bf16 to f32
+    %val = scf.select %round_bf16, %bf, %tot : f32
+    %ov = buffer.view %out[%o0] : buffer -> view<[%T]x[%M]xf32>
+    view.store %val, %ov[%tb, %rb] : f32, view<[%T]x[%M]xf32>
+  }
+  template.return
+}
