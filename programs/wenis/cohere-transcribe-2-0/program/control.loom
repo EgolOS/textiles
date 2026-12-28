@@ -47,6 +47,23 @@ func.def @buf_eq(%a: buffer, %b: buffer) -> (i1) {
   func.return %eq : i1
 }
 
+func.def @buf_starts_with(%a: buffer, %prefix: buffer) -> (i1) {
+  %al = buffer.length %a
+  %pl = buffer.length %prefix
+  %ge = index.cmp uge, %al, %pl : offset
+  %ok = scf.if %ge -> (i1) {
+    %z = index.constant 0 : offset
+    %cmp = buffer.compare %a[%z], %prefix[%z], %pl
+    %z32 = scalar.constant 0 : i32
+    %m = scalar.cmpi eq, %cmp, %z32 : i32
+    scf.yield %m : i1
+  } else {
+    %f = scalar.constant false : i1
+    scf.yield %f : i1
+  }
+  func.return %ok : i1
+}
+
 // Map ISO-639-1 language string to Cohere Transcribe 2.0 special token ID (default 21 = <|unklang|> auto).
 func.def @resolve_lang_id(%lang: buffer) -> (i32) {
   %id0 = scalar.constant 21 : i32
@@ -116,7 +133,7 @@ func.def @find_quiet_split(%pcm: buffer) -> (i64) {
   %origin = index.constant 0 : offset
   %samples = buffer.view %pcm[%origin] : buffer -> view<560000xf32>
   %start_w = index.constant 300 : index   // 300 * 1600 = 480000 (30.0 s)
-  %end_w = index.constant 349 : index     // 349 * 1600 = 558400 (< 35.0 s)
+  %end_w = index.constant 350 : index     // exclusive: covers w=300..349, [480000, 560000) ([30.0 s, 35.0 s))
   %step1 = index.constant 1 : index
   %win = index.constant 1600 : index
   %c0 = index.constant 0 : index
@@ -156,9 +173,9 @@ func.def public @prepare_request(%model: buffer, %language: buffer, %prompt: buf
   // Resolve language token ID (empty -> 21 <|unklang|> auto-detect)
   %lang_id = func.call @resolve_lang_id(%language) : (buffer) -> (i32)
 
-  // Prompt selects transcript mode: "clean" -> 222 (<|clean|>), otherwise 221 (<|verbatim|>)
+  // Prompt selects transcript mode: prefix "clean" -> 222 (<|clean|>), otherwise 221 (<|verbatim|>)
   %s_clean = buffer.constant utf8("clean") : buffer
-  %is_clean = func.call @buf_eq(%prompt, %s_clean) : (buffer, buffer) -> (i1)
+  %is_clean = func.call @buf_starts_with(%prompt, %s_clean) : (buffer, buffer) -> (i1)
   %c_clean = scalar.constant 222 : i32
   %c_verb = scalar.constant 221 : i32
   %mode_id = scf.select %is_clean, %c_clean, %c_verb : i32
