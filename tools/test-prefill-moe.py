@@ -70,7 +70,8 @@ def check_graph(src):
         assert sort == [up[3]] and down[3] == up[3] and down[0] == up[4]
         assert mix[0] == down[-1] and mix[-1] == "%pp_joint_meta"
         assert int(sizes[up[3]+"_sz"]) == (1152*4 + 81920 + 512 + 80*512)*4
-        assert int(sizes[up[4]+"_sz"]) == 81920*4096*2
+        suffix = "_bytes" if up[4] == "%projection_slab" else "_sz"
+        assert int(sizes[up[4]+suffix]) == 81920*4096*2
         assert int(sizes[down[-1]+"_sz"]) == 81920*768*2
 
 

@@ -185858,6 +185858,10 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %pp_bound_advance = index.constant 4096 : index
   %pp_wide_advance = index.cmp ugt, %width, %pp_bound_advance : index
   scf.if %pp_wide_advance {
+  // Attention scores and routed activations share storage. Keep each pair of
+  // score/select and W1/W2 launches ordered with respect to other users.
+  %projection_slab_bytes = index.constant 671088640 : offset
+  %projection_slab = buffer.alloca<global> align(256) %projection_slab_bytes : buffer
   %pp_relu2_bytes = index.constant 131072 : offset
   %pp_relu2 = buffer.alloca<global> align(256) %pp_relu2_bytes : buffer
   kernel.launch @pp_fill_relu2(%pp_relu2) : (buffer)
@@ -185896,8 +185900,6 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %right_apf_pref_t370 = buffer.view %joint_pref_t370[%joint_pref_t370_mid] : buffer -> view<6291456xi8>
   %joint_pp_perm0_sz = index.constant 512000 : offset
   %joint_pp_perm0 = buffer.alloca<global> align(256) %joint_pp_perm0_sz : buffer
-  %joint_pref_t351_sz = index.constant 671088640 : offset
-  %joint_pref_t351 = buffer.alloca<global> align(256) %joint_pref_t351_sz : buffer
   %joint_pref_t356_sz = index.constant 125829120 : offset
   %joint_pref_t356 = buffer.alloca<global> align(256) %joint_pref_t356_sz : buffer
   %left_apf_row_b = index.constant 16384 : offset
@@ -185975,8 +185977,6 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %left_apf_dsa_k = buffer.alloca<global> align(256) %left_apf_dsa_kb : buffer
   %left_apf_dsa_wb = index.constant 65536 : offset
   %left_apf_dsa_w = buffer.alloca<global> align(256) %left_apf_dsa_wb : buffer
-  %left_apf_dsa_scb = index.constant 536870912 : offset
-  %left_apf_dsa_sc = buffer.alloca<global> align(256) %left_apf_dsa_scb : buffer
   %left_apf_dsa_tkb = index.constant 33554432 : offset
   %left_apf_dsa_tk = buffer.alloca<global> align(256) %left_apf_dsa_tkb : buffer
   %left_apf_dsa_scores_b = index.constant 8388608 : offset
@@ -186492,22 +186492,22 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   command.concurrent {
     kernel.launch @dsa2048_append_m(%origins, %left_apf_pref_t0, %left_apf_row, %left_apf_pref_t280, %left_apf_pref_t284, %arena, %left_apf_store0o, %left_apf_store1o) : (buffer, buffer, buffer, buffer, buffer, buffer, offset, offset)
     command.serial {
-      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p0, %left_apf_rsl512_0, %left_apf_dsa512_q0, %left_apf_dsa512_w0, %arena, %left_apf_store2o, %left_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%left_apf_dsa512_p0, %left_apf_dsa_sc, %left_apf_dsa512_tk0) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p1, %left_apf_rsl512_1, %left_apf_dsa512_q1, %left_apf_dsa512_w1, %arena, %left_apf_store2o, %left_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%left_apf_dsa512_p1, %left_apf_dsa_sc, %left_apf_dsa512_tk1) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p2, %left_apf_rsl512_2, %left_apf_dsa512_q2, %left_apf_dsa512_w2, %arena, %left_apf_store2o, %left_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%left_apf_dsa512_p2, %left_apf_dsa_sc, %left_apf_dsa512_tk2) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p3, %left_apf_rsl512_3, %left_apf_dsa512_q3, %left_apf_dsa512_w3, %arena, %left_apf_store2o, %left_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%left_apf_dsa512_p3, %left_apf_dsa_sc, %left_apf_dsa512_tk3) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p4, %left_apf_rsl512_4, %left_apf_dsa512_q4, %left_apf_dsa512_w4, %arena, %left_apf_store2o, %left_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%left_apf_dsa512_p4, %left_apf_dsa_sc, %left_apf_dsa512_tk4) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p5, %left_apf_rsl512_5, %left_apf_dsa512_q5, %left_apf_dsa512_w5, %arena, %left_apf_store2o, %left_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%left_apf_dsa512_p5, %left_apf_dsa_sc, %left_apf_dsa512_tk5) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p6, %left_apf_rsl512_6, %left_apf_dsa512_q6, %left_apf_dsa512_w6, %arena, %left_apf_store2o, %left_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%left_apf_dsa512_p6, %left_apf_dsa_sc, %left_apf_dsa512_tk6) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p7, %left_apf_rsl512_7, %left_apf_dsa512_q7, %left_apf_dsa512_w7, %arena, %left_apf_store2o, %left_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%left_apf_dsa512_p7, %left_apf_dsa_sc, %left_apf_dsa512_tk7) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p0, %left_apf_rsl512_0, %left_apf_dsa512_q0, %left_apf_dsa512_w0, %arena, %left_apf_store2o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%left_apf_dsa512_p0, %projection_slab, %left_apf_dsa512_tk0) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p1, %left_apf_rsl512_1, %left_apf_dsa512_q1, %left_apf_dsa512_w1, %arena, %left_apf_store2o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%left_apf_dsa512_p1, %projection_slab, %left_apf_dsa512_tk1) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p2, %left_apf_rsl512_2, %left_apf_dsa512_q2, %left_apf_dsa512_w2, %arena, %left_apf_store2o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%left_apf_dsa512_p2, %projection_slab, %left_apf_dsa512_tk2) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p3, %left_apf_rsl512_3, %left_apf_dsa512_q3, %left_apf_dsa512_w3, %arena, %left_apf_store2o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%left_apf_dsa512_p3, %projection_slab, %left_apf_dsa512_tk3) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p4, %left_apf_rsl512_4, %left_apf_dsa512_q4, %left_apf_dsa512_w4, %arena, %left_apf_store2o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%left_apf_dsa512_p4, %projection_slab, %left_apf_dsa512_tk4) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p5, %left_apf_rsl512_5, %left_apf_dsa512_q5, %left_apf_dsa512_w5, %arena, %left_apf_store2o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%left_apf_dsa512_p5, %projection_slab, %left_apf_dsa512_tk5) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p6, %left_apf_rsl512_6, %left_apf_dsa512_q6, %left_apf_dsa512_w6, %arena, %left_apf_store2o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%left_apf_dsa512_p6, %projection_slab, %left_apf_dsa512_tk6) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p7, %left_apf_rsl512_7, %left_apf_dsa512_q7, %left_apf_dsa512_w7, %arena, %left_apf_store2o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%left_apf_dsa512_p7, %projection_slab, %left_apf_dsa512_tk7) : (view<2048xi8>, buffer, view<4194304xi8>)
     }
   }
   kernel.launch @dsa2048_wmma_pack_m(%origins, %left_apf_pref_t0, %left_apf_row, %left_apf_pref_t276, %arena, %left_apf_store0o, %left_apf_store1o, %left_apf_dsa_tk, %left_apf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, offset, offset, buffer, buffer)
@@ -186637,8 +186637,6 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %right_apf_dsa_k = buffer.alloca<global> align(256) %right_apf_dsa_kb : buffer
   %right_apf_dsa_wb = index.constant 65536 : offset
   %right_apf_dsa_w = buffer.alloca<global> align(256) %right_apf_dsa_wb : buffer
-  %right_apf_dsa_scb = index.constant 536870912 : offset
-  %right_apf_dsa_sc = buffer.alloca<global> align(256) %right_apf_dsa_scb : buffer
   %right_apf_dsa_tkb = index.constant 33554432 : offset
   %right_apf_dsa_tk = buffer.alloca<global> align(256) %right_apf_dsa_tkb : buffer
   %right_apf_dsa_scores_b = index.constant 8388608 : offset
@@ -187154,22 +187152,22 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   command.concurrent {
     kernel.launch @dsa2048_append_m(%origins, %right_apf_pref_t0, %right_apf_row, %right_apf_pref_t280, %right_apf_pref_t284, %arena, %right_apf_store0o, %right_apf_store1o) : (buffer, buffer, buffer, buffer, buffer, buffer, offset, offset)
     command.serial {
-      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p0, %right_apf_rsl512_0, %right_apf_dsa512_q0, %right_apf_dsa512_w0, %arena, %right_apf_store2o, %right_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%right_apf_dsa512_p0, %right_apf_dsa_sc, %right_apf_dsa512_tk0) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p1, %right_apf_rsl512_1, %right_apf_dsa512_q1, %right_apf_dsa512_w1, %arena, %right_apf_store2o, %right_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%right_apf_dsa512_p1, %right_apf_dsa_sc, %right_apf_dsa512_tk1) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p2, %right_apf_rsl512_2, %right_apf_dsa512_q2, %right_apf_dsa512_w2, %arena, %right_apf_store2o, %right_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%right_apf_dsa512_p2, %right_apf_dsa_sc, %right_apf_dsa512_tk2) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p3, %right_apf_rsl512_3, %right_apf_dsa512_q3, %right_apf_dsa512_w3, %arena, %right_apf_store2o, %right_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%right_apf_dsa512_p3, %right_apf_dsa_sc, %right_apf_dsa512_tk3) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p4, %right_apf_rsl512_4, %right_apf_dsa512_q4, %right_apf_dsa512_w4, %arena, %right_apf_store2o, %right_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%right_apf_dsa512_p4, %right_apf_dsa_sc, %right_apf_dsa512_tk4) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p5, %right_apf_rsl512_5, %right_apf_dsa512_q5, %right_apf_dsa512_w5, %arena, %right_apf_store2o, %right_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%right_apf_dsa512_p5, %right_apf_dsa_sc, %right_apf_dsa512_tk5) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p6, %right_apf_rsl512_6, %right_apf_dsa512_q6, %right_apf_dsa512_w6, %arena, %right_apf_store2o, %right_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%right_apf_dsa512_p6, %right_apf_dsa_sc, %right_apf_dsa512_tk6) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p7, %right_apf_rsl512_7, %right_apf_dsa512_q7, %right_apf_dsa512_w7, %arena, %right_apf_store2o, %right_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%right_apf_dsa512_p7, %right_apf_dsa_sc, %right_apf_dsa512_tk7) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p0, %right_apf_rsl512_0, %right_apf_dsa512_q0, %right_apf_dsa512_w0, %arena, %right_apf_store2o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%right_apf_dsa512_p0, %projection_slab, %right_apf_dsa512_tk0) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p1, %right_apf_rsl512_1, %right_apf_dsa512_q1, %right_apf_dsa512_w1, %arena, %right_apf_store2o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%right_apf_dsa512_p1, %projection_slab, %right_apf_dsa512_tk1) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p2, %right_apf_rsl512_2, %right_apf_dsa512_q2, %right_apf_dsa512_w2, %arena, %right_apf_store2o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%right_apf_dsa512_p2, %projection_slab, %right_apf_dsa512_tk2) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p3, %right_apf_rsl512_3, %right_apf_dsa512_q3, %right_apf_dsa512_w3, %arena, %right_apf_store2o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%right_apf_dsa512_p3, %projection_slab, %right_apf_dsa512_tk3) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p4, %right_apf_rsl512_4, %right_apf_dsa512_q4, %right_apf_dsa512_w4, %arena, %right_apf_store2o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%right_apf_dsa512_p4, %projection_slab, %right_apf_dsa512_tk4) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p5, %right_apf_rsl512_5, %right_apf_dsa512_q5, %right_apf_dsa512_w5, %arena, %right_apf_store2o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%right_apf_dsa512_p5, %projection_slab, %right_apf_dsa512_tk5) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p6, %right_apf_rsl512_6, %right_apf_dsa512_q6, %right_apf_dsa512_w6, %arena, %right_apf_store2o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%right_apf_dsa512_p6, %projection_slab, %right_apf_dsa512_tk6) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p7, %right_apf_rsl512_7, %right_apf_dsa512_q7, %right_apf_dsa512_w7, %arena, %right_apf_store2o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%right_apf_dsa512_p7, %projection_slab, %right_apf_dsa512_tk7) : (view<2048xi8>, buffer, view<4194304xi8>)
     }
   }
   kernel.launch @dsa2048_wmma_pack_m(%origins, %right_apf_pref_t0, %right_apf_row, %right_apf_pref_t276, %arena, %right_apf_store0o, %right_apf_store1o, %right_apf_dsa_tk, %right_apf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, offset, offset, buffer, buffer)
@@ -187233,8 +187231,8 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
       kernel.launch @pp_moe8_hist(%joint_pref_t336, %joint_pp_perm0, %pp_joint_meta) : (buffer, buffer, buffer)
       kernel.launch @pp_moe8_sort(%joint_pp_perm0) : (buffer)
       kernel.launch @pp_moe8_scatter(%joint_pref_t336, %joint_pp_perm0, %pp_joint_meta) : (buffer, buffer, buffer)
-      kernel.launch @pp_moe8_w1(%joint_pref_t348, %w81, %w82, %joint_pp_perm0, %joint_pref_t351, %pp_relu2) : (buffer, view<805306368xi8>, view<50333696xi8>, buffer, buffer, buffer)
-      kernel.launch @pp_moe8_w2(%joint_pref_t351, %w83, %w84, %joint_pp_perm0, %joint_pref_t356) : (buffer, view<805306368xi8>, view<50331648xi8>, buffer, buffer)
+      kernel.launch @pp_moe8_w1(%joint_pref_t348, %w81, %w82, %joint_pp_perm0, %projection_slab, %pp_relu2) : (buffer, view<805306368xi8>, view<50333696xi8>, buffer, buffer, buffer)
+      kernel.launch @pp_moe8_w2(%projection_slab, %w83, %w84, %joint_pp_perm0, %joint_pref_t356) : (buffer, view<805306368xi8>, view<50331648xi8>, buffer, buffer)
       kernel.launch @pp_moe8_mix_norm_pack(%joint_pref_t356, %joint_pref_t338, %w85, %joint_pref_t370, %pp_joint_meta) : (buffer, buffer, view<1536xi8>, buffer, buffer)
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%left_apf_pref_t370, %w86bf, %left_apf_pref_t365, %left_apf_tmeta) : (view<6291456xi8>, view<4718592xi8>, buffer, buffer)
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%right_apf_pref_t370, %w86bf, %right_apf_pref_t365, %right_apf_tmeta) : (view<6291456xi8>, view<4718592xi8>, buffer, buffer)
@@ -187262,8 +187260,6 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %right_apf_pref_t510 = buffer.view %joint_pref_t510[%joint_pref_t510_mid] : buffer -> view<6291456xi8>
   %joint_pp_perm1_sz = index.constant 512000 : offset
   %joint_pp_perm1 = buffer.alloca<global> align(256) %joint_pp_perm1_sz : buffer
-  %joint_pref_t491_sz = index.constant 671088640 : offset
-  %joint_pref_t491 = buffer.alloca<global> align(256) %joint_pref_t491_sz : buffer
   %joint_pref_t496_sz = index.constant 125829120 : offset
   %joint_pref_t496 = buffer.alloca<global> align(256) %joint_pref_t496_sz : buffer
   kernel.launch @opt_pp_res_write_add_pack_only_bf16(%left_apf_pref_t3, %left_apf_pref_t321, %left_apf_pref_t365, %w87, %w88, %w89, %w90, %left_apf_dense64_x, %left_apf_tmeta, %left_apf_pref_t13, %w70, %w71) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer, view<6xi8>, view<6xi8>)
@@ -187497,8 +187493,8 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
       kernel.launch @pp_moe8_hist(%joint_pref_t476, %joint_pp_perm1, %pp_joint_meta) : (buffer, buffer, buffer)
       kernel.launch @pp_moe8_sort(%joint_pp_perm1) : (buffer)
       kernel.launch @pp_moe8_scatter(%joint_pref_t476, %joint_pp_perm1, %pp_joint_meta) : (buffer, buffer, buffer)
-      kernel.launch @pp_moe8_w1(%joint_pref_t488, %w115, %w116, %joint_pp_perm1, %joint_pref_t491, %pp_relu2) : (buffer, view<805306368xi8>, view<50333696xi8>, buffer, buffer, buffer)
-      kernel.launch @pp_moe8_w2(%joint_pref_t491, %w117, %w118, %joint_pp_perm1, %joint_pref_t496) : (buffer, view<805306368xi8>, view<50331648xi8>, buffer, buffer)
+      kernel.launch @pp_moe8_w1(%joint_pref_t488, %w115, %w116, %joint_pp_perm1, %projection_slab, %pp_relu2) : (buffer, view<805306368xi8>, view<50333696xi8>, buffer, buffer, buffer)
+      kernel.launch @pp_moe8_w2(%projection_slab, %w117, %w118, %joint_pp_perm1, %joint_pref_t496) : (buffer, view<805306368xi8>, view<50331648xi8>, buffer, buffer)
       kernel.launch @pp_moe8_mix_norm_pack(%joint_pref_t496, %joint_pref_t478, %w119, %joint_pref_t510, %pp_joint_meta) : (buffer, buffer, view<1536xi8>, buffer, buffer)
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%left_apf_pref_t510, %w120bf, %left_apf_pref_t505, %left_apf_tmeta) : (view<6291456xi8>, view<4718592xi8>, buffer, buffer)
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%right_apf_pref_t510, %w120bf, %right_apf_pref_t505, %right_apf_tmeta) : (view<6291456xi8>, view<4718592xi8>, buffer, buffer)
@@ -187526,8 +187522,6 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %right_apf_pref_t650 = buffer.view %joint_pref_t650[%joint_pref_t650_mid] : buffer -> view<6291456xi8>
   %joint_pp_perm2_sz = index.constant 512000 : offset
   %joint_pp_perm2 = buffer.alloca<global> align(256) %joint_pp_perm2_sz : buffer
-  %joint_pref_t631_sz = index.constant 671088640 : offset
-  %joint_pref_t631 = buffer.alloca<global> align(256) %joint_pref_t631_sz : buffer
   %joint_pref_t636_sz = index.constant 125829120 : offset
   %joint_pref_t636 = buffer.alloca<global> align(256) %joint_pref_t636_sz : buffer
   kernel.launch @opt_pp_res_write_add_pack_only_bf16(%left_apf_pref_t3, %left_apf_pref_t461, %left_apf_pref_t505, %w121, %w122, %w123, %w124, %left_apf_dense64_x, %left_apf_tmeta, %left_apf_pref_t13, %w104, %w105) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer, view<6xi8>, view<6xi8>)
@@ -187761,8 +187755,8 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
       kernel.launch @pp_moe8_hist(%joint_pref_t616, %joint_pp_perm2, %pp_joint_meta) : (buffer, buffer, buffer)
       kernel.launch @pp_moe8_sort(%joint_pp_perm2) : (buffer)
       kernel.launch @pp_moe8_scatter(%joint_pref_t616, %joint_pp_perm2, %pp_joint_meta) : (buffer, buffer, buffer)
-      kernel.launch @pp_moe8_w1(%joint_pref_t628, %w149, %w150, %joint_pp_perm2, %joint_pref_t631, %pp_relu2) : (buffer, view<805306368xi8>, view<50333696xi8>, buffer, buffer, buffer)
-      kernel.launch @pp_moe8_w2(%joint_pref_t631, %w151, %w152, %joint_pp_perm2, %joint_pref_t636) : (buffer, view<805306368xi8>, view<50331648xi8>, buffer, buffer)
+      kernel.launch @pp_moe8_w1(%joint_pref_t628, %w149, %w150, %joint_pp_perm2, %projection_slab, %pp_relu2) : (buffer, view<805306368xi8>, view<50333696xi8>, buffer, buffer, buffer)
+      kernel.launch @pp_moe8_w2(%projection_slab, %w151, %w152, %joint_pp_perm2, %joint_pref_t636) : (buffer, view<805306368xi8>, view<50331648xi8>, buffer, buffer)
       kernel.launch @pp_moe8_mix_norm_pack(%joint_pref_t636, %joint_pref_t618, %w153, %joint_pref_t650, %pp_joint_meta) : (buffer, buffer, view<1536xi8>, buffer, buffer)
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%left_apf_pref_t650, %w154bf, %left_apf_pref_t645, %left_apf_tmeta) : (view<6291456xi8>, view<4718592xi8>, buffer, buffer)
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%right_apf_pref_t650, %w154bf, %right_apf_pref_t645, %right_apf_tmeta) : (view<6291456xi8>, view<4718592xi8>, buffer, buffer)
@@ -187790,8 +187784,6 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %right_apf_pref_t828 = buffer.view %joint_pref_t828[%joint_pref_t828_mid] : buffer -> view<6291456xi8>
   %joint_pp_perm3_sz = index.constant 512000 : offset
   %joint_pp_perm3 = buffer.alloca<global> align(256) %joint_pp_perm3_sz : buffer
-  %joint_pref_t809_sz = index.constant 671088640 : offset
-  %joint_pref_t809 = buffer.alloca<global> align(256) %joint_pref_t809_sz : buffer
   %joint_pref_t814_sz = index.constant 125829120 : offset
   %joint_pref_t814 = buffer.alloca<global> align(256) %joint_pref_t814_sz : buffer
   kernel.launch @opt_pp_res_write_add_pack_only_bf16(%left_apf_pref_t3, %left_apf_pref_t601, %left_apf_pref_t645, %w155, %w156, %w157, %w158, %left_apf_dense64_x, %left_apf_tmeta, %left_apf_pref_t13, %w138, %w139) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer, view<6xi8>, view<6xi8>)
@@ -187903,22 +187895,22 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   command.concurrent {
     kernel.launch @dsa2048_append_m(%origins, %left_apf_pref_t0, %left_apf_row, %left_apf_pref_t738, %left_apf_pref_t742, %arena, %left_apf_store11o, %left_apf_store12o) : (buffer, buffer, buffer, buffer, buffer, buffer, offset, offset)
     command.serial {
-      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p0, %left_apf_rsl512_0, %left_apf_dsa512_q0, %left_apf_dsa512_w0, %arena, %left_apf_store13o, %left_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%left_apf_dsa512_p0, %left_apf_dsa_sc, %left_apf_dsa512_tk0) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p1, %left_apf_rsl512_1, %left_apf_dsa512_q1, %left_apf_dsa512_w1, %arena, %left_apf_store13o, %left_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%left_apf_dsa512_p1, %left_apf_dsa_sc, %left_apf_dsa512_tk1) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p2, %left_apf_rsl512_2, %left_apf_dsa512_q2, %left_apf_dsa512_w2, %arena, %left_apf_store13o, %left_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%left_apf_dsa512_p2, %left_apf_dsa_sc, %left_apf_dsa512_tk2) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p3, %left_apf_rsl512_3, %left_apf_dsa512_q3, %left_apf_dsa512_w3, %arena, %left_apf_store13o, %left_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%left_apf_dsa512_p3, %left_apf_dsa_sc, %left_apf_dsa512_tk3) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p4, %left_apf_rsl512_4, %left_apf_dsa512_q4, %left_apf_dsa512_w4, %arena, %left_apf_store13o, %left_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%left_apf_dsa512_p4, %left_apf_dsa_sc, %left_apf_dsa512_tk4) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p5, %left_apf_rsl512_5, %left_apf_dsa512_q5, %left_apf_dsa512_w5, %arena, %left_apf_store13o, %left_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%left_apf_dsa512_p5, %left_apf_dsa_sc, %left_apf_dsa512_tk5) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p6, %left_apf_rsl512_6, %left_apf_dsa512_q6, %left_apf_dsa512_w6, %arena, %left_apf_store13o, %left_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%left_apf_dsa512_p6, %left_apf_dsa_sc, %left_apf_dsa512_tk6) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p7, %left_apf_rsl512_7, %left_apf_dsa512_q7, %left_apf_dsa512_w7, %arena, %left_apf_store13o, %left_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%left_apf_dsa512_p7, %left_apf_dsa_sc, %left_apf_dsa512_tk7) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p0, %left_apf_rsl512_0, %left_apf_dsa512_q0, %left_apf_dsa512_w0, %arena, %left_apf_store13o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%left_apf_dsa512_p0, %projection_slab, %left_apf_dsa512_tk0) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p1, %left_apf_rsl512_1, %left_apf_dsa512_q1, %left_apf_dsa512_w1, %arena, %left_apf_store13o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%left_apf_dsa512_p1, %projection_slab, %left_apf_dsa512_tk1) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p2, %left_apf_rsl512_2, %left_apf_dsa512_q2, %left_apf_dsa512_w2, %arena, %left_apf_store13o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%left_apf_dsa512_p2, %projection_slab, %left_apf_dsa512_tk2) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p3, %left_apf_rsl512_3, %left_apf_dsa512_q3, %left_apf_dsa512_w3, %arena, %left_apf_store13o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%left_apf_dsa512_p3, %projection_slab, %left_apf_dsa512_tk3) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p4, %left_apf_rsl512_4, %left_apf_dsa512_q4, %left_apf_dsa512_w4, %arena, %left_apf_store13o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%left_apf_dsa512_p4, %projection_slab, %left_apf_dsa512_tk4) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p5, %left_apf_rsl512_5, %left_apf_dsa512_q5, %left_apf_dsa512_w5, %arena, %left_apf_store13o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%left_apf_dsa512_p5, %projection_slab, %left_apf_dsa512_tk5) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p6, %left_apf_rsl512_6, %left_apf_dsa512_q6, %left_apf_dsa512_w6, %arena, %left_apf_store13o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%left_apf_dsa512_p6, %projection_slab, %left_apf_dsa512_tk6) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p7, %left_apf_rsl512_7, %left_apf_dsa512_q7, %left_apf_dsa512_w7, %arena, %left_apf_store13o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%left_apf_dsa512_p7, %projection_slab, %left_apf_dsa512_tk7) : (view<2048xi8>, buffer, view<4194304xi8>)
     }
   }
   kernel.launch @dsa2048_wmma_pack_m(%origins, %left_apf_pref_t0, %left_apf_row, %left_apf_pref_t734, %arena, %left_apf_store11o, %left_apf_store12o, %left_apf_dsa_tk, %left_apf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, offset, offset, buffer, buffer)
@@ -188082,22 +188074,22 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   command.concurrent {
     kernel.launch @dsa2048_append_m(%origins, %right_apf_pref_t0, %right_apf_row, %right_apf_pref_t738, %right_apf_pref_t742, %arena, %right_apf_store11o, %right_apf_store12o) : (buffer, buffer, buffer, buffer, buffer, buffer, offset, offset)
     command.serial {
-      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p0, %right_apf_rsl512_0, %right_apf_dsa512_q0, %right_apf_dsa512_w0, %arena, %right_apf_store13o, %right_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%right_apf_dsa512_p0, %right_apf_dsa_sc, %right_apf_dsa512_tk0) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p1, %right_apf_rsl512_1, %right_apf_dsa512_q1, %right_apf_dsa512_w1, %arena, %right_apf_store13o, %right_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%right_apf_dsa512_p1, %right_apf_dsa_sc, %right_apf_dsa512_tk1) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p2, %right_apf_rsl512_2, %right_apf_dsa512_q2, %right_apf_dsa512_w2, %arena, %right_apf_store13o, %right_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%right_apf_dsa512_p2, %right_apf_dsa_sc, %right_apf_dsa512_tk2) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p3, %right_apf_rsl512_3, %right_apf_dsa512_q3, %right_apf_dsa512_w3, %arena, %right_apf_store13o, %right_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%right_apf_dsa512_p3, %right_apf_dsa_sc, %right_apf_dsa512_tk3) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p4, %right_apf_rsl512_4, %right_apf_dsa512_q4, %right_apf_dsa512_w4, %arena, %right_apf_store13o, %right_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%right_apf_dsa512_p4, %right_apf_dsa_sc, %right_apf_dsa512_tk4) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p5, %right_apf_rsl512_5, %right_apf_dsa512_q5, %right_apf_dsa512_w5, %arena, %right_apf_store13o, %right_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%right_apf_dsa512_p5, %right_apf_dsa_sc, %right_apf_dsa512_tk5) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p6, %right_apf_rsl512_6, %right_apf_dsa512_q6, %right_apf_dsa512_w6, %arena, %right_apf_store13o, %right_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%right_apf_dsa512_p6, %right_apf_dsa_sc, %right_apf_dsa512_tk6) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p7, %right_apf_rsl512_7, %right_apf_dsa512_q7, %right_apf_dsa512_w7, %arena, %right_apf_store13o, %right_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%right_apf_dsa512_p7, %right_apf_dsa_sc, %right_apf_dsa512_tk7) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p0, %right_apf_rsl512_0, %right_apf_dsa512_q0, %right_apf_dsa512_w0, %arena, %right_apf_store13o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%right_apf_dsa512_p0, %projection_slab, %right_apf_dsa512_tk0) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p1, %right_apf_rsl512_1, %right_apf_dsa512_q1, %right_apf_dsa512_w1, %arena, %right_apf_store13o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%right_apf_dsa512_p1, %projection_slab, %right_apf_dsa512_tk1) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p2, %right_apf_rsl512_2, %right_apf_dsa512_q2, %right_apf_dsa512_w2, %arena, %right_apf_store13o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%right_apf_dsa512_p2, %projection_slab, %right_apf_dsa512_tk2) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p3, %right_apf_rsl512_3, %right_apf_dsa512_q3, %right_apf_dsa512_w3, %arena, %right_apf_store13o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%right_apf_dsa512_p3, %projection_slab, %right_apf_dsa512_tk3) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p4, %right_apf_rsl512_4, %right_apf_dsa512_q4, %right_apf_dsa512_w4, %arena, %right_apf_store13o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%right_apf_dsa512_p4, %projection_slab, %right_apf_dsa512_tk4) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p5, %right_apf_rsl512_5, %right_apf_dsa512_q5, %right_apf_dsa512_w5, %arena, %right_apf_store13o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%right_apf_dsa512_p5, %projection_slab, %right_apf_dsa512_tk5) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p6, %right_apf_rsl512_6, %right_apf_dsa512_q6, %right_apf_dsa512_w6, %arena, %right_apf_store13o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%right_apf_dsa512_p6, %projection_slab, %right_apf_dsa512_tk6) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p7, %right_apf_rsl512_7, %right_apf_dsa512_q7, %right_apf_dsa512_w7, %arena, %right_apf_store13o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%right_apf_dsa512_p7, %projection_slab, %right_apf_dsa512_tk7) : (view<2048xi8>, buffer, view<4194304xi8>)
     }
   }
   kernel.launch @dsa2048_wmma_pack_m(%origins, %right_apf_pref_t0, %right_apf_row, %right_apf_pref_t734, %arena, %right_apf_store11o, %right_apf_store12o, %right_apf_dsa_tk, %right_apf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, offset, offset, buffer, buffer)
@@ -188161,8 +188153,8 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
       kernel.launch @pp_moe8_hist(%joint_pref_t794, %joint_pp_perm3, %pp_joint_meta) : (buffer, buffer, buffer)
       kernel.launch @pp_moe8_sort(%joint_pp_perm3) : (buffer)
       kernel.launch @pp_moe8_scatter(%joint_pref_t794, %joint_pp_perm3, %pp_joint_meta) : (buffer, buffer, buffer)
-      kernel.launch @pp_moe8_w1(%joint_pref_t806, %w191, %w192, %joint_pp_perm3, %joint_pref_t809, %pp_relu2) : (buffer, view<805306368xi8>, view<50333696xi8>, buffer, buffer, buffer)
-      kernel.launch @pp_moe8_w2(%joint_pref_t809, %w193, %w194, %joint_pp_perm3, %joint_pref_t814) : (buffer, view<805306368xi8>, view<50331648xi8>, buffer, buffer)
+      kernel.launch @pp_moe8_w1(%joint_pref_t806, %w191, %w192, %joint_pp_perm3, %projection_slab, %pp_relu2) : (buffer, view<805306368xi8>, view<50333696xi8>, buffer, buffer, buffer)
+      kernel.launch @pp_moe8_w2(%projection_slab, %w193, %w194, %joint_pp_perm3, %joint_pref_t814) : (buffer, view<805306368xi8>, view<50331648xi8>, buffer, buffer)
       kernel.launch @pp_moe8_mix_norm_pack(%joint_pref_t814, %joint_pref_t796, %w195, %joint_pref_t828, %pp_joint_meta) : (buffer, buffer, view<1536xi8>, buffer, buffer)
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%left_apf_pref_t828, %w196bf, %left_apf_pref_t823, %left_apf_tmeta) : (view<6291456xi8>, view<4718592xi8>, buffer, buffer)
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%right_apf_pref_t828, %w196bf, %right_apf_pref_t823, %right_apf_tmeta) : (view<6291456xi8>, view<4718592xi8>, buffer, buffer)
@@ -188190,8 +188182,6 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %right_apf_pref_t968 = buffer.view %joint_pref_t968[%joint_pref_t968_mid] : buffer -> view<6291456xi8>
   %joint_pp_perm4_sz = index.constant 512000 : offset
   %joint_pp_perm4 = buffer.alloca<global> align(256) %joint_pp_perm4_sz : buffer
-  %joint_pref_t949_sz = index.constant 671088640 : offset
-  %joint_pref_t949 = buffer.alloca<global> align(256) %joint_pref_t949_sz : buffer
   %joint_pref_t954_sz = index.constant 125829120 : offset
   %joint_pref_t954 = buffer.alloca<global> align(256) %joint_pref_t954_sz : buffer
   kernel.launch @opt_pp_res_write_add_pack_only_bf16(%left_apf_pref_t3, %left_apf_pref_t779, %left_apf_pref_t823, %w197, %w198, %w199, %w200, %left_apf_dense64_x, %left_apf_tmeta, %left_apf_pref_t13, %w180, %w181) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer, view<6xi8>, view<6xi8>)
@@ -188425,8 +188415,8 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
       kernel.launch @pp_moe8_hist(%joint_pref_t934, %joint_pp_perm4, %pp_joint_meta) : (buffer, buffer, buffer)
       kernel.launch @pp_moe8_sort(%joint_pp_perm4) : (buffer)
       kernel.launch @pp_moe8_scatter(%joint_pref_t934, %joint_pp_perm4, %pp_joint_meta) : (buffer, buffer, buffer)
-      kernel.launch @pp_moe8_w1(%joint_pref_t946, %w225, %w226, %joint_pp_perm4, %joint_pref_t949, %pp_relu2) : (buffer, view<805306368xi8>, view<50333696xi8>, buffer, buffer, buffer)
-      kernel.launch @pp_moe8_w2(%joint_pref_t949, %w227, %w228, %joint_pp_perm4, %joint_pref_t954) : (buffer, view<805306368xi8>, view<50331648xi8>, buffer, buffer)
+      kernel.launch @pp_moe8_w1(%joint_pref_t946, %w225, %w226, %joint_pp_perm4, %projection_slab, %pp_relu2) : (buffer, view<805306368xi8>, view<50333696xi8>, buffer, buffer, buffer)
+      kernel.launch @pp_moe8_w2(%projection_slab, %w227, %w228, %joint_pp_perm4, %joint_pref_t954) : (buffer, view<805306368xi8>, view<50331648xi8>, buffer, buffer)
       kernel.launch @pp_moe8_mix_norm_pack(%joint_pref_t954, %joint_pref_t936, %w229, %joint_pref_t968, %pp_joint_meta) : (buffer, buffer, view<1536xi8>, buffer, buffer)
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%left_apf_pref_t968, %w230bf, %left_apf_pref_t963, %left_apf_tmeta) : (view<6291456xi8>, view<4718592xi8>, buffer, buffer)
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%right_apf_pref_t968, %w230bf, %right_apf_pref_t963, %right_apf_tmeta) : (view<6291456xi8>, view<4718592xi8>, buffer, buffer)
@@ -188454,8 +188444,6 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %right_apf_pref_t1108 = buffer.view %joint_pref_t1108[%joint_pref_t1108_mid] : buffer -> view<6291456xi8>
   %joint_pp_perm5_sz = index.constant 512000 : offset
   %joint_pp_perm5 = buffer.alloca<global> align(256) %joint_pp_perm5_sz : buffer
-  %joint_pref_t1089_sz = index.constant 671088640 : offset
-  %joint_pref_t1089 = buffer.alloca<global> align(256) %joint_pref_t1089_sz : buffer
   %joint_pref_t1094_sz = index.constant 125829120 : offset
   %joint_pref_t1094 = buffer.alloca<global> align(256) %joint_pref_t1094_sz : buffer
   kernel.launch @opt_pp_res_write_add_pack_only_bf16(%left_apf_pref_t3, %left_apf_pref_t919, %left_apf_pref_t963, %w231, %w232, %w233, %w234, %left_apf_dense64_x, %left_apf_tmeta, %left_apf_pref_t13, %w214, %w215) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer, view<6xi8>, view<6xi8>)
@@ -188689,8 +188677,8 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
       kernel.launch @pp_moe8_hist(%joint_pref_t1074, %joint_pp_perm5, %pp_joint_meta) : (buffer, buffer, buffer)
       kernel.launch @pp_moe8_sort(%joint_pp_perm5) : (buffer)
       kernel.launch @pp_moe8_scatter(%joint_pref_t1074, %joint_pp_perm5, %pp_joint_meta) : (buffer, buffer, buffer)
-      kernel.launch @pp_moe8_w1(%joint_pref_t1086, %w259, %w260, %joint_pp_perm5, %joint_pref_t1089, %pp_relu2) : (buffer, view<805306368xi8>, view<50333696xi8>, buffer, buffer, buffer)
-      kernel.launch @pp_moe8_w2(%joint_pref_t1089, %w261, %w262, %joint_pp_perm5, %joint_pref_t1094) : (buffer, view<805306368xi8>, view<50331648xi8>, buffer, buffer)
+      kernel.launch @pp_moe8_w1(%joint_pref_t1086, %w259, %w260, %joint_pp_perm5, %projection_slab, %pp_relu2) : (buffer, view<805306368xi8>, view<50333696xi8>, buffer, buffer, buffer)
+      kernel.launch @pp_moe8_w2(%projection_slab, %w261, %w262, %joint_pp_perm5, %joint_pref_t1094) : (buffer, view<805306368xi8>, view<50331648xi8>, buffer, buffer)
       kernel.launch @pp_moe8_mix_norm_pack(%joint_pref_t1094, %joint_pref_t1076, %w263, %joint_pref_t1108, %pp_joint_meta) : (buffer, buffer, view<1536xi8>, buffer, buffer)
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%left_apf_pref_t1108, %w264bf, %left_apf_pref_t1103, %left_apf_tmeta) : (view<6291456xi8>, view<4718592xi8>, buffer, buffer)
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%right_apf_pref_t1108, %w264bf, %right_apf_pref_t1103, %right_apf_tmeta) : (view<6291456xi8>, view<4718592xi8>, buffer, buffer)
@@ -188718,8 +188706,6 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %right_apf_pref_t1248 = buffer.view %joint_pref_t1248[%joint_pref_t1248_mid] : buffer -> view<6291456xi8>
   %joint_pp_perm6_sz = index.constant 512000 : offset
   %joint_pp_perm6 = buffer.alloca<global> align(256) %joint_pp_perm6_sz : buffer
-  %joint_pref_t1229_sz = index.constant 671088640 : offset
-  %joint_pref_t1229 = buffer.alloca<global> align(256) %joint_pref_t1229_sz : buffer
   %joint_pref_t1234_sz = index.constant 125829120 : offset
   %joint_pref_t1234 = buffer.alloca<global> align(256) %joint_pref_t1234_sz : buffer
   kernel.launch @opt_pp_res_write_add_pack_only_bf16(%left_apf_pref_t3, %left_apf_pref_t1059, %left_apf_pref_t1103, %w265, %w266, %w267, %w268, %left_apf_dense64_x, %left_apf_tmeta, %left_apf_pref_t13, %w248, %w249) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer, view<6xi8>, view<6xi8>)
@@ -188953,8 +188939,8 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
       kernel.launch @pp_moe8_hist(%joint_pref_t1214, %joint_pp_perm6, %pp_joint_meta) : (buffer, buffer, buffer)
       kernel.launch @pp_moe8_sort(%joint_pp_perm6) : (buffer)
       kernel.launch @pp_moe8_scatter(%joint_pref_t1214, %joint_pp_perm6, %pp_joint_meta) : (buffer, buffer, buffer)
-      kernel.launch @pp_moe8_w1(%joint_pref_t1226, %w293, %w294, %joint_pp_perm6, %joint_pref_t1229, %pp_relu2) : (buffer, view<805306368xi8>, view<50333696xi8>, buffer, buffer, buffer)
-      kernel.launch @pp_moe8_w2(%joint_pref_t1229, %w295, %w296, %joint_pp_perm6, %joint_pref_t1234) : (buffer, view<805306368xi8>, view<50331648xi8>, buffer, buffer)
+      kernel.launch @pp_moe8_w1(%joint_pref_t1226, %w293, %w294, %joint_pp_perm6, %projection_slab, %pp_relu2) : (buffer, view<805306368xi8>, view<50333696xi8>, buffer, buffer, buffer)
+      kernel.launch @pp_moe8_w2(%projection_slab, %w295, %w296, %joint_pp_perm6, %joint_pref_t1234) : (buffer, view<805306368xi8>, view<50331648xi8>, buffer, buffer)
       kernel.launch @pp_moe8_mix_norm_pack(%joint_pref_t1234, %joint_pref_t1216, %w297, %joint_pref_t1248, %pp_joint_meta) : (buffer, buffer, view<1536xi8>, buffer, buffer)
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%left_apf_pref_t1248, %w298bf, %left_apf_pref_t1243, %left_apf_tmeta) : (view<6291456xi8>, view<4718592xi8>, buffer, buffer)
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%right_apf_pref_t1248, %w298bf, %right_apf_pref_t1243, %right_apf_tmeta) : (view<6291456xi8>, view<4718592xi8>, buffer, buffer)
@@ -188982,8 +188968,6 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %right_apf_pref_t1426 = buffer.view %joint_pref_t1426[%joint_pref_t1426_mid] : buffer -> view<6291456xi8>
   %joint_pp_perm7_sz = index.constant 512000 : offset
   %joint_pp_perm7 = buffer.alloca<global> align(256) %joint_pp_perm7_sz : buffer
-  %joint_pref_t1407_sz = index.constant 671088640 : offset
-  %joint_pref_t1407 = buffer.alloca<global> align(256) %joint_pref_t1407_sz : buffer
   %joint_pref_t1412_sz = index.constant 125829120 : offset
   %joint_pref_t1412 = buffer.alloca<global> align(256) %joint_pref_t1412_sz : buffer
   kernel.launch @opt_pp_res_write_add_pack_only_bf16(%left_apf_pref_t3, %left_apf_pref_t1199, %left_apf_pref_t1243, %w299, %w300, %w301, %w302, %left_apf_dense64_x, %left_apf_tmeta, %left_apf_pref_t13, %w282, %w283) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer, view<6xi8>, view<6xi8>)
@@ -189095,22 +189079,22 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   command.concurrent {
     kernel.launch @dsa2048_append_m(%origins, %left_apf_pref_t0, %left_apf_row, %left_apf_pref_t1336, %left_apf_pref_t1340, %arena, %left_apf_store22o, %left_apf_store23o) : (buffer, buffer, buffer, buffer, buffer, buffer, offset, offset)
     command.serial {
-      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p0, %left_apf_rsl512_0, %left_apf_dsa512_q0, %left_apf_dsa512_w0, %arena, %left_apf_store24o, %left_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%left_apf_dsa512_p0, %left_apf_dsa_sc, %left_apf_dsa512_tk0) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p1, %left_apf_rsl512_1, %left_apf_dsa512_q1, %left_apf_dsa512_w1, %arena, %left_apf_store24o, %left_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%left_apf_dsa512_p1, %left_apf_dsa_sc, %left_apf_dsa512_tk1) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p2, %left_apf_rsl512_2, %left_apf_dsa512_q2, %left_apf_dsa512_w2, %arena, %left_apf_store24o, %left_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%left_apf_dsa512_p2, %left_apf_dsa_sc, %left_apf_dsa512_tk2) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p3, %left_apf_rsl512_3, %left_apf_dsa512_q3, %left_apf_dsa512_w3, %arena, %left_apf_store24o, %left_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%left_apf_dsa512_p3, %left_apf_dsa_sc, %left_apf_dsa512_tk3) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p4, %left_apf_rsl512_4, %left_apf_dsa512_q4, %left_apf_dsa512_w4, %arena, %left_apf_store24o, %left_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%left_apf_dsa512_p4, %left_apf_dsa_sc, %left_apf_dsa512_tk4) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p5, %left_apf_rsl512_5, %left_apf_dsa512_q5, %left_apf_dsa512_w5, %arena, %left_apf_store24o, %left_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%left_apf_dsa512_p5, %left_apf_dsa_sc, %left_apf_dsa512_tk5) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p6, %left_apf_rsl512_6, %left_apf_dsa512_q6, %left_apf_dsa512_w6, %arena, %left_apf_store24o, %left_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%left_apf_dsa512_p6, %left_apf_dsa_sc, %left_apf_dsa512_tk6) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p7, %left_apf_rsl512_7, %left_apf_dsa512_q7, %left_apf_dsa512_w7, %arena, %left_apf_store24o, %left_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%left_apf_dsa512_p7, %left_apf_dsa_sc, %left_apf_dsa512_tk7) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p0, %left_apf_rsl512_0, %left_apf_dsa512_q0, %left_apf_dsa512_w0, %arena, %left_apf_store24o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%left_apf_dsa512_p0, %projection_slab, %left_apf_dsa512_tk0) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p1, %left_apf_rsl512_1, %left_apf_dsa512_q1, %left_apf_dsa512_w1, %arena, %left_apf_store24o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%left_apf_dsa512_p1, %projection_slab, %left_apf_dsa512_tk1) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p2, %left_apf_rsl512_2, %left_apf_dsa512_q2, %left_apf_dsa512_w2, %arena, %left_apf_store24o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%left_apf_dsa512_p2, %projection_slab, %left_apf_dsa512_tk2) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p3, %left_apf_rsl512_3, %left_apf_dsa512_q3, %left_apf_dsa512_w3, %arena, %left_apf_store24o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%left_apf_dsa512_p3, %projection_slab, %left_apf_dsa512_tk3) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p4, %left_apf_rsl512_4, %left_apf_dsa512_q4, %left_apf_dsa512_w4, %arena, %left_apf_store24o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%left_apf_dsa512_p4, %projection_slab, %left_apf_dsa512_tk4) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p5, %left_apf_rsl512_5, %left_apf_dsa512_q5, %left_apf_dsa512_w5, %arena, %left_apf_store24o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%left_apf_dsa512_p5, %projection_slab, %left_apf_dsa512_tk5) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p6, %left_apf_rsl512_6, %left_apf_dsa512_q6, %left_apf_dsa512_w6, %arena, %left_apf_store24o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%left_apf_dsa512_p6, %projection_slab, %left_apf_dsa512_tk6) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p7, %left_apf_rsl512_7, %left_apf_dsa512_q7, %left_apf_dsa512_w7, %arena, %left_apf_store24o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%left_apf_dsa512_p7, %projection_slab, %left_apf_dsa512_tk7) : (view<2048xi8>, buffer, view<4194304xi8>)
     }
   }
   kernel.launch @dsa2048_wmma_pack_m(%origins, %left_apf_pref_t0, %left_apf_row, %left_apf_pref_t1332, %arena, %left_apf_store22o, %left_apf_store23o, %left_apf_dsa_tk, %left_apf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, offset, offset, buffer, buffer)
@@ -189274,22 +189258,22 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   command.concurrent {
     kernel.launch @dsa2048_append_m(%origins, %right_apf_pref_t0, %right_apf_row, %right_apf_pref_t1336, %right_apf_pref_t1340, %arena, %right_apf_store22o, %right_apf_store23o) : (buffer, buffer, buffer, buffer, buffer, buffer, offset, offset)
     command.serial {
-      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p0, %right_apf_rsl512_0, %right_apf_dsa512_q0, %right_apf_dsa512_w0, %arena, %right_apf_store24o, %right_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%right_apf_dsa512_p0, %right_apf_dsa_sc, %right_apf_dsa512_tk0) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p1, %right_apf_rsl512_1, %right_apf_dsa512_q1, %right_apf_dsa512_w1, %arena, %right_apf_store24o, %right_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%right_apf_dsa512_p1, %right_apf_dsa_sc, %right_apf_dsa512_tk1) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p2, %right_apf_rsl512_2, %right_apf_dsa512_q2, %right_apf_dsa512_w2, %arena, %right_apf_store24o, %right_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%right_apf_dsa512_p2, %right_apf_dsa_sc, %right_apf_dsa512_tk2) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p3, %right_apf_rsl512_3, %right_apf_dsa512_q3, %right_apf_dsa512_w3, %arena, %right_apf_store24o, %right_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%right_apf_dsa512_p3, %right_apf_dsa_sc, %right_apf_dsa512_tk3) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p4, %right_apf_rsl512_4, %right_apf_dsa512_q4, %right_apf_dsa512_w4, %arena, %right_apf_store24o, %right_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%right_apf_dsa512_p4, %right_apf_dsa_sc, %right_apf_dsa512_tk4) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p5, %right_apf_rsl512_5, %right_apf_dsa512_q5, %right_apf_dsa512_w5, %arena, %right_apf_store24o, %right_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%right_apf_dsa512_p5, %right_apf_dsa_sc, %right_apf_dsa512_tk5) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p6, %right_apf_rsl512_6, %right_apf_dsa512_q6, %right_apf_dsa512_w6, %arena, %right_apf_store24o, %right_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%right_apf_dsa512_p6, %right_apf_dsa_sc, %right_apf_dsa512_tk6) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p7, %right_apf_rsl512_7, %right_apf_dsa512_q7, %right_apf_dsa512_w7, %arena, %right_apf_store24o, %right_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%right_apf_dsa512_p7, %right_apf_dsa_sc, %right_apf_dsa512_tk7) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p0, %right_apf_rsl512_0, %right_apf_dsa512_q0, %right_apf_dsa512_w0, %arena, %right_apf_store24o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%right_apf_dsa512_p0, %projection_slab, %right_apf_dsa512_tk0) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p1, %right_apf_rsl512_1, %right_apf_dsa512_q1, %right_apf_dsa512_w1, %arena, %right_apf_store24o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%right_apf_dsa512_p1, %projection_slab, %right_apf_dsa512_tk1) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p2, %right_apf_rsl512_2, %right_apf_dsa512_q2, %right_apf_dsa512_w2, %arena, %right_apf_store24o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%right_apf_dsa512_p2, %projection_slab, %right_apf_dsa512_tk2) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p3, %right_apf_rsl512_3, %right_apf_dsa512_q3, %right_apf_dsa512_w3, %arena, %right_apf_store24o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%right_apf_dsa512_p3, %projection_slab, %right_apf_dsa512_tk3) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p4, %right_apf_rsl512_4, %right_apf_dsa512_q4, %right_apf_dsa512_w4, %arena, %right_apf_store24o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%right_apf_dsa512_p4, %projection_slab, %right_apf_dsa512_tk4) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p5, %right_apf_rsl512_5, %right_apf_dsa512_q5, %right_apf_dsa512_w5, %arena, %right_apf_store24o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%right_apf_dsa512_p5, %projection_slab, %right_apf_dsa512_tk5) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p6, %right_apf_rsl512_6, %right_apf_dsa512_q6, %right_apf_dsa512_w6, %arena, %right_apf_store24o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%right_apf_dsa512_p6, %projection_slab, %right_apf_dsa512_tk6) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p7, %right_apf_rsl512_7, %right_apf_dsa512_q7, %right_apf_dsa512_w7, %arena, %right_apf_store24o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%right_apf_dsa512_p7, %projection_slab, %right_apf_dsa512_tk7) : (view<2048xi8>, buffer, view<4194304xi8>)
     }
   }
   kernel.launch @dsa2048_wmma_pack_m(%origins, %right_apf_pref_t0, %right_apf_row, %right_apf_pref_t1332, %arena, %right_apf_store22o, %right_apf_store23o, %right_apf_dsa_tk, %right_apf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, offset, offset, buffer, buffer)
@@ -189353,8 +189337,8 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
       kernel.launch @pp_moe8_hist(%joint_pref_t1392, %joint_pp_perm7, %pp_joint_meta) : (buffer, buffer, buffer)
       kernel.launch @pp_moe8_sort(%joint_pp_perm7) : (buffer)
       kernel.launch @pp_moe8_scatter(%joint_pref_t1392, %joint_pp_perm7, %pp_joint_meta) : (buffer, buffer, buffer)
-      kernel.launch @pp_moe8_w1(%joint_pref_t1404, %w335, %w336, %joint_pp_perm7, %joint_pref_t1407, %pp_relu2) : (buffer, view<805306368xi8>, view<50333696xi8>, buffer, buffer, buffer)
-      kernel.launch @pp_moe8_w2(%joint_pref_t1407, %w337, %w338, %joint_pp_perm7, %joint_pref_t1412) : (buffer, view<805306368xi8>, view<50331648xi8>, buffer, buffer)
+      kernel.launch @pp_moe8_w1(%joint_pref_t1404, %w335, %w336, %joint_pp_perm7, %projection_slab, %pp_relu2) : (buffer, view<805306368xi8>, view<50333696xi8>, buffer, buffer, buffer)
+      kernel.launch @pp_moe8_w2(%projection_slab, %w337, %w338, %joint_pp_perm7, %joint_pref_t1412) : (buffer, view<805306368xi8>, view<50331648xi8>, buffer, buffer)
       kernel.launch @pp_moe8_mix_norm_pack(%joint_pref_t1412, %joint_pref_t1394, %w339, %joint_pref_t1426, %pp_joint_meta) : (buffer, buffer, view<1536xi8>, buffer, buffer)
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%left_apf_pref_t1426, %w340bf, %left_apf_pref_t1421, %left_apf_tmeta) : (view<6291456xi8>, view<4718592xi8>, buffer, buffer)
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%right_apf_pref_t1426, %w340bf, %right_apf_pref_t1421, %right_apf_tmeta) : (view<6291456xi8>, view<4718592xi8>, buffer, buffer)
@@ -189382,8 +189366,6 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %right_apf_pref_t1566 = buffer.view %joint_pref_t1566[%joint_pref_t1566_mid] : buffer -> view<6291456xi8>
   %joint_pp_perm8_sz = index.constant 512000 : offset
   %joint_pp_perm8 = buffer.alloca<global> align(256) %joint_pp_perm8_sz : buffer
-  %joint_pref_t1547_sz = index.constant 671088640 : offset
-  %joint_pref_t1547 = buffer.alloca<global> align(256) %joint_pref_t1547_sz : buffer
   %joint_pref_t1552_sz = index.constant 125829120 : offset
   %joint_pref_t1552 = buffer.alloca<global> align(256) %joint_pref_t1552_sz : buffer
   kernel.launch @opt_pp_res_write_add_pack_only_bf16(%left_apf_pref_t3, %left_apf_pref_t1377, %left_apf_pref_t1421, %w341, %w342, %w343, %w344, %left_apf_dense64_x, %left_apf_tmeta, %left_apf_pref_t13, %w324, %w325) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer, view<6xi8>, view<6xi8>)
@@ -189617,8 +189599,8 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
       kernel.launch @pp_moe8_hist(%joint_pref_t1532, %joint_pp_perm8, %pp_joint_meta) : (buffer, buffer, buffer)
       kernel.launch @pp_moe8_sort(%joint_pp_perm8) : (buffer)
       kernel.launch @pp_moe8_scatter(%joint_pref_t1532, %joint_pp_perm8, %pp_joint_meta) : (buffer, buffer, buffer)
-      kernel.launch @pp_moe8_w1(%joint_pref_t1544, %w369, %w370, %joint_pp_perm8, %joint_pref_t1547, %pp_relu2) : (buffer, view<805306368xi8>, view<50333696xi8>, buffer, buffer, buffer)
-      kernel.launch @pp_moe8_w2(%joint_pref_t1547, %w371, %w372, %joint_pp_perm8, %joint_pref_t1552) : (buffer, view<805306368xi8>, view<50331648xi8>, buffer, buffer)
+      kernel.launch @pp_moe8_w1(%joint_pref_t1544, %w369, %w370, %joint_pp_perm8, %projection_slab, %pp_relu2) : (buffer, view<805306368xi8>, view<50333696xi8>, buffer, buffer, buffer)
+      kernel.launch @pp_moe8_w2(%projection_slab, %w371, %w372, %joint_pp_perm8, %joint_pref_t1552) : (buffer, view<805306368xi8>, view<50331648xi8>, buffer, buffer)
       kernel.launch @pp_moe8_mix_norm_pack(%joint_pref_t1552, %joint_pref_t1534, %w373, %joint_pref_t1566, %pp_joint_meta) : (buffer, buffer, view<1536xi8>, buffer, buffer)
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%left_apf_pref_t1566, %w374bf, %left_apf_pref_t1561, %left_apf_tmeta) : (view<6291456xi8>, view<4718592xi8>, buffer, buffer)
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%right_apf_pref_t1566, %w374bf, %right_apf_pref_t1561, %right_apf_tmeta) : (view<6291456xi8>, view<4718592xi8>, buffer, buffer)
@@ -189646,8 +189628,6 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %right_apf_pref_t1706 = buffer.view %joint_pref_t1706[%joint_pref_t1706_mid] : buffer -> view<6291456xi8>
   %joint_pp_perm9_sz = index.constant 512000 : offset
   %joint_pp_perm9 = buffer.alloca<global> align(256) %joint_pp_perm9_sz : buffer
-  %joint_pref_t1687_sz = index.constant 671088640 : offset
-  %joint_pref_t1687 = buffer.alloca<global> align(256) %joint_pref_t1687_sz : buffer
   %joint_pref_t1692_sz = index.constant 125829120 : offset
   %joint_pref_t1692 = buffer.alloca<global> align(256) %joint_pref_t1692_sz : buffer
   kernel.launch @opt_pp_res_write_add_pack_only_bf16(%left_apf_pref_t3, %left_apf_pref_t1517, %left_apf_pref_t1561, %w375, %w376, %w377, %w378, %left_apf_dense64_x, %left_apf_tmeta, %left_apf_pref_t13, %w358, %w359) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer, view<6xi8>, view<6xi8>)
@@ -189881,8 +189861,8 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
       kernel.launch @pp_moe8_hist(%joint_pref_t1672, %joint_pp_perm9, %pp_joint_meta) : (buffer, buffer, buffer)
       kernel.launch @pp_moe8_sort(%joint_pp_perm9) : (buffer)
       kernel.launch @pp_moe8_scatter(%joint_pref_t1672, %joint_pp_perm9, %pp_joint_meta) : (buffer, buffer, buffer)
-      kernel.launch @pp_moe8_w1(%joint_pref_t1684, %w403, %w404, %joint_pp_perm9, %joint_pref_t1687, %pp_relu2) : (buffer, view<805306368xi8>, view<50333696xi8>, buffer, buffer, buffer)
-      kernel.launch @pp_moe8_w2(%joint_pref_t1687, %w405, %w406, %joint_pp_perm9, %joint_pref_t1692) : (buffer, view<805306368xi8>, view<50331648xi8>, buffer, buffer)
+      kernel.launch @pp_moe8_w1(%joint_pref_t1684, %w403, %w404, %joint_pp_perm9, %projection_slab, %pp_relu2) : (buffer, view<805306368xi8>, view<50333696xi8>, buffer, buffer, buffer)
+      kernel.launch @pp_moe8_w2(%projection_slab, %w405, %w406, %joint_pp_perm9, %joint_pref_t1692) : (buffer, view<805306368xi8>, view<50331648xi8>, buffer, buffer)
       kernel.launch @pp_moe8_mix_norm_pack(%joint_pref_t1692, %joint_pref_t1674, %w407, %joint_pref_t1706, %pp_joint_meta) : (buffer, buffer, view<1536xi8>, buffer, buffer)
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%left_apf_pref_t1706, %w408bf, %left_apf_pref_t1701, %left_apf_tmeta) : (view<6291456xi8>, view<4718592xi8>, buffer, buffer)
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%right_apf_pref_t1706, %w408bf, %right_apf_pref_t1701, %right_apf_tmeta) : (view<6291456xi8>, view<4718592xi8>, buffer, buffer)
@@ -189910,8 +189890,6 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %right_apf_pref_t1846 = buffer.view %joint_pref_t1846[%joint_pref_t1846_mid] : buffer -> view<6291456xi8>
   %joint_pp_perm10_sz = index.constant 512000 : offset
   %joint_pp_perm10 = buffer.alloca<global> align(256) %joint_pp_perm10_sz : buffer
-  %joint_pref_t1827_sz = index.constant 671088640 : offset
-  %joint_pref_t1827 = buffer.alloca<global> align(256) %joint_pref_t1827_sz : buffer
   %joint_pref_t1832_sz = index.constant 125829120 : offset
   %joint_pref_t1832 = buffer.alloca<global> align(256) %joint_pref_t1832_sz : buffer
   kernel.launch @opt_pp_res_write_add_pack_only_bf16(%left_apf_pref_t3, %left_apf_pref_t1657, %left_apf_pref_t1701, %w409, %w410, %w411, %w412, %left_apf_dense64_x, %left_apf_tmeta, %left_apf_pref_t13, %w392, %w393) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer, view<6xi8>, view<6xi8>)
@@ -190145,8 +190123,8 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
       kernel.launch @pp_moe8_hist(%joint_pref_t1812, %joint_pp_perm10, %pp_joint_meta) : (buffer, buffer, buffer)
       kernel.launch @pp_moe8_sort(%joint_pp_perm10) : (buffer)
       kernel.launch @pp_moe8_scatter(%joint_pref_t1812, %joint_pp_perm10, %pp_joint_meta) : (buffer, buffer, buffer)
-      kernel.launch @pp_moe8_w1(%joint_pref_t1824, %w437, %w438, %joint_pp_perm10, %joint_pref_t1827, %pp_relu2) : (buffer, view<805306368xi8>, view<50333696xi8>, buffer, buffer, buffer)
-      kernel.launch @pp_moe8_w2(%joint_pref_t1827, %w439, %w440, %joint_pp_perm10, %joint_pref_t1832) : (buffer, view<805306368xi8>, view<50331648xi8>, buffer, buffer)
+      kernel.launch @pp_moe8_w1(%joint_pref_t1824, %w437, %w438, %joint_pp_perm10, %projection_slab, %pp_relu2) : (buffer, view<805306368xi8>, view<50333696xi8>, buffer, buffer, buffer)
+      kernel.launch @pp_moe8_w2(%projection_slab, %w439, %w440, %joint_pp_perm10, %joint_pref_t1832) : (buffer, view<805306368xi8>, view<50331648xi8>, buffer, buffer)
       kernel.launch @pp_moe8_mix_norm_pack(%joint_pref_t1832, %joint_pref_t1814, %w441, %joint_pref_t1846, %pp_joint_meta) : (buffer, buffer, view<1536xi8>, buffer, buffer)
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%left_apf_pref_t1846, %w442bf, %left_apf_pref_t1841, %left_apf_tmeta) : (view<6291456xi8>, view<4718592xi8>, buffer, buffer)
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%right_apf_pref_t1846, %w442bf, %right_apf_pref_t1841, %right_apf_tmeta) : (view<6291456xi8>, view<4718592xi8>, buffer, buffer)
@@ -190174,8 +190152,6 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %right_apf_pref_t2024 = buffer.view %joint_pref_t2024[%joint_pref_t2024_mid] : buffer -> view<6291456xi8>
   %joint_pp_perm11_sz = index.constant 512000 : offset
   %joint_pp_perm11 = buffer.alloca<global> align(256) %joint_pp_perm11_sz : buffer
-  %joint_pref_t2005_sz = index.constant 671088640 : offset
-  %joint_pref_t2005 = buffer.alloca<global> align(256) %joint_pref_t2005_sz : buffer
   %joint_pref_t2010_sz = index.constant 125829120 : offset
   %joint_pref_t2010 = buffer.alloca<global> align(256) %joint_pref_t2010_sz : buffer
   kernel.launch @opt_pp_res_write_add_pack_only_bf16(%left_apf_pref_t3, %left_apf_pref_t1797, %left_apf_pref_t1841, %w443, %w444, %w445, %w446, %left_apf_dense64_x, %left_apf_tmeta, %left_apf_pref_t13, %w426, %w427) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer, view<6xi8>, view<6xi8>)
@@ -190287,22 +190263,22 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   command.concurrent {
     kernel.launch @dsa2048_append_m(%origins, %left_apf_pref_t0, %left_apf_row, %left_apf_pref_t1934, %left_apf_pref_t1938, %arena, %left_apf_store33o, %left_apf_store34o) : (buffer, buffer, buffer, buffer, buffer, buffer, offset, offset)
     command.serial {
-      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p0, %left_apf_rsl512_0, %left_apf_dsa512_q0, %left_apf_dsa512_w0, %arena, %left_apf_store35o, %left_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%left_apf_dsa512_p0, %left_apf_dsa_sc, %left_apf_dsa512_tk0) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p1, %left_apf_rsl512_1, %left_apf_dsa512_q1, %left_apf_dsa512_w1, %arena, %left_apf_store35o, %left_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%left_apf_dsa512_p1, %left_apf_dsa_sc, %left_apf_dsa512_tk1) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p2, %left_apf_rsl512_2, %left_apf_dsa512_q2, %left_apf_dsa512_w2, %arena, %left_apf_store35o, %left_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%left_apf_dsa512_p2, %left_apf_dsa_sc, %left_apf_dsa512_tk2) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p3, %left_apf_rsl512_3, %left_apf_dsa512_q3, %left_apf_dsa512_w3, %arena, %left_apf_store35o, %left_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%left_apf_dsa512_p3, %left_apf_dsa_sc, %left_apf_dsa512_tk3) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p4, %left_apf_rsl512_4, %left_apf_dsa512_q4, %left_apf_dsa512_w4, %arena, %left_apf_store35o, %left_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%left_apf_dsa512_p4, %left_apf_dsa_sc, %left_apf_dsa512_tk4) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p5, %left_apf_rsl512_5, %left_apf_dsa512_q5, %left_apf_dsa512_w5, %arena, %left_apf_store35o, %left_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%left_apf_dsa512_p5, %left_apf_dsa_sc, %left_apf_dsa512_tk5) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p6, %left_apf_rsl512_6, %left_apf_dsa512_q6, %left_apf_dsa512_w6, %arena, %left_apf_store35o, %left_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%left_apf_dsa512_p6, %left_apf_dsa_sc, %left_apf_dsa512_tk6) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p7, %left_apf_rsl512_7, %left_apf_dsa512_q7, %left_apf_dsa512_w7, %arena, %left_apf_store35o, %left_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%left_apf_dsa512_p7, %left_apf_dsa_sc, %left_apf_dsa512_tk7) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p0, %left_apf_rsl512_0, %left_apf_dsa512_q0, %left_apf_dsa512_w0, %arena, %left_apf_store35o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%left_apf_dsa512_p0, %projection_slab, %left_apf_dsa512_tk0) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p1, %left_apf_rsl512_1, %left_apf_dsa512_q1, %left_apf_dsa512_w1, %arena, %left_apf_store35o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%left_apf_dsa512_p1, %projection_slab, %left_apf_dsa512_tk1) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p2, %left_apf_rsl512_2, %left_apf_dsa512_q2, %left_apf_dsa512_w2, %arena, %left_apf_store35o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%left_apf_dsa512_p2, %projection_slab, %left_apf_dsa512_tk2) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p3, %left_apf_rsl512_3, %left_apf_dsa512_q3, %left_apf_dsa512_w3, %arena, %left_apf_store35o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%left_apf_dsa512_p3, %projection_slab, %left_apf_dsa512_tk3) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p4, %left_apf_rsl512_4, %left_apf_dsa512_q4, %left_apf_dsa512_w4, %arena, %left_apf_store35o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%left_apf_dsa512_p4, %projection_slab, %left_apf_dsa512_tk4) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p5, %left_apf_rsl512_5, %left_apf_dsa512_q5, %left_apf_dsa512_w5, %arena, %left_apf_store35o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%left_apf_dsa512_p5, %projection_slab, %left_apf_dsa512_tk5) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p6, %left_apf_rsl512_6, %left_apf_dsa512_q6, %left_apf_dsa512_w6, %arena, %left_apf_store35o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%left_apf_dsa512_p6, %projection_slab, %left_apf_dsa512_tk6) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p7, %left_apf_rsl512_7, %left_apf_dsa512_q7, %left_apf_dsa512_w7, %arena, %left_apf_store35o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%left_apf_dsa512_p7, %projection_slab, %left_apf_dsa512_tk7) : (view<2048xi8>, buffer, view<4194304xi8>)
     }
   }
   kernel.launch @dsa2048_wmma_pack_m(%origins, %left_apf_pref_t0, %left_apf_row, %left_apf_pref_t1930, %arena, %left_apf_store33o, %left_apf_store34o, %left_apf_dsa_tk, %left_apf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, offset, offset, buffer, buffer)
@@ -190466,22 +190442,22 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   command.concurrent {
     kernel.launch @dsa2048_append_m(%origins, %right_apf_pref_t0, %right_apf_row, %right_apf_pref_t1934, %right_apf_pref_t1938, %arena, %right_apf_store33o, %right_apf_store34o) : (buffer, buffer, buffer, buffer, buffer, buffer, offset, offset)
     command.serial {
-      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p0, %right_apf_rsl512_0, %right_apf_dsa512_q0, %right_apf_dsa512_w0, %arena, %right_apf_store35o, %right_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%right_apf_dsa512_p0, %right_apf_dsa_sc, %right_apf_dsa512_tk0) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p1, %right_apf_rsl512_1, %right_apf_dsa512_q1, %right_apf_dsa512_w1, %arena, %right_apf_store35o, %right_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%right_apf_dsa512_p1, %right_apf_dsa_sc, %right_apf_dsa512_tk1) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p2, %right_apf_rsl512_2, %right_apf_dsa512_q2, %right_apf_dsa512_w2, %arena, %right_apf_store35o, %right_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%right_apf_dsa512_p2, %right_apf_dsa_sc, %right_apf_dsa512_tk2) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p3, %right_apf_rsl512_3, %right_apf_dsa512_q3, %right_apf_dsa512_w3, %arena, %right_apf_store35o, %right_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%right_apf_dsa512_p3, %right_apf_dsa_sc, %right_apf_dsa512_tk3) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p4, %right_apf_rsl512_4, %right_apf_dsa512_q4, %right_apf_dsa512_w4, %arena, %right_apf_store35o, %right_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%right_apf_dsa512_p4, %right_apf_dsa_sc, %right_apf_dsa512_tk4) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p5, %right_apf_rsl512_5, %right_apf_dsa512_q5, %right_apf_dsa512_w5, %arena, %right_apf_store35o, %right_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%right_apf_dsa512_p5, %right_apf_dsa_sc, %right_apf_dsa512_tk5) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p6, %right_apf_rsl512_6, %right_apf_dsa512_q6, %right_apf_dsa512_w6, %arena, %right_apf_store35o, %right_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%right_apf_dsa512_p6, %right_apf_dsa_sc, %right_apf_dsa512_tk6) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p7, %right_apf_rsl512_7, %right_apf_dsa512_q7, %right_apf_dsa512_w7, %arena, %right_apf_store35o, %right_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%right_apf_dsa512_p7, %right_apf_dsa_sc, %right_apf_dsa512_tk7) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p0, %right_apf_rsl512_0, %right_apf_dsa512_q0, %right_apf_dsa512_w0, %arena, %right_apf_store35o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%right_apf_dsa512_p0, %projection_slab, %right_apf_dsa512_tk0) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p1, %right_apf_rsl512_1, %right_apf_dsa512_q1, %right_apf_dsa512_w1, %arena, %right_apf_store35o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%right_apf_dsa512_p1, %projection_slab, %right_apf_dsa512_tk1) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p2, %right_apf_rsl512_2, %right_apf_dsa512_q2, %right_apf_dsa512_w2, %arena, %right_apf_store35o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%right_apf_dsa512_p2, %projection_slab, %right_apf_dsa512_tk2) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p3, %right_apf_rsl512_3, %right_apf_dsa512_q3, %right_apf_dsa512_w3, %arena, %right_apf_store35o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%right_apf_dsa512_p3, %projection_slab, %right_apf_dsa512_tk3) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p4, %right_apf_rsl512_4, %right_apf_dsa512_q4, %right_apf_dsa512_w4, %arena, %right_apf_store35o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%right_apf_dsa512_p4, %projection_slab, %right_apf_dsa512_tk4) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p5, %right_apf_rsl512_5, %right_apf_dsa512_q5, %right_apf_dsa512_w5, %arena, %right_apf_store35o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%right_apf_dsa512_p5, %projection_slab, %right_apf_dsa512_tk5) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p6, %right_apf_rsl512_6, %right_apf_dsa512_q6, %right_apf_dsa512_w6, %arena, %right_apf_store35o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%right_apf_dsa512_p6, %projection_slab, %right_apf_dsa512_tk6) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p7, %right_apf_rsl512_7, %right_apf_dsa512_q7, %right_apf_dsa512_w7, %arena, %right_apf_store35o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%right_apf_dsa512_p7, %projection_slab, %right_apf_dsa512_tk7) : (view<2048xi8>, buffer, view<4194304xi8>)
     }
   }
   kernel.launch @dsa2048_wmma_pack_m(%origins, %right_apf_pref_t0, %right_apf_row, %right_apf_pref_t1930, %arena, %right_apf_store33o, %right_apf_store34o, %right_apf_dsa_tk, %right_apf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, offset, offset, buffer, buffer)
@@ -190545,8 +190521,8 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
       kernel.launch @pp_moe8_hist(%joint_pref_t1990, %joint_pp_perm11, %pp_joint_meta) : (buffer, buffer, buffer)
       kernel.launch @pp_moe8_sort(%joint_pp_perm11) : (buffer)
       kernel.launch @pp_moe8_scatter(%joint_pref_t1990, %joint_pp_perm11, %pp_joint_meta) : (buffer, buffer, buffer)
-      kernel.launch @pp_moe8_w1(%joint_pref_t2002, %w479, %w480, %joint_pp_perm11, %joint_pref_t2005, %pp_relu2) : (buffer, view<805306368xi8>, view<50333696xi8>, buffer, buffer, buffer)
-      kernel.launch @pp_moe8_w2(%joint_pref_t2005, %w481, %w482, %joint_pp_perm11, %joint_pref_t2010) : (buffer, view<805306368xi8>, view<50331648xi8>, buffer, buffer)
+      kernel.launch @pp_moe8_w1(%joint_pref_t2002, %w479, %w480, %joint_pp_perm11, %projection_slab, %pp_relu2) : (buffer, view<805306368xi8>, view<50333696xi8>, buffer, buffer, buffer)
+      kernel.launch @pp_moe8_w2(%projection_slab, %w481, %w482, %joint_pp_perm11, %joint_pref_t2010) : (buffer, view<805306368xi8>, view<50331648xi8>, buffer, buffer)
       kernel.launch @pp_moe8_mix_norm_pack(%joint_pref_t2010, %joint_pref_t1992, %w483, %joint_pref_t2024, %pp_joint_meta) : (buffer, buffer, view<1536xi8>, buffer, buffer)
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%left_apf_pref_t2024, %w484bf, %left_apf_pref_t2019, %left_apf_tmeta) : (view<6291456xi8>, view<4718592xi8>, buffer, buffer)
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%right_apf_pref_t2024, %w484bf, %right_apf_pref_t2019, %right_apf_tmeta) : (view<6291456xi8>, view<4718592xi8>, buffer, buffer)
@@ -190574,8 +190550,6 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %right_apf_pref_t2164 = buffer.view %joint_pref_t2164[%joint_pref_t2164_mid] : buffer -> view<6291456xi8>
   %joint_pp_perm12_sz = index.constant 512000 : offset
   %joint_pp_perm12 = buffer.alloca<global> align(256) %joint_pp_perm12_sz : buffer
-  %joint_pref_t2145_sz = index.constant 671088640 : offset
-  %joint_pref_t2145 = buffer.alloca<global> align(256) %joint_pref_t2145_sz : buffer
   %joint_pref_t2150_sz = index.constant 125829120 : offset
   %joint_pref_t2150 = buffer.alloca<global> align(256) %joint_pref_t2150_sz : buffer
   kernel.launch @opt_pp_res_write_add_pack_only_bf16(%left_apf_pref_t3, %left_apf_pref_t1975, %left_apf_pref_t2019, %w485, %w486, %w487, %w488, %left_apf_dense64_x, %left_apf_tmeta, %left_apf_pref_t13, %w468, %w469) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer, view<6xi8>, view<6xi8>)
@@ -190809,8 +190783,8 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
       kernel.launch @pp_moe8_hist(%joint_pref_t2130, %joint_pp_perm12, %pp_joint_meta) : (buffer, buffer, buffer)
       kernel.launch @pp_moe8_sort(%joint_pp_perm12) : (buffer)
       kernel.launch @pp_moe8_scatter(%joint_pref_t2130, %joint_pp_perm12, %pp_joint_meta) : (buffer, buffer, buffer)
-      kernel.launch @pp_moe8_w1(%joint_pref_t2142, %w513, %w514, %joint_pp_perm12, %joint_pref_t2145, %pp_relu2) : (buffer, view<805306368xi8>, view<50333696xi8>, buffer, buffer, buffer)
-      kernel.launch @pp_moe8_w2(%joint_pref_t2145, %w515, %w516, %joint_pp_perm12, %joint_pref_t2150) : (buffer, view<805306368xi8>, view<50331648xi8>, buffer, buffer)
+      kernel.launch @pp_moe8_w1(%joint_pref_t2142, %w513, %w514, %joint_pp_perm12, %projection_slab, %pp_relu2) : (buffer, view<805306368xi8>, view<50333696xi8>, buffer, buffer, buffer)
+      kernel.launch @pp_moe8_w2(%projection_slab, %w515, %w516, %joint_pp_perm12, %joint_pref_t2150) : (buffer, view<805306368xi8>, view<50331648xi8>, buffer, buffer)
       kernel.launch @pp_moe8_mix_norm_pack(%joint_pref_t2150, %joint_pref_t2132, %w517, %joint_pref_t2164, %pp_joint_meta) : (buffer, buffer, view<1536xi8>, buffer, buffer)
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%left_apf_pref_t2164, %w518bf, %left_apf_pref_t2159, %left_apf_tmeta) : (view<6291456xi8>, view<4718592xi8>, buffer, buffer)
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%right_apf_pref_t2164, %w518bf, %right_apf_pref_t2159, %right_apf_tmeta) : (view<6291456xi8>, view<4718592xi8>, buffer, buffer)
@@ -190838,8 +190812,6 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %right_apf_pref_t2304 = buffer.view %joint_pref_t2304[%joint_pref_t2304_mid] : buffer -> view<6291456xi8>
   %joint_pp_perm13_sz = index.constant 512000 : offset
   %joint_pp_perm13 = buffer.alloca<global> align(256) %joint_pp_perm13_sz : buffer
-  %joint_pref_t2285_sz = index.constant 671088640 : offset
-  %joint_pref_t2285 = buffer.alloca<global> align(256) %joint_pref_t2285_sz : buffer
   %joint_pref_t2290_sz = index.constant 125829120 : offset
   %joint_pref_t2290 = buffer.alloca<global> align(256) %joint_pref_t2290_sz : buffer
   kernel.launch @opt_pp_res_write_add_pack_only_bf16(%left_apf_pref_t3, %left_apf_pref_t2115, %left_apf_pref_t2159, %w519, %w520, %w521, %w522, %left_apf_dense64_x, %left_apf_tmeta, %left_apf_pref_t13, %w502, %w503) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer, view<6xi8>, view<6xi8>)
@@ -191073,8 +191045,8 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
       kernel.launch @pp_moe8_hist(%joint_pref_t2270, %joint_pp_perm13, %pp_joint_meta) : (buffer, buffer, buffer)
       kernel.launch @pp_moe8_sort(%joint_pp_perm13) : (buffer)
       kernel.launch @pp_moe8_scatter(%joint_pref_t2270, %joint_pp_perm13, %pp_joint_meta) : (buffer, buffer, buffer)
-      kernel.launch @pp_moe8_w1(%joint_pref_t2282, %w547, %w548, %joint_pp_perm13, %joint_pref_t2285, %pp_relu2) : (buffer, view<805306368xi8>, view<50333696xi8>, buffer, buffer, buffer)
-      kernel.launch @pp_moe8_w2(%joint_pref_t2285, %w549, %w550, %joint_pp_perm13, %joint_pref_t2290) : (buffer, view<805306368xi8>, view<50331648xi8>, buffer, buffer)
+      kernel.launch @pp_moe8_w1(%joint_pref_t2282, %w547, %w548, %joint_pp_perm13, %projection_slab, %pp_relu2) : (buffer, view<805306368xi8>, view<50333696xi8>, buffer, buffer, buffer)
+      kernel.launch @pp_moe8_w2(%projection_slab, %w549, %w550, %joint_pp_perm13, %joint_pref_t2290) : (buffer, view<805306368xi8>, view<50331648xi8>, buffer, buffer)
       kernel.launch @pp_moe8_mix_norm_pack(%joint_pref_t2290, %joint_pref_t2272, %w551, %joint_pref_t2304, %pp_joint_meta) : (buffer, buffer, view<1536xi8>, buffer, buffer)
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%left_apf_pref_t2304, %w552bf, %left_apf_pref_t2299, %left_apf_tmeta) : (view<6291456xi8>, view<4718592xi8>, buffer, buffer)
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%right_apf_pref_t2304, %w552bf, %right_apf_pref_t2299, %right_apf_tmeta) : (view<6291456xi8>, view<4718592xi8>, buffer, buffer)
@@ -191102,8 +191074,6 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %right_apf_pref_t2444 = buffer.view %joint_pref_t2444[%joint_pref_t2444_mid] : buffer -> view<6291456xi8>
   %joint_pp_perm14_sz = index.constant 512000 : offset
   %joint_pp_perm14 = buffer.alloca<global> align(256) %joint_pp_perm14_sz : buffer
-  %joint_pref_t2425_sz = index.constant 671088640 : offset
-  %joint_pref_t2425 = buffer.alloca<global> align(256) %joint_pref_t2425_sz : buffer
   %joint_pref_t2430_sz = index.constant 125829120 : offset
   %joint_pref_t2430 = buffer.alloca<global> align(256) %joint_pref_t2430_sz : buffer
   kernel.launch @opt_pp_res_write_add_pack_only_bf16(%left_apf_pref_t3, %left_apf_pref_t2255, %left_apf_pref_t2299, %w553, %w554, %w555, %w556, %left_apf_dense64_x, %left_apf_tmeta, %left_apf_pref_t13, %w536, %w537) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer, view<6xi8>, view<6xi8>)
@@ -191337,8 +191307,8 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
       kernel.launch @pp_moe8_hist(%joint_pref_t2410, %joint_pp_perm14, %pp_joint_meta) : (buffer, buffer, buffer)
       kernel.launch @pp_moe8_sort(%joint_pp_perm14) : (buffer)
       kernel.launch @pp_moe8_scatter(%joint_pref_t2410, %joint_pp_perm14, %pp_joint_meta) : (buffer, buffer, buffer)
-      kernel.launch @pp_moe8_w1(%joint_pref_t2422, %w581, %w582, %joint_pp_perm14, %joint_pref_t2425, %pp_relu2) : (buffer, view<805306368xi8>, view<50333696xi8>, buffer, buffer, buffer)
-      kernel.launch @pp_moe8_w2(%joint_pref_t2425, %w583, %w584, %joint_pp_perm14, %joint_pref_t2430) : (buffer, view<805306368xi8>, view<50331648xi8>, buffer, buffer)
+      kernel.launch @pp_moe8_w1(%joint_pref_t2422, %w581, %w582, %joint_pp_perm14, %projection_slab, %pp_relu2) : (buffer, view<805306368xi8>, view<50333696xi8>, buffer, buffer, buffer)
+      kernel.launch @pp_moe8_w2(%projection_slab, %w583, %w584, %joint_pp_perm14, %joint_pref_t2430) : (buffer, view<805306368xi8>, view<50331648xi8>, buffer, buffer)
       kernel.launch @pp_moe8_mix_norm_pack(%joint_pref_t2430, %joint_pref_t2412, %w585, %joint_pref_t2444, %pp_joint_meta) : (buffer, buffer, view<1536xi8>, buffer, buffer)
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%left_apf_pref_t2444, %w586bf, %left_apf_pref_t2439, %left_apf_tmeta) : (view<6291456xi8>, view<4718592xi8>, buffer, buffer)
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%right_apf_pref_t2444, %w586bf, %right_apf_pref_t2439, %right_apf_tmeta) : (view<6291456xi8>, view<4718592xi8>, buffer, buffer)
@@ -191366,8 +191336,6 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %right_apf_pref_t2622 = buffer.view %joint_pref_t2622[%joint_pref_t2622_mid] : buffer -> view<6291456xi8>
   %joint_pp_perm15_sz = index.constant 512000 : offset
   %joint_pp_perm15 = buffer.alloca<global> align(256) %joint_pp_perm15_sz : buffer
-  %joint_pref_t2603_sz = index.constant 671088640 : offset
-  %joint_pref_t2603 = buffer.alloca<global> align(256) %joint_pref_t2603_sz : buffer
   %joint_pref_t2608_sz = index.constant 125829120 : offset
   %joint_pref_t2608 = buffer.alloca<global> align(256) %joint_pref_t2608_sz : buffer
   kernel.launch @opt_pp_res_write_add_pack_only_bf16(%left_apf_pref_t3, %left_apf_pref_t2395, %left_apf_pref_t2439, %w587, %w588, %w589, %w590, %left_apf_dense64_x, %left_apf_tmeta, %left_apf_pref_t13, %w570, %w571) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer, view<6xi8>, view<6xi8>)
@@ -191479,22 +191447,22 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   command.concurrent {
     kernel.launch @dsa2048_append_m(%origins, %left_apf_pref_t0, %left_apf_row, %left_apf_pref_t2532, %left_apf_pref_t2536, %arena, %left_apf_store44o, %left_apf_store45o) : (buffer, buffer, buffer, buffer, buffer, buffer, offset, offset)
     command.serial {
-      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p0, %left_apf_rsl512_0, %left_apf_dsa512_q0, %left_apf_dsa512_w0, %arena, %left_apf_store46o, %left_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%left_apf_dsa512_p0, %left_apf_dsa_sc, %left_apf_dsa512_tk0) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p1, %left_apf_rsl512_1, %left_apf_dsa512_q1, %left_apf_dsa512_w1, %arena, %left_apf_store46o, %left_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%left_apf_dsa512_p1, %left_apf_dsa_sc, %left_apf_dsa512_tk1) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p2, %left_apf_rsl512_2, %left_apf_dsa512_q2, %left_apf_dsa512_w2, %arena, %left_apf_store46o, %left_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%left_apf_dsa512_p2, %left_apf_dsa_sc, %left_apf_dsa512_tk2) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p3, %left_apf_rsl512_3, %left_apf_dsa512_q3, %left_apf_dsa512_w3, %arena, %left_apf_store46o, %left_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%left_apf_dsa512_p3, %left_apf_dsa_sc, %left_apf_dsa512_tk3) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p4, %left_apf_rsl512_4, %left_apf_dsa512_q4, %left_apf_dsa512_w4, %arena, %left_apf_store46o, %left_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%left_apf_dsa512_p4, %left_apf_dsa_sc, %left_apf_dsa512_tk4) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p5, %left_apf_rsl512_5, %left_apf_dsa512_q5, %left_apf_dsa512_w5, %arena, %left_apf_store46o, %left_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%left_apf_dsa512_p5, %left_apf_dsa_sc, %left_apf_dsa512_tk5) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p6, %left_apf_rsl512_6, %left_apf_dsa512_q6, %left_apf_dsa512_w6, %arena, %left_apf_store46o, %left_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%left_apf_dsa512_p6, %left_apf_dsa_sc, %left_apf_dsa512_tk6) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p7, %left_apf_rsl512_7, %left_apf_dsa512_q7, %left_apf_dsa512_w7, %arena, %left_apf_store46o, %left_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%left_apf_dsa512_p7, %left_apf_dsa_sc, %left_apf_dsa512_tk7) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p0, %left_apf_rsl512_0, %left_apf_dsa512_q0, %left_apf_dsa512_w0, %arena, %left_apf_store46o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%left_apf_dsa512_p0, %projection_slab, %left_apf_dsa512_tk0) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p1, %left_apf_rsl512_1, %left_apf_dsa512_q1, %left_apf_dsa512_w1, %arena, %left_apf_store46o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%left_apf_dsa512_p1, %projection_slab, %left_apf_dsa512_tk1) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p2, %left_apf_rsl512_2, %left_apf_dsa512_q2, %left_apf_dsa512_w2, %arena, %left_apf_store46o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%left_apf_dsa512_p2, %projection_slab, %left_apf_dsa512_tk2) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p3, %left_apf_rsl512_3, %left_apf_dsa512_q3, %left_apf_dsa512_w3, %arena, %left_apf_store46o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%left_apf_dsa512_p3, %projection_slab, %left_apf_dsa512_tk3) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p4, %left_apf_rsl512_4, %left_apf_dsa512_q4, %left_apf_dsa512_w4, %arena, %left_apf_store46o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%left_apf_dsa512_p4, %projection_slab, %left_apf_dsa512_tk4) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p5, %left_apf_rsl512_5, %left_apf_dsa512_q5, %left_apf_dsa512_w5, %arena, %left_apf_store46o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%left_apf_dsa512_p5, %projection_slab, %left_apf_dsa512_tk5) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p6, %left_apf_rsl512_6, %left_apf_dsa512_q6, %left_apf_dsa512_w6, %arena, %left_apf_store46o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%left_apf_dsa512_p6, %projection_slab, %left_apf_dsa512_tk6) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p7, %left_apf_rsl512_7, %left_apf_dsa512_q7, %left_apf_dsa512_w7, %arena, %left_apf_store46o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%left_apf_dsa512_p7, %projection_slab, %left_apf_dsa512_tk7) : (view<2048xi8>, buffer, view<4194304xi8>)
     }
   }
   kernel.launch @dsa2048_wmma_pack_m(%origins, %left_apf_pref_t0, %left_apf_row, %left_apf_pref_t2528, %arena, %left_apf_store44o, %left_apf_store45o, %left_apf_dsa_tk, %left_apf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, offset, offset, buffer, buffer)
@@ -191658,22 +191626,22 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   command.concurrent {
     kernel.launch @dsa2048_append_m(%origins, %right_apf_pref_t0, %right_apf_row, %right_apf_pref_t2532, %right_apf_pref_t2536, %arena, %right_apf_store44o, %right_apf_store45o) : (buffer, buffer, buffer, buffer, buffer, buffer, offset, offset)
     command.serial {
-      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p0, %right_apf_rsl512_0, %right_apf_dsa512_q0, %right_apf_dsa512_w0, %arena, %right_apf_store46o, %right_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%right_apf_dsa512_p0, %right_apf_dsa_sc, %right_apf_dsa512_tk0) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p1, %right_apf_rsl512_1, %right_apf_dsa512_q1, %right_apf_dsa512_w1, %arena, %right_apf_store46o, %right_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%right_apf_dsa512_p1, %right_apf_dsa_sc, %right_apf_dsa512_tk1) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p2, %right_apf_rsl512_2, %right_apf_dsa512_q2, %right_apf_dsa512_w2, %arena, %right_apf_store46o, %right_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%right_apf_dsa512_p2, %right_apf_dsa_sc, %right_apf_dsa512_tk2) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p3, %right_apf_rsl512_3, %right_apf_dsa512_q3, %right_apf_dsa512_w3, %arena, %right_apf_store46o, %right_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%right_apf_dsa512_p3, %right_apf_dsa_sc, %right_apf_dsa512_tk3) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p4, %right_apf_rsl512_4, %right_apf_dsa512_q4, %right_apf_dsa512_w4, %arena, %right_apf_store46o, %right_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%right_apf_dsa512_p4, %right_apf_dsa_sc, %right_apf_dsa512_tk4) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p5, %right_apf_rsl512_5, %right_apf_dsa512_q5, %right_apf_dsa512_w5, %arena, %right_apf_store46o, %right_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%right_apf_dsa512_p5, %right_apf_dsa_sc, %right_apf_dsa512_tk5) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p6, %right_apf_rsl512_6, %right_apf_dsa512_q6, %right_apf_dsa512_w6, %arena, %right_apf_store46o, %right_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%right_apf_dsa512_p6, %right_apf_dsa_sc, %right_apf_dsa512_tk6) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p7, %right_apf_rsl512_7, %right_apf_dsa512_q7, %right_apf_dsa512_w7, %arena, %right_apf_store46o, %right_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%right_apf_dsa512_p7, %right_apf_dsa_sc, %right_apf_dsa512_tk7) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p0, %right_apf_rsl512_0, %right_apf_dsa512_q0, %right_apf_dsa512_w0, %arena, %right_apf_store46o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%right_apf_dsa512_p0, %projection_slab, %right_apf_dsa512_tk0) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p1, %right_apf_rsl512_1, %right_apf_dsa512_q1, %right_apf_dsa512_w1, %arena, %right_apf_store46o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%right_apf_dsa512_p1, %projection_slab, %right_apf_dsa512_tk1) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p2, %right_apf_rsl512_2, %right_apf_dsa512_q2, %right_apf_dsa512_w2, %arena, %right_apf_store46o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%right_apf_dsa512_p2, %projection_slab, %right_apf_dsa512_tk2) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p3, %right_apf_rsl512_3, %right_apf_dsa512_q3, %right_apf_dsa512_w3, %arena, %right_apf_store46o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%right_apf_dsa512_p3, %projection_slab, %right_apf_dsa512_tk3) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p4, %right_apf_rsl512_4, %right_apf_dsa512_q4, %right_apf_dsa512_w4, %arena, %right_apf_store46o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%right_apf_dsa512_p4, %projection_slab, %right_apf_dsa512_tk4) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p5, %right_apf_rsl512_5, %right_apf_dsa512_q5, %right_apf_dsa512_w5, %arena, %right_apf_store46o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%right_apf_dsa512_p5, %projection_slab, %right_apf_dsa512_tk5) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p6, %right_apf_rsl512_6, %right_apf_dsa512_q6, %right_apf_dsa512_w6, %arena, %right_apf_store46o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%right_apf_dsa512_p6, %projection_slab, %right_apf_dsa512_tk6) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p7, %right_apf_rsl512_7, %right_apf_dsa512_q7, %right_apf_dsa512_w7, %arena, %right_apf_store46o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%right_apf_dsa512_p7, %projection_slab, %right_apf_dsa512_tk7) : (view<2048xi8>, buffer, view<4194304xi8>)
     }
   }
   kernel.launch @dsa2048_wmma_pack_m(%origins, %right_apf_pref_t0, %right_apf_row, %right_apf_pref_t2528, %arena, %right_apf_store44o, %right_apf_store45o, %right_apf_dsa_tk, %right_apf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, offset, offset, buffer, buffer)
@@ -191737,8 +191705,8 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
       kernel.launch @pp_moe8_hist(%joint_pref_t2588, %joint_pp_perm15, %pp_joint_meta) : (buffer, buffer, buffer)
       kernel.launch @pp_moe8_sort(%joint_pp_perm15) : (buffer)
       kernel.launch @pp_moe8_scatter(%joint_pref_t2588, %joint_pp_perm15, %pp_joint_meta) : (buffer, buffer, buffer)
-      kernel.launch @pp_moe8_w1(%joint_pref_t2600, %w623, %w624, %joint_pp_perm15, %joint_pref_t2603, %pp_relu2) : (buffer, view<805306368xi8>, view<50333696xi8>, buffer, buffer, buffer)
-      kernel.launch @pp_moe8_w2(%joint_pref_t2603, %w625, %w626, %joint_pp_perm15, %joint_pref_t2608) : (buffer, view<805306368xi8>, view<50331648xi8>, buffer, buffer)
+      kernel.launch @pp_moe8_w1(%joint_pref_t2600, %w623, %w624, %joint_pp_perm15, %projection_slab, %pp_relu2) : (buffer, view<805306368xi8>, view<50333696xi8>, buffer, buffer, buffer)
+      kernel.launch @pp_moe8_w2(%projection_slab, %w625, %w626, %joint_pp_perm15, %joint_pref_t2608) : (buffer, view<805306368xi8>, view<50331648xi8>, buffer, buffer)
       kernel.launch @pp_moe8_mix_norm_pack(%joint_pref_t2608, %joint_pref_t2590, %w627, %joint_pref_t2622, %pp_joint_meta) : (buffer, buffer, view<1536xi8>, buffer, buffer)
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%left_apf_pref_t2622, %w628bf, %left_apf_pref_t2617, %left_apf_tmeta) : (view<6291456xi8>, view<4718592xi8>, buffer, buffer)
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%right_apf_pref_t2622, %w628bf, %right_apf_pref_t2617, %right_apf_tmeta) : (view<6291456xi8>, view<4718592xi8>, buffer, buffer)
@@ -191766,8 +191734,6 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %right_apf_pref_t2762 = buffer.view %joint_pref_t2762[%joint_pref_t2762_mid] : buffer -> view<6291456xi8>
   %joint_pp_perm16_sz = index.constant 512000 : offset
   %joint_pp_perm16 = buffer.alloca<global> align(256) %joint_pp_perm16_sz : buffer
-  %joint_pref_t2743_sz = index.constant 671088640 : offset
-  %joint_pref_t2743 = buffer.alloca<global> align(256) %joint_pref_t2743_sz : buffer
   %joint_pref_t2748_sz = index.constant 125829120 : offset
   %joint_pref_t2748 = buffer.alloca<global> align(256) %joint_pref_t2748_sz : buffer
   kernel.launch @opt_pp_res_write_add_pack_only_bf16(%left_apf_pref_t3, %left_apf_pref_t2573, %left_apf_pref_t2617, %w629, %w630, %w631, %w632, %left_apf_dense64_x, %left_apf_tmeta, %left_apf_pref_t13, %w612, %w613) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer, view<6xi8>, view<6xi8>)
@@ -192001,8 +191967,8 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
       kernel.launch @pp_moe8_hist(%joint_pref_t2728, %joint_pp_perm16, %pp_joint_meta) : (buffer, buffer, buffer)
       kernel.launch @pp_moe8_sort(%joint_pp_perm16) : (buffer)
       kernel.launch @pp_moe8_scatter(%joint_pref_t2728, %joint_pp_perm16, %pp_joint_meta) : (buffer, buffer, buffer)
-      kernel.launch @pp_moe8_w1(%joint_pref_t2740, %w657, %w658, %joint_pp_perm16, %joint_pref_t2743, %pp_relu2) : (buffer, view<805306368xi8>, view<50333696xi8>, buffer, buffer, buffer)
-      kernel.launch @pp_moe8_w2(%joint_pref_t2743, %w659, %w660, %joint_pp_perm16, %joint_pref_t2748) : (buffer, view<805306368xi8>, view<50331648xi8>, buffer, buffer)
+      kernel.launch @pp_moe8_w1(%joint_pref_t2740, %w657, %w658, %joint_pp_perm16, %projection_slab, %pp_relu2) : (buffer, view<805306368xi8>, view<50333696xi8>, buffer, buffer, buffer)
+      kernel.launch @pp_moe8_w2(%projection_slab, %w659, %w660, %joint_pp_perm16, %joint_pref_t2748) : (buffer, view<805306368xi8>, view<50331648xi8>, buffer, buffer)
       kernel.launch @pp_moe8_mix_norm_pack(%joint_pref_t2748, %joint_pref_t2730, %w661, %joint_pref_t2762, %pp_joint_meta) : (buffer, buffer, view<1536xi8>, buffer, buffer)
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%left_apf_pref_t2762, %w662bf, %left_apf_pref_t2757, %left_apf_tmeta) : (view<6291456xi8>, view<4718592xi8>, buffer, buffer)
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%right_apf_pref_t2762, %w662bf, %right_apf_pref_t2757, %right_apf_tmeta) : (view<6291456xi8>, view<4718592xi8>, buffer, buffer)
@@ -192030,8 +191996,6 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %right_apf_pref_t2902 = buffer.view %joint_pref_t2902[%joint_pref_t2902_mid] : buffer -> view<6291456xi8>
   %joint_pp_perm17_sz = index.constant 512000 : offset
   %joint_pp_perm17 = buffer.alloca<global> align(256) %joint_pp_perm17_sz : buffer
-  %joint_pref_t2883_sz = index.constant 671088640 : offset
-  %joint_pref_t2883 = buffer.alloca<global> align(256) %joint_pref_t2883_sz : buffer
   %joint_pref_t2888_sz = index.constant 125829120 : offset
   %joint_pref_t2888 = buffer.alloca<global> align(256) %joint_pref_t2888_sz : buffer
   kernel.launch @opt_pp_res_write_add_pack_only_bf16(%left_apf_pref_t3, %left_apf_pref_t2713, %left_apf_pref_t2757, %w663, %w664, %w665, %w666, %left_apf_dense64_x, %left_apf_tmeta, %left_apf_pref_t13, %w646, %w647) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer, view<6xi8>, view<6xi8>)
@@ -192265,8 +192229,8 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
       kernel.launch @pp_moe8_hist(%joint_pref_t2868, %joint_pp_perm17, %pp_joint_meta) : (buffer, buffer, buffer)
       kernel.launch @pp_moe8_sort(%joint_pp_perm17) : (buffer)
       kernel.launch @pp_moe8_scatter(%joint_pref_t2868, %joint_pp_perm17, %pp_joint_meta) : (buffer, buffer, buffer)
-      kernel.launch @pp_moe8_w1(%joint_pref_t2880, %w691, %w692, %joint_pp_perm17, %joint_pref_t2883, %pp_relu2) : (buffer, view<805306368xi8>, view<50333696xi8>, buffer, buffer, buffer)
-      kernel.launch @pp_moe8_w2(%joint_pref_t2883, %w693, %w694, %joint_pp_perm17, %joint_pref_t2888) : (buffer, view<805306368xi8>, view<50331648xi8>, buffer, buffer)
+      kernel.launch @pp_moe8_w1(%joint_pref_t2880, %w691, %w692, %joint_pp_perm17, %projection_slab, %pp_relu2) : (buffer, view<805306368xi8>, view<50333696xi8>, buffer, buffer, buffer)
+      kernel.launch @pp_moe8_w2(%projection_slab, %w693, %w694, %joint_pp_perm17, %joint_pref_t2888) : (buffer, view<805306368xi8>, view<50331648xi8>, buffer, buffer)
       kernel.launch @pp_moe8_mix_norm_pack(%joint_pref_t2888, %joint_pref_t2870, %w695, %joint_pref_t2902, %pp_joint_meta) : (buffer, buffer, view<1536xi8>, buffer, buffer)
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%left_apf_pref_t2902, %w696bf, %left_apf_pref_t2897, %left_apf_tmeta) : (view<6291456xi8>, view<4718592xi8>, buffer, buffer)
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%right_apf_pref_t2902, %w696bf, %right_apf_pref_t2897, %right_apf_tmeta) : (view<6291456xi8>, view<4718592xi8>, buffer, buffer)
@@ -192294,8 +192258,6 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %right_apf_pref_t3042 = buffer.view %joint_pref_t3042[%joint_pref_t3042_mid] : buffer -> view<6291456xi8>
   %joint_pp_perm18_sz = index.constant 512000 : offset
   %joint_pp_perm18 = buffer.alloca<global> align(256) %joint_pp_perm18_sz : buffer
-  %joint_pref_t3023_sz = index.constant 671088640 : offset
-  %joint_pref_t3023 = buffer.alloca<global> align(256) %joint_pref_t3023_sz : buffer
   %joint_pref_t3028_sz = index.constant 125829120 : offset
   %joint_pref_t3028 = buffer.alloca<global> align(256) %joint_pref_t3028_sz : buffer
   kernel.launch @opt_pp_res_write_add_pack_only_bf16(%left_apf_pref_t3, %left_apf_pref_t2853, %left_apf_pref_t2897, %w697, %w698, %w699, %w700, %left_apf_dense64_x, %left_apf_tmeta, %left_apf_pref_t13, %w680, %w681) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer, view<6xi8>, view<6xi8>)
@@ -192529,8 +192491,8 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
       kernel.launch @pp_moe8_hist(%joint_pref_t3008, %joint_pp_perm18, %pp_joint_meta) : (buffer, buffer, buffer)
       kernel.launch @pp_moe8_sort(%joint_pp_perm18) : (buffer)
       kernel.launch @pp_moe8_scatter(%joint_pref_t3008, %joint_pp_perm18, %pp_joint_meta) : (buffer, buffer, buffer)
-      kernel.launch @pp_moe8_w1(%joint_pref_t3020, %w725, %w726, %joint_pp_perm18, %joint_pref_t3023, %pp_relu2) : (buffer, view<805306368xi8>, view<50333696xi8>, buffer, buffer, buffer)
-      kernel.launch @pp_moe8_w2(%joint_pref_t3023, %w727, %w728, %joint_pp_perm18, %joint_pref_t3028) : (buffer, view<805306368xi8>, view<50331648xi8>, buffer, buffer)
+      kernel.launch @pp_moe8_w1(%joint_pref_t3020, %w725, %w726, %joint_pp_perm18, %projection_slab, %pp_relu2) : (buffer, view<805306368xi8>, view<50333696xi8>, buffer, buffer, buffer)
+      kernel.launch @pp_moe8_w2(%projection_slab, %w727, %w728, %joint_pp_perm18, %joint_pref_t3028) : (buffer, view<805306368xi8>, view<50331648xi8>, buffer, buffer)
       kernel.launch @pp_moe8_mix_norm_pack(%joint_pref_t3028, %joint_pref_t3010, %w729, %joint_pref_t3042, %pp_joint_meta) : (buffer, buffer, view<1536xi8>, buffer, buffer)
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%left_apf_pref_t3042, %w730bf, %left_apf_pref_t3037, %left_apf_tmeta) : (view<6291456xi8>, view<4718592xi8>, buffer, buffer)
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%right_apf_pref_t3042, %w730bf, %right_apf_pref_t3037, %right_apf_tmeta) : (view<6291456xi8>, view<4718592xi8>, buffer, buffer)
@@ -192558,8 +192520,6 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %right_apf_pref_t3220 = buffer.view %joint_pref_t3220[%joint_pref_t3220_mid] : buffer -> view<6291456xi8>
   %joint_pp_perm19_sz = index.constant 512000 : offset
   %joint_pp_perm19 = buffer.alloca<global> align(256) %joint_pp_perm19_sz : buffer
-  %joint_pref_t3201_sz = index.constant 671088640 : offset
-  %joint_pref_t3201 = buffer.alloca<global> align(256) %joint_pref_t3201_sz : buffer
   %joint_pref_t3206_sz = index.constant 125829120 : offset
   %joint_pref_t3206 = buffer.alloca<global> align(256) %joint_pref_t3206_sz : buffer
   kernel.launch @opt_pp_res_write_add_pack_only_bf16(%left_apf_pref_t3, %left_apf_pref_t2993, %left_apf_pref_t3037, %w731, %w732, %w733, %w734, %left_apf_dense64_x, %left_apf_tmeta, %left_apf_pref_t13, %w714, %w715) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer, view<6xi8>, view<6xi8>)
@@ -192671,22 +192631,22 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   command.concurrent {
     kernel.launch @dsa2048_append_m(%origins, %left_apf_pref_t0, %left_apf_row, %left_apf_pref_t3130, %left_apf_pref_t3134, %arena, %left_apf_store55o, %left_apf_store56o) : (buffer, buffer, buffer, buffer, buffer, buffer, offset, offset)
     command.serial {
-      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p0, %left_apf_rsl512_0, %left_apf_dsa512_q0, %left_apf_dsa512_w0, %arena, %left_apf_store57o, %left_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%left_apf_dsa512_p0, %left_apf_dsa_sc, %left_apf_dsa512_tk0) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p1, %left_apf_rsl512_1, %left_apf_dsa512_q1, %left_apf_dsa512_w1, %arena, %left_apf_store57o, %left_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%left_apf_dsa512_p1, %left_apf_dsa_sc, %left_apf_dsa512_tk1) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p2, %left_apf_rsl512_2, %left_apf_dsa512_q2, %left_apf_dsa512_w2, %arena, %left_apf_store57o, %left_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%left_apf_dsa512_p2, %left_apf_dsa_sc, %left_apf_dsa512_tk2) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p3, %left_apf_rsl512_3, %left_apf_dsa512_q3, %left_apf_dsa512_w3, %arena, %left_apf_store57o, %left_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%left_apf_dsa512_p3, %left_apf_dsa_sc, %left_apf_dsa512_tk3) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p4, %left_apf_rsl512_4, %left_apf_dsa512_q4, %left_apf_dsa512_w4, %arena, %left_apf_store57o, %left_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%left_apf_dsa512_p4, %left_apf_dsa_sc, %left_apf_dsa512_tk4) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p5, %left_apf_rsl512_5, %left_apf_dsa512_q5, %left_apf_dsa512_w5, %arena, %left_apf_store57o, %left_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%left_apf_dsa512_p5, %left_apf_dsa_sc, %left_apf_dsa512_tk5) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p6, %left_apf_rsl512_6, %left_apf_dsa512_q6, %left_apf_dsa512_w6, %arena, %left_apf_store57o, %left_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%left_apf_dsa512_p6, %left_apf_dsa_sc, %left_apf_dsa512_tk6) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p7, %left_apf_rsl512_7, %left_apf_dsa512_q7, %left_apf_dsa512_w7, %arena, %left_apf_store57o, %left_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%left_apf_dsa512_p7, %left_apf_dsa_sc, %left_apf_dsa512_tk7) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p0, %left_apf_rsl512_0, %left_apf_dsa512_q0, %left_apf_dsa512_w0, %arena, %left_apf_store57o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%left_apf_dsa512_p0, %projection_slab, %left_apf_dsa512_tk0) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p1, %left_apf_rsl512_1, %left_apf_dsa512_q1, %left_apf_dsa512_w1, %arena, %left_apf_store57o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%left_apf_dsa512_p1, %projection_slab, %left_apf_dsa512_tk1) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p2, %left_apf_rsl512_2, %left_apf_dsa512_q2, %left_apf_dsa512_w2, %arena, %left_apf_store57o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%left_apf_dsa512_p2, %projection_slab, %left_apf_dsa512_tk2) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p3, %left_apf_rsl512_3, %left_apf_dsa512_q3, %left_apf_dsa512_w3, %arena, %left_apf_store57o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%left_apf_dsa512_p3, %projection_slab, %left_apf_dsa512_tk3) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p4, %left_apf_rsl512_4, %left_apf_dsa512_q4, %left_apf_dsa512_w4, %arena, %left_apf_store57o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%left_apf_dsa512_p4, %projection_slab, %left_apf_dsa512_tk4) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p5, %left_apf_rsl512_5, %left_apf_dsa512_q5, %left_apf_dsa512_w5, %arena, %left_apf_store57o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%left_apf_dsa512_p5, %projection_slab, %left_apf_dsa512_tk5) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p6, %left_apf_rsl512_6, %left_apf_dsa512_q6, %left_apf_dsa512_w6, %arena, %left_apf_store57o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%left_apf_dsa512_p6, %projection_slab, %left_apf_dsa512_tk6) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p7, %left_apf_rsl512_7, %left_apf_dsa512_q7, %left_apf_dsa512_w7, %arena, %left_apf_store57o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%left_apf_dsa512_p7, %projection_slab, %left_apf_dsa512_tk7) : (view<2048xi8>, buffer, view<4194304xi8>)
     }
   }
   kernel.launch @dsa2048_wmma_pack_m(%origins, %left_apf_pref_t0, %left_apf_row, %left_apf_pref_t3126, %arena, %left_apf_store55o, %left_apf_store56o, %left_apf_dsa_tk, %left_apf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, offset, offset, buffer, buffer)
@@ -192850,22 +192810,22 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   command.concurrent {
     kernel.launch @dsa2048_append_m(%origins, %right_apf_pref_t0, %right_apf_row, %right_apf_pref_t3130, %right_apf_pref_t3134, %arena, %right_apf_store55o, %right_apf_store56o) : (buffer, buffer, buffer, buffer, buffer, buffer, offset, offset)
     command.serial {
-      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p0, %right_apf_rsl512_0, %right_apf_dsa512_q0, %right_apf_dsa512_w0, %arena, %right_apf_store57o, %right_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%right_apf_dsa512_p0, %right_apf_dsa_sc, %right_apf_dsa512_tk0) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p1, %right_apf_rsl512_1, %right_apf_dsa512_q1, %right_apf_dsa512_w1, %arena, %right_apf_store57o, %right_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%right_apf_dsa512_p1, %right_apf_dsa_sc, %right_apf_dsa512_tk1) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p2, %right_apf_rsl512_2, %right_apf_dsa512_q2, %right_apf_dsa512_w2, %arena, %right_apf_store57o, %right_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%right_apf_dsa512_p2, %right_apf_dsa_sc, %right_apf_dsa512_tk2) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p3, %right_apf_rsl512_3, %right_apf_dsa512_q3, %right_apf_dsa512_w3, %arena, %right_apf_store57o, %right_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%right_apf_dsa512_p3, %right_apf_dsa_sc, %right_apf_dsa512_tk3) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p4, %right_apf_rsl512_4, %right_apf_dsa512_q4, %right_apf_dsa512_w4, %arena, %right_apf_store57o, %right_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%right_apf_dsa512_p4, %right_apf_dsa_sc, %right_apf_dsa512_tk4) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p5, %right_apf_rsl512_5, %right_apf_dsa512_q5, %right_apf_dsa512_w5, %arena, %right_apf_store57o, %right_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%right_apf_dsa512_p5, %right_apf_dsa_sc, %right_apf_dsa512_tk5) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p6, %right_apf_rsl512_6, %right_apf_dsa512_q6, %right_apf_dsa512_w6, %arena, %right_apf_store57o, %right_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%right_apf_dsa512_p6, %right_apf_dsa_sc, %right_apf_dsa512_tk6) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p7, %right_apf_rsl512_7, %right_apf_dsa512_q7, %right_apf_dsa512_w7, %arena, %right_apf_store57o, %right_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%right_apf_dsa512_p7, %right_apf_dsa_sc, %right_apf_dsa512_tk7) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p0, %right_apf_rsl512_0, %right_apf_dsa512_q0, %right_apf_dsa512_w0, %arena, %right_apf_store57o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%right_apf_dsa512_p0, %projection_slab, %right_apf_dsa512_tk0) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p1, %right_apf_rsl512_1, %right_apf_dsa512_q1, %right_apf_dsa512_w1, %arena, %right_apf_store57o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%right_apf_dsa512_p1, %projection_slab, %right_apf_dsa512_tk1) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p2, %right_apf_rsl512_2, %right_apf_dsa512_q2, %right_apf_dsa512_w2, %arena, %right_apf_store57o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%right_apf_dsa512_p2, %projection_slab, %right_apf_dsa512_tk2) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p3, %right_apf_rsl512_3, %right_apf_dsa512_q3, %right_apf_dsa512_w3, %arena, %right_apf_store57o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%right_apf_dsa512_p3, %projection_slab, %right_apf_dsa512_tk3) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p4, %right_apf_rsl512_4, %right_apf_dsa512_q4, %right_apf_dsa512_w4, %arena, %right_apf_store57o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%right_apf_dsa512_p4, %projection_slab, %right_apf_dsa512_tk4) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p5, %right_apf_rsl512_5, %right_apf_dsa512_q5, %right_apf_dsa512_w5, %arena, %right_apf_store57o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%right_apf_dsa512_p5, %projection_slab, %right_apf_dsa512_tk5) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p6, %right_apf_rsl512_6, %right_apf_dsa512_q6, %right_apf_dsa512_w6, %arena, %right_apf_store57o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%right_apf_dsa512_p6, %projection_slab, %right_apf_dsa512_tk6) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p7, %right_apf_rsl512_7, %right_apf_dsa512_q7, %right_apf_dsa512_w7, %arena, %right_apf_store57o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%right_apf_dsa512_p7, %projection_slab, %right_apf_dsa512_tk7) : (view<2048xi8>, buffer, view<4194304xi8>)
     }
   }
   kernel.launch @dsa2048_wmma_pack_m(%origins, %right_apf_pref_t0, %right_apf_row, %right_apf_pref_t3126, %arena, %right_apf_store55o, %right_apf_store56o, %right_apf_dsa_tk, %right_apf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, offset, offset, buffer, buffer)
@@ -192929,8 +192889,8 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
       kernel.launch @pp_moe8_hist(%joint_pref_t3186, %joint_pp_perm19, %pp_joint_meta) : (buffer, buffer, buffer)
       kernel.launch @pp_moe8_sort(%joint_pp_perm19) : (buffer)
       kernel.launch @pp_moe8_scatter(%joint_pref_t3186, %joint_pp_perm19, %pp_joint_meta) : (buffer, buffer, buffer)
-      kernel.launch @pp_moe8_w1(%joint_pref_t3198, %w767, %w768, %joint_pp_perm19, %joint_pref_t3201, %pp_relu2) : (buffer, view<805306368xi8>, view<50333696xi8>, buffer, buffer, buffer)
-      kernel.launch @pp_moe8_w2(%joint_pref_t3201, %w769, %w770, %joint_pp_perm19, %joint_pref_t3206) : (buffer, view<805306368xi8>, view<50331648xi8>, buffer, buffer)
+      kernel.launch @pp_moe8_w1(%joint_pref_t3198, %w767, %w768, %joint_pp_perm19, %projection_slab, %pp_relu2) : (buffer, view<805306368xi8>, view<50333696xi8>, buffer, buffer, buffer)
+      kernel.launch @pp_moe8_w2(%projection_slab, %w769, %w770, %joint_pp_perm19, %joint_pref_t3206) : (buffer, view<805306368xi8>, view<50331648xi8>, buffer, buffer)
       kernel.launch @pp_moe8_mix_norm_pack(%joint_pref_t3206, %joint_pref_t3188, %w771, %joint_pref_t3220, %pp_joint_meta) : (buffer, buffer, view<1536xi8>, buffer, buffer)
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%left_apf_pref_t3220, %w772bf, %left_apf_pref_t3215, %left_apf_tmeta) : (view<6291456xi8>, view<4718592xi8>, buffer, buffer)
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%right_apf_pref_t3220, %w772bf, %right_apf_pref_t3215, %right_apf_tmeta) : (view<6291456xi8>, view<4718592xi8>, buffer, buffer)
@@ -192958,8 +192918,6 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %right_apf_pref_t3360 = buffer.view %joint_pref_t3360[%joint_pref_t3360_mid] : buffer -> view<6291456xi8>
   %joint_pp_perm20_sz = index.constant 512000 : offset
   %joint_pp_perm20 = buffer.alloca<global> align(256) %joint_pp_perm20_sz : buffer
-  %joint_pref_t3341_sz = index.constant 671088640 : offset
-  %joint_pref_t3341 = buffer.alloca<global> align(256) %joint_pref_t3341_sz : buffer
   %joint_pref_t3346_sz = index.constant 125829120 : offset
   %joint_pref_t3346 = buffer.alloca<global> align(256) %joint_pref_t3346_sz : buffer
   kernel.launch @opt_pp_res_write_add_pack_only_bf16(%left_apf_pref_t3, %left_apf_pref_t3171, %left_apf_pref_t3215, %w773, %w774, %w775, %w776, %left_apf_dense64_x, %left_apf_tmeta, %left_apf_pref_t13, %w756, %w757) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer, view<6xi8>, view<6xi8>)
@@ -193193,8 +193151,8 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
       kernel.launch @pp_moe8_hist(%joint_pref_t3326, %joint_pp_perm20, %pp_joint_meta) : (buffer, buffer, buffer)
       kernel.launch @pp_moe8_sort(%joint_pp_perm20) : (buffer)
       kernel.launch @pp_moe8_scatter(%joint_pref_t3326, %joint_pp_perm20, %pp_joint_meta) : (buffer, buffer, buffer)
-      kernel.launch @pp_moe8_w1(%joint_pref_t3338, %w801, %w802, %joint_pp_perm20, %joint_pref_t3341, %pp_relu2) : (buffer, view<805306368xi8>, view<50333696xi8>, buffer, buffer, buffer)
-      kernel.launch @pp_moe8_w2(%joint_pref_t3341, %w803, %w804, %joint_pp_perm20, %joint_pref_t3346) : (buffer, view<805306368xi8>, view<50331648xi8>, buffer, buffer)
+      kernel.launch @pp_moe8_w1(%joint_pref_t3338, %w801, %w802, %joint_pp_perm20, %projection_slab, %pp_relu2) : (buffer, view<805306368xi8>, view<50333696xi8>, buffer, buffer, buffer)
+      kernel.launch @pp_moe8_w2(%projection_slab, %w803, %w804, %joint_pp_perm20, %joint_pref_t3346) : (buffer, view<805306368xi8>, view<50331648xi8>, buffer, buffer)
       kernel.launch @pp_moe8_mix_norm_pack(%joint_pref_t3346, %joint_pref_t3328, %w805, %joint_pref_t3360, %pp_joint_meta) : (buffer, buffer, view<1536xi8>, buffer, buffer)
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%left_apf_pref_t3360, %w806bf, %left_apf_pref_t3355, %left_apf_tmeta) : (view<6291456xi8>, view<4718592xi8>, buffer, buffer)
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%right_apf_pref_t3360, %w806bf, %right_apf_pref_t3355, %right_apf_tmeta) : (view<6291456xi8>, view<4718592xi8>, buffer, buffer)
@@ -193222,8 +193180,6 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %right_apf_pref_t3500 = buffer.view %joint_pref_t3500[%joint_pref_t3500_mid] : buffer -> view<6291456xi8>
   %joint_pp_perm21_sz = index.constant 512000 : offset
   %joint_pp_perm21 = buffer.alloca<global> align(256) %joint_pp_perm21_sz : buffer
-  %joint_pref_t3481_sz = index.constant 671088640 : offset
-  %joint_pref_t3481 = buffer.alloca<global> align(256) %joint_pref_t3481_sz : buffer
   %joint_pref_t3486_sz = index.constant 125829120 : offset
   %joint_pref_t3486 = buffer.alloca<global> align(256) %joint_pref_t3486_sz : buffer
   kernel.launch @opt_pp_res_write_add_pack_only_bf16(%left_apf_pref_t3, %left_apf_pref_t3311, %left_apf_pref_t3355, %w807, %w808, %w809, %w810, %left_apf_dense64_x, %left_apf_tmeta, %left_apf_pref_t13, %w790, %w791) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer, view<6xi8>, view<6xi8>)
@@ -193457,8 +193413,8 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
       kernel.launch @pp_moe8_hist(%joint_pref_t3466, %joint_pp_perm21, %pp_joint_meta) : (buffer, buffer, buffer)
       kernel.launch @pp_moe8_sort(%joint_pp_perm21) : (buffer)
       kernel.launch @pp_moe8_scatter(%joint_pref_t3466, %joint_pp_perm21, %pp_joint_meta) : (buffer, buffer, buffer)
-      kernel.launch @pp_moe8_w1(%joint_pref_t3478, %w835, %w836, %joint_pp_perm21, %joint_pref_t3481, %pp_relu2) : (buffer, view<805306368xi8>, view<50333696xi8>, buffer, buffer, buffer)
-      kernel.launch @pp_moe8_w2(%joint_pref_t3481, %w837, %w838, %joint_pp_perm21, %joint_pref_t3486) : (buffer, view<805306368xi8>, view<50331648xi8>, buffer, buffer)
+      kernel.launch @pp_moe8_w1(%joint_pref_t3478, %w835, %w836, %joint_pp_perm21, %projection_slab, %pp_relu2) : (buffer, view<805306368xi8>, view<50333696xi8>, buffer, buffer, buffer)
+      kernel.launch @pp_moe8_w2(%projection_slab, %w837, %w838, %joint_pp_perm21, %joint_pref_t3486) : (buffer, view<805306368xi8>, view<50331648xi8>, buffer, buffer)
       kernel.launch @pp_moe8_mix_norm_pack(%joint_pref_t3486, %joint_pref_t3468, %w839, %joint_pref_t3500, %pp_joint_meta) : (buffer, buffer, view<1536xi8>, buffer, buffer)
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%left_apf_pref_t3500, %w840bf, %left_apf_pref_t3495, %left_apf_tmeta) : (view<6291456xi8>, view<4718592xi8>, buffer, buffer)
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%right_apf_pref_t3500, %w840bf, %right_apf_pref_t3495, %right_apf_tmeta) : (view<6291456xi8>, view<4718592xi8>, buffer, buffer)
@@ -193486,8 +193442,6 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %right_apf_pref_t3640 = buffer.view %joint_pref_t3640[%joint_pref_t3640_mid] : buffer -> view<6291456xi8>
   %joint_pp_perm22_sz = index.constant 512000 : offset
   %joint_pp_perm22 = buffer.alloca<global> align(256) %joint_pp_perm22_sz : buffer
-  %joint_pref_t3621_sz = index.constant 671088640 : offset
-  %joint_pref_t3621 = buffer.alloca<global> align(256) %joint_pref_t3621_sz : buffer
   %joint_pref_t3626_sz = index.constant 125829120 : offset
   %joint_pref_t3626 = buffer.alloca<global> align(256) %joint_pref_t3626_sz : buffer
   kernel.launch @opt_pp_res_write_add_pack_only_bf16(%left_apf_pref_t3, %left_apf_pref_t3451, %left_apf_pref_t3495, %w841, %w842, %w843, %w844, %left_apf_dense64_x, %left_apf_tmeta, %left_apf_pref_t13, %w824, %w825) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer, view<6xi8>, view<6xi8>)
@@ -193721,8 +193675,8 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
       kernel.launch @pp_moe8_hist(%joint_pref_t3606, %joint_pp_perm22, %pp_joint_meta) : (buffer, buffer, buffer)
       kernel.launch @pp_moe8_sort(%joint_pp_perm22) : (buffer)
       kernel.launch @pp_moe8_scatter(%joint_pref_t3606, %joint_pp_perm22, %pp_joint_meta) : (buffer, buffer, buffer)
-      kernel.launch @pp_moe8_w1(%joint_pref_t3618, %w869, %w870, %joint_pp_perm22, %joint_pref_t3621, %pp_relu2) : (buffer, view<805306368xi8>, view<50333696xi8>, buffer, buffer, buffer)
-      kernel.launch @pp_moe8_w2(%joint_pref_t3621, %w871, %w872, %joint_pp_perm22, %joint_pref_t3626) : (buffer, view<805306368xi8>, view<50331648xi8>, buffer, buffer)
+      kernel.launch @pp_moe8_w1(%joint_pref_t3618, %w869, %w870, %joint_pp_perm22, %projection_slab, %pp_relu2) : (buffer, view<805306368xi8>, view<50333696xi8>, buffer, buffer, buffer)
+      kernel.launch @pp_moe8_w2(%projection_slab, %w871, %w872, %joint_pp_perm22, %joint_pref_t3626) : (buffer, view<805306368xi8>, view<50331648xi8>, buffer, buffer)
       kernel.launch @pp_moe8_mix_norm_pack(%joint_pref_t3626, %joint_pref_t3608, %w873, %joint_pref_t3640, %pp_joint_meta) : (buffer, buffer, view<1536xi8>, buffer, buffer)
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%left_apf_pref_t3640, %w874bf, %left_apf_pref_t3635, %left_apf_tmeta) : (view<6291456xi8>, view<4718592xi8>, buffer, buffer)
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%right_apf_pref_t3640, %w874bf, %right_apf_pref_t3635, %right_apf_tmeta) : (view<6291456xi8>, view<4718592xi8>, buffer, buffer)
@@ -193750,8 +193704,6 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %right_apf_pref_t3818 = buffer.view %joint_pref_t3818[%joint_pref_t3818_mid] : buffer -> view<6291456xi8>
   %joint_pp_perm23_sz = index.constant 512000 : offset
   %joint_pp_perm23 = buffer.alloca<global> align(256) %joint_pp_perm23_sz : buffer
-  %joint_pref_t3799_sz = index.constant 671088640 : offset
-  %joint_pref_t3799 = buffer.alloca<global> align(256) %joint_pref_t3799_sz : buffer
   %joint_pref_t3804_sz = index.constant 125829120 : offset
   %joint_pref_t3804 = buffer.alloca<global> align(256) %joint_pref_t3804_sz : buffer
   kernel.launch @opt_pp_res_write_add_pack_only_bf16(%left_apf_pref_t3, %left_apf_pref_t3591, %left_apf_pref_t3635, %w875, %w876, %w877, %w878, %left_apf_dense64_x, %left_apf_tmeta, %left_apf_pref_t13, %w858, %w859) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer, view<6xi8>, view<6xi8>)
@@ -193863,22 +193815,22 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   command.concurrent {
     kernel.launch @dsa2048_append_m(%origins, %left_apf_pref_t0, %left_apf_row, %left_apf_pref_t3728, %left_apf_pref_t3732, %arena, %left_apf_store66o, %left_apf_store67o) : (buffer, buffer, buffer, buffer, buffer, buffer, offset, offset)
     command.serial {
-      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p0, %left_apf_rsl512_0, %left_apf_dsa512_q0, %left_apf_dsa512_w0, %arena, %left_apf_store68o, %left_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%left_apf_dsa512_p0, %left_apf_dsa_sc, %left_apf_dsa512_tk0) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p1, %left_apf_rsl512_1, %left_apf_dsa512_q1, %left_apf_dsa512_w1, %arena, %left_apf_store68o, %left_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%left_apf_dsa512_p1, %left_apf_dsa_sc, %left_apf_dsa512_tk1) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p2, %left_apf_rsl512_2, %left_apf_dsa512_q2, %left_apf_dsa512_w2, %arena, %left_apf_store68o, %left_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%left_apf_dsa512_p2, %left_apf_dsa_sc, %left_apf_dsa512_tk2) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p3, %left_apf_rsl512_3, %left_apf_dsa512_q3, %left_apf_dsa512_w3, %arena, %left_apf_store68o, %left_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%left_apf_dsa512_p3, %left_apf_dsa_sc, %left_apf_dsa512_tk3) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p4, %left_apf_rsl512_4, %left_apf_dsa512_q4, %left_apf_dsa512_w4, %arena, %left_apf_store68o, %left_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%left_apf_dsa512_p4, %left_apf_dsa_sc, %left_apf_dsa512_tk4) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p5, %left_apf_rsl512_5, %left_apf_dsa512_q5, %left_apf_dsa512_w5, %arena, %left_apf_store68o, %left_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%left_apf_dsa512_p5, %left_apf_dsa_sc, %left_apf_dsa512_tk5) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p6, %left_apf_rsl512_6, %left_apf_dsa512_q6, %left_apf_dsa512_w6, %arena, %left_apf_store68o, %left_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%left_apf_dsa512_p6, %left_apf_dsa_sc, %left_apf_dsa512_tk6) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p7, %left_apf_rsl512_7, %left_apf_dsa512_q7, %left_apf_dsa512_w7, %arena, %left_apf_store68o, %left_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%left_apf_dsa512_p7, %left_apf_dsa_sc, %left_apf_dsa512_tk7) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p0, %left_apf_rsl512_0, %left_apf_dsa512_q0, %left_apf_dsa512_w0, %arena, %left_apf_store68o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%left_apf_dsa512_p0, %projection_slab, %left_apf_dsa512_tk0) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p1, %left_apf_rsl512_1, %left_apf_dsa512_q1, %left_apf_dsa512_w1, %arena, %left_apf_store68o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%left_apf_dsa512_p1, %projection_slab, %left_apf_dsa512_tk1) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p2, %left_apf_rsl512_2, %left_apf_dsa512_q2, %left_apf_dsa512_w2, %arena, %left_apf_store68o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%left_apf_dsa512_p2, %projection_slab, %left_apf_dsa512_tk2) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p3, %left_apf_rsl512_3, %left_apf_dsa512_q3, %left_apf_dsa512_w3, %arena, %left_apf_store68o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%left_apf_dsa512_p3, %projection_slab, %left_apf_dsa512_tk3) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p4, %left_apf_rsl512_4, %left_apf_dsa512_q4, %left_apf_dsa512_w4, %arena, %left_apf_store68o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%left_apf_dsa512_p4, %projection_slab, %left_apf_dsa512_tk4) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p5, %left_apf_rsl512_5, %left_apf_dsa512_q5, %left_apf_dsa512_w5, %arena, %left_apf_store68o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%left_apf_dsa512_p5, %projection_slab, %left_apf_dsa512_tk5) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p6, %left_apf_rsl512_6, %left_apf_dsa512_q6, %left_apf_dsa512_w6, %arena, %left_apf_store68o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%left_apf_dsa512_p6, %projection_slab, %left_apf_dsa512_tk6) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p7, %left_apf_rsl512_7, %left_apf_dsa512_q7, %left_apf_dsa512_w7, %arena, %left_apf_store68o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%left_apf_dsa512_p7, %projection_slab, %left_apf_dsa512_tk7) : (view<2048xi8>, buffer, view<4194304xi8>)
     }
   }
   kernel.launch @dsa2048_wmma_pack_m(%origins, %left_apf_pref_t0, %left_apf_row, %left_apf_pref_t3724, %arena, %left_apf_store66o, %left_apf_store67o, %left_apf_dsa_tk, %left_apf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, offset, offset, buffer, buffer)
@@ -194042,22 +193994,22 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   command.concurrent {
     kernel.launch @dsa2048_append_m(%origins, %right_apf_pref_t0, %right_apf_row, %right_apf_pref_t3728, %right_apf_pref_t3732, %arena, %right_apf_store66o, %right_apf_store67o) : (buffer, buffer, buffer, buffer, buffer, buffer, offset, offset)
     command.serial {
-      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p0, %right_apf_rsl512_0, %right_apf_dsa512_q0, %right_apf_dsa512_w0, %arena, %right_apf_store68o, %right_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%right_apf_dsa512_p0, %right_apf_dsa_sc, %right_apf_dsa512_tk0) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p1, %right_apf_rsl512_1, %right_apf_dsa512_q1, %right_apf_dsa512_w1, %arena, %right_apf_store68o, %right_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%right_apf_dsa512_p1, %right_apf_dsa_sc, %right_apf_dsa512_tk1) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p2, %right_apf_rsl512_2, %right_apf_dsa512_q2, %right_apf_dsa512_w2, %arena, %right_apf_store68o, %right_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%right_apf_dsa512_p2, %right_apf_dsa_sc, %right_apf_dsa512_tk2) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p3, %right_apf_rsl512_3, %right_apf_dsa512_q3, %right_apf_dsa512_w3, %arena, %right_apf_store68o, %right_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%right_apf_dsa512_p3, %right_apf_dsa_sc, %right_apf_dsa512_tk3) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p4, %right_apf_rsl512_4, %right_apf_dsa512_q4, %right_apf_dsa512_w4, %arena, %right_apf_store68o, %right_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%right_apf_dsa512_p4, %right_apf_dsa_sc, %right_apf_dsa512_tk4) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p5, %right_apf_rsl512_5, %right_apf_dsa512_q5, %right_apf_dsa512_w5, %arena, %right_apf_store68o, %right_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%right_apf_dsa512_p5, %right_apf_dsa_sc, %right_apf_dsa512_tk5) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p6, %right_apf_rsl512_6, %right_apf_dsa512_q6, %right_apf_dsa512_w6, %arena, %right_apf_store68o, %right_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%right_apf_dsa512_p6, %right_apf_dsa_sc, %right_apf_dsa512_tk6) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p7, %right_apf_rsl512_7, %right_apf_dsa512_q7, %right_apf_dsa512_w7, %arena, %right_apf_store68o, %right_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%right_apf_dsa512_p7, %right_apf_dsa_sc, %right_apf_dsa512_tk7) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p0, %right_apf_rsl512_0, %right_apf_dsa512_q0, %right_apf_dsa512_w0, %arena, %right_apf_store68o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%right_apf_dsa512_p0, %projection_slab, %right_apf_dsa512_tk0) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p1, %right_apf_rsl512_1, %right_apf_dsa512_q1, %right_apf_dsa512_w1, %arena, %right_apf_store68o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%right_apf_dsa512_p1, %projection_slab, %right_apf_dsa512_tk1) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p2, %right_apf_rsl512_2, %right_apf_dsa512_q2, %right_apf_dsa512_w2, %arena, %right_apf_store68o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%right_apf_dsa512_p2, %projection_slab, %right_apf_dsa512_tk2) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p3, %right_apf_rsl512_3, %right_apf_dsa512_q3, %right_apf_dsa512_w3, %arena, %right_apf_store68o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%right_apf_dsa512_p3, %projection_slab, %right_apf_dsa512_tk3) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p4, %right_apf_rsl512_4, %right_apf_dsa512_q4, %right_apf_dsa512_w4, %arena, %right_apf_store68o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%right_apf_dsa512_p4, %projection_slab, %right_apf_dsa512_tk4) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p5, %right_apf_rsl512_5, %right_apf_dsa512_q5, %right_apf_dsa512_w5, %arena, %right_apf_store68o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%right_apf_dsa512_p5, %projection_slab, %right_apf_dsa512_tk5) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p6, %right_apf_rsl512_6, %right_apf_dsa512_q6, %right_apf_dsa512_w6, %arena, %right_apf_store68o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%right_apf_dsa512_p6, %projection_slab, %right_apf_dsa512_tk6) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p7, %right_apf_rsl512_7, %right_apf_dsa512_q7, %right_apf_dsa512_w7, %arena, %right_apf_store68o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%right_apf_dsa512_p7, %projection_slab, %right_apf_dsa512_tk7) : (view<2048xi8>, buffer, view<4194304xi8>)
     }
   }
   kernel.launch @dsa2048_wmma_pack_m(%origins, %right_apf_pref_t0, %right_apf_row, %right_apf_pref_t3724, %arena, %right_apf_store66o, %right_apf_store67o, %right_apf_dsa_tk, %right_apf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, offset, offset, buffer, buffer)
@@ -194121,8 +194073,8 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
       kernel.launch @pp_moe8_hist(%joint_pref_t3784, %joint_pp_perm23, %pp_joint_meta) : (buffer, buffer, buffer)
       kernel.launch @pp_moe8_sort(%joint_pp_perm23) : (buffer)
       kernel.launch @pp_moe8_scatter(%joint_pref_t3784, %joint_pp_perm23, %pp_joint_meta) : (buffer, buffer, buffer)
-      kernel.launch @pp_moe8_w1(%joint_pref_t3796, %w911, %w912, %joint_pp_perm23, %joint_pref_t3799, %pp_relu2) : (buffer, view<805306368xi8>, view<50333696xi8>, buffer, buffer, buffer)
-      kernel.launch @pp_moe8_w2(%joint_pref_t3799, %w913, %w914, %joint_pp_perm23, %joint_pref_t3804) : (buffer, view<805306368xi8>, view<50331648xi8>, buffer, buffer)
+      kernel.launch @pp_moe8_w1(%joint_pref_t3796, %w911, %w912, %joint_pp_perm23, %projection_slab, %pp_relu2) : (buffer, view<805306368xi8>, view<50333696xi8>, buffer, buffer, buffer)
+      kernel.launch @pp_moe8_w2(%projection_slab, %w913, %w914, %joint_pp_perm23, %joint_pref_t3804) : (buffer, view<805306368xi8>, view<50331648xi8>, buffer, buffer)
       kernel.launch @pp_moe8_mix_norm_pack(%joint_pref_t3804, %joint_pref_t3786, %w915, %joint_pref_t3818, %pp_joint_meta) : (buffer, buffer, view<1536xi8>, buffer, buffer)
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%left_apf_pref_t3818, %w916bf, %left_apf_pref_t3813, %left_apf_tmeta) : (view<6291456xi8>, view<4718592xi8>, buffer, buffer)
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%right_apf_pref_t3818, %w916bf, %right_apf_pref_t3813, %right_apf_tmeta) : (view<6291456xi8>, view<4718592xi8>, buffer, buffer)
@@ -194150,8 +194102,6 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %right_apf_pref_t3958 = buffer.view %joint_pref_t3958[%joint_pref_t3958_mid] : buffer -> view<6291456xi8>
   %joint_pp_perm24_sz = index.constant 512000 : offset
   %joint_pp_perm24 = buffer.alloca<global> align(256) %joint_pp_perm24_sz : buffer
-  %joint_pref_t3939_sz = index.constant 671088640 : offset
-  %joint_pref_t3939 = buffer.alloca<global> align(256) %joint_pref_t3939_sz : buffer
   %joint_pref_t3944_sz = index.constant 125829120 : offset
   %joint_pref_t3944 = buffer.alloca<global> align(256) %joint_pref_t3944_sz : buffer
   kernel.launch @opt_pp_res_write_add_pack_only_bf16(%left_apf_pref_t3, %left_apf_pref_t3769, %left_apf_pref_t3813, %w917, %w918, %w919, %w920, %left_apf_dense64_x, %left_apf_tmeta, %left_apf_pref_t13, %w900, %w901) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer, view<6xi8>, view<6xi8>)
@@ -194385,8 +194335,8 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
       kernel.launch @pp_moe8_hist(%joint_pref_t3924, %joint_pp_perm24, %pp_joint_meta) : (buffer, buffer, buffer)
       kernel.launch @pp_moe8_sort(%joint_pp_perm24) : (buffer)
       kernel.launch @pp_moe8_scatter(%joint_pref_t3924, %joint_pp_perm24, %pp_joint_meta) : (buffer, buffer, buffer)
-      kernel.launch @pp_moe8_w1(%joint_pref_t3936, %w945, %w946, %joint_pp_perm24, %joint_pref_t3939, %pp_relu2) : (buffer, view<805306368xi8>, view<50333696xi8>, buffer, buffer, buffer)
-      kernel.launch @pp_moe8_w2(%joint_pref_t3939, %w947, %w948, %joint_pp_perm24, %joint_pref_t3944) : (buffer, view<805306368xi8>, view<50331648xi8>, buffer, buffer)
+      kernel.launch @pp_moe8_w1(%joint_pref_t3936, %w945, %w946, %joint_pp_perm24, %projection_slab, %pp_relu2) : (buffer, view<805306368xi8>, view<50333696xi8>, buffer, buffer, buffer)
+      kernel.launch @pp_moe8_w2(%projection_slab, %w947, %w948, %joint_pp_perm24, %joint_pref_t3944) : (buffer, view<805306368xi8>, view<50331648xi8>, buffer, buffer)
       kernel.launch @pp_moe8_mix_norm_pack(%joint_pref_t3944, %joint_pref_t3926, %w949, %joint_pref_t3958, %pp_joint_meta) : (buffer, buffer, view<1536xi8>, buffer, buffer)
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%left_apf_pref_t3958, %w950bf, %left_apf_pref_t3953, %left_apf_tmeta) : (view<6291456xi8>, view<4718592xi8>, buffer, buffer)
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%right_apf_pref_t3958, %w950bf, %right_apf_pref_t3953, %right_apf_tmeta) : (view<6291456xi8>, view<4718592xi8>, buffer, buffer)
@@ -194414,8 +194364,6 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %right_apf_pref_t4098 = buffer.view %joint_pref_t4098[%joint_pref_t4098_mid] : buffer -> view<6291456xi8>
   %joint_pp_perm25_sz = index.constant 512000 : offset
   %joint_pp_perm25 = buffer.alloca<global> align(256) %joint_pp_perm25_sz : buffer
-  %joint_pref_t4079_sz = index.constant 671088640 : offset
-  %joint_pref_t4079 = buffer.alloca<global> align(256) %joint_pref_t4079_sz : buffer
   %joint_pref_t4084_sz = index.constant 125829120 : offset
   %joint_pref_t4084 = buffer.alloca<global> align(256) %joint_pref_t4084_sz : buffer
   kernel.launch @opt_pp_res_write_add_pack_only_bf16(%left_apf_pref_t3, %left_apf_pref_t3909, %left_apf_pref_t3953, %w951, %w952, %w953, %w954, %left_apf_dense64_x, %left_apf_tmeta, %left_apf_pref_t13, %w934, %w935) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer, view<6xi8>, view<6xi8>)
@@ -194649,8 +194597,8 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
       kernel.launch @pp_moe8_hist(%joint_pref_t4064, %joint_pp_perm25, %pp_joint_meta) : (buffer, buffer, buffer)
       kernel.launch @pp_moe8_sort(%joint_pp_perm25) : (buffer)
       kernel.launch @pp_moe8_scatter(%joint_pref_t4064, %joint_pp_perm25, %pp_joint_meta) : (buffer, buffer, buffer)
-      kernel.launch @pp_moe8_w1(%joint_pref_t4076, %w979, %w980, %joint_pp_perm25, %joint_pref_t4079, %pp_relu2) : (buffer, view<805306368xi8>, view<50333696xi8>, buffer, buffer, buffer)
-      kernel.launch @pp_moe8_w2(%joint_pref_t4079, %w981, %w982, %joint_pp_perm25, %joint_pref_t4084) : (buffer, view<805306368xi8>, view<50331648xi8>, buffer, buffer)
+      kernel.launch @pp_moe8_w1(%joint_pref_t4076, %w979, %w980, %joint_pp_perm25, %projection_slab, %pp_relu2) : (buffer, view<805306368xi8>, view<50333696xi8>, buffer, buffer, buffer)
+      kernel.launch @pp_moe8_w2(%projection_slab, %w981, %w982, %joint_pp_perm25, %joint_pref_t4084) : (buffer, view<805306368xi8>, view<50331648xi8>, buffer, buffer)
       kernel.launch @pp_moe8_mix_norm_pack(%joint_pref_t4084, %joint_pref_t4066, %w983, %joint_pref_t4098, %pp_joint_meta) : (buffer, buffer, view<1536xi8>, buffer, buffer)
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%left_apf_pref_t4098, %w984bf, %left_apf_pref_t4093, %left_apf_tmeta) : (view<6291456xi8>, view<4718592xi8>, buffer, buffer)
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%right_apf_pref_t4098, %w984bf, %right_apf_pref_t4093, %right_apf_tmeta) : (view<6291456xi8>, view<4718592xi8>, buffer, buffer)
@@ -194678,8 +194626,6 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %right_apf_pref_t4276 = buffer.view %joint_pref_t4276[%joint_pref_t4276_mid] : buffer -> view<6291456xi8>
   %joint_pp_perm26_sz = index.constant 512000 : offset
   %joint_pp_perm26 = buffer.alloca<global> align(256) %joint_pp_perm26_sz : buffer
-  %joint_pref_t4257_sz = index.constant 671088640 : offset
-  %joint_pref_t4257 = buffer.alloca<global> align(256) %joint_pref_t4257_sz : buffer
   %joint_pref_t4262_sz = index.constant 125829120 : offset
   %joint_pref_t4262 = buffer.alloca<global> align(256) %joint_pref_t4262_sz : buffer
   kernel.launch @opt_pp_res_write_add_pack_only_bf16(%left_apf_pref_t3, %left_apf_pref_t4049, %left_apf_pref_t4093, %w985, %w986, %w987, %w988, %left_apf_dense64_x, %left_apf_tmeta, %left_apf_pref_t13, %w968, %w969) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer, view<6xi8>, view<6xi8>)
@@ -194791,22 +194737,22 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   command.concurrent {
     kernel.launch @dsa2048_append_m(%origins, %left_apf_pref_t0, %left_apf_row, %left_apf_pref_t4186, %left_apf_pref_t4190, %arena, %left_apf_store77o, %left_apf_store78o) : (buffer, buffer, buffer, buffer, buffer, buffer, offset, offset)
     command.serial {
-      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p0, %left_apf_rsl512_0, %left_apf_dsa512_q0, %left_apf_dsa512_w0, %arena, %left_apf_store79o, %left_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%left_apf_dsa512_p0, %left_apf_dsa_sc, %left_apf_dsa512_tk0) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p1, %left_apf_rsl512_1, %left_apf_dsa512_q1, %left_apf_dsa512_w1, %arena, %left_apf_store79o, %left_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%left_apf_dsa512_p1, %left_apf_dsa_sc, %left_apf_dsa512_tk1) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p2, %left_apf_rsl512_2, %left_apf_dsa512_q2, %left_apf_dsa512_w2, %arena, %left_apf_store79o, %left_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%left_apf_dsa512_p2, %left_apf_dsa_sc, %left_apf_dsa512_tk2) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p3, %left_apf_rsl512_3, %left_apf_dsa512_q3, %left_apf_dsa512_w3, %arena, %left_apf_store79o, %left_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%left_apf_dsa512_p3, %left_apf_dsa_sc, %left_apf_dsa512_tk3) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p4, %left_apf_rsl512_4, %left_apf_dsa512_q4, %left_apf_dsa512_w4, %arena, %left_apf_store79o, %left_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%left_apf_dsa512_p4, %left_apf_dsa_sc, %left_apf_dsa512_tk4) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p5, %left_apf_rsl512_5, %left_apf_dsa512_q5, %left_apf_dsa512_w5, %arena, %left_apf_store79o, %left_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%left_apf_dsa512_p5, %left_apf_dsa_sc, %left_apf_dsa512_tk5) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p6, %left_apf_rsl512_6, %left_apf_dsa512_q6, %left_apf_dsa512_w6, %arena, %left_apf_store79o, %left_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%left_apf_dsa512_p6, %left_apf_dsa_sc, %left_apf_dsa512_tk6) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p7, %left_apf_rsl512_7, %left_apf_dsa512_q7, %left_apf_dsa512_w7, %arena, %left_apf_store79o, %left_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%left_apf_dsa512_p7, %left_apf_dsa_sc, %left_apf_dsa512_tk7) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p0, %left_apf_rsl512_0, %left_apf_dsa512_q0, %left_apf_dsa512_w0, %arena, %left_apf_store79o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%left_apf_dsa512_p0, %projection_slab, %left_apf_dsa512_tk0) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p1, %left_apf_rsl512_1, %left_apf_dsa512_q1, %left_apf_dsa512_w1, %arena, %left_apf_store79o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%left_apf_dsa512_p1, %projection_slab, %left_apf_dsa512_tk1) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p2, %left_apf_rsl512_2, %left_apf_dsa512_q2, %left_apf_dsa512_w2, %arena, %left_apf_store79o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%left_apf_dsa512_p2, %projection_slab, %left_apf_dsa512_tk2) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p3, %left_apf_rsl512_3, %left_apf_dsa512_q3, %left_apf_dsa512_w3, %arena, %left_apf_store79o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%left_apf_dsa512_p3, %projection_slab, %left_apf_dsa512_tk3) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p4, %left_apf_rsl512_4, %left_apf_dsa512_q4, %left_apf_dsa512_w4, %arena, %left_apf_store79o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%left_apf_dsa512_p4, %projection_slab, %left_apf_dsa512_tk4) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p5, %left_apf_rsl512_5, %left_apf_dsa512_q5, %left_apf_dsa512_w5, %arena, %left_apf_store79o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%left_apf_dsa512_p5, %projection_slab, %left_apf_dsa512_tk5) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p6, %left_apf_rsl512_6, %left_apf_dsa512_q6, %left_apf_dsa512_w6, %arena, %left_apf_store79o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%left_apf_dsa512_p6, %projection_slab, %left_apf_dsa512_tk6) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %left_apf_dsa512_p7, %left_apf_rsl512_7, %left_apf_dsa512_q7, %left_apf_dsa512_w7, %arena, %left_apf_store79o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%left_apf_dsa512_p7, %projection_slab, %left_apf_dsa512_tk7) : (view<2048xi8>, buffer, view<4194304xi8>)
     }
   }
   kernel.launch @dsa2048_wmma_pack_m(%origins, %left_apf_pref_t0, %left_apf_row, %left_apf_pref_t4182, %arena, %left_apf_store77o, %left_apf_store78o, %left_apf_dsa_tk, %left_apf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, offset, offset, buffer, buffer)
@@ -194970,22 +194916,22 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   command.concurrent {
     kernel.launch @dsa2048_append_m(%origins, %right_apf_pref_t0, %right_apf_row, %right_apf_pref_t4186, %right_apf_pref_t4190, %arena, %right_apf_store77o, %right_apf_store78o) : (buffer, buffer, buffer, buffer, buffer, buffer, offset, offset)
     command.serial {
-      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p0, %right_apf_rsl512_0, %right_apf_dsa512_q0, %right_apf_dsa512_w0, %arena, %right_apf_store79o, %right_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%right_apf_dsa512_p0, %right_apf_dsa_sc, %right_apf_dsa512_tk0) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p1, %right_apf_rsl512_1, %right_apf_dsa512_q1, %right_apf_dsa512_w1, %arena, %right_apf_store79o, %right_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%right_apf_dsa512_p1, %right_apf_dsa_sc, %right_apf_dsa512_tk1) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p2, %right_apf_rsl512_2, %right_apf_dsa512_q2, %right_apf_dsa512_w2, %arena, %right_apf_store79o, %right_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%right_apf_dsa512_p2, %right_apf_dsa_sc, %right_apf_dsa512_tk2) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p3, %right_apf_rsl512_3, %right_apf_dsa512_q3, %right_apf_dsa512_w3, %arena, %right_apf_store79o, %right_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%right_apf_dsa512_p3, %right_apf_dsa_sc, %right_apf_dsa512_tk3) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p4, %right_apf_rsl512_4, %right_apf_dsa512_q4, %right_apf_dsa512_w4, %arena, %right_apf_store79o, %right_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%right_apf_dsa512_p4, %right_apf_dsa_sc, %right_apf_dsa512_tk4) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p5, %right_apf_rsl512_5, %right_apf_dsa512_q5, %right_apf_dsa512_w5, %arena, %right_apf_store79o, %right_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%right_apf_dsa512_p5, %right_apf_dsa_sc, %right_apf_dsa512_tk5) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p6, %right_apf_rsl512_6, %right_apf_dsa512_q6, %right_apf_dsa512_w6, %arena, %right_apf_store79o, %right_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%right_apf_dsa512_p6, %right_apf_dsa_sc, %right_apf_dsa512_tk6) : (view<2048xi8>, buffer, view<4194304xi8>)
-      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p7, %right_apf_rsl512_7, %right_apf_dsa512_q7, %right_apf_dsa512_w7, %arena, %right_apf_store79o, %right_apf_dsa_sc) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
-      kernel.launch @dsa512_select_k(%right_apf_dsa512_p7, %right_apf_dsa_sc, %right_apf_dsa512_tk7) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p0, %right_apf_rsl512_0, %right_apf_dsa512_q0, %right_apf_dsa512_w0, %arena, %right_apf_store79o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%right_apf_dsa512_p0, %projection_slab, %right_apf_dsa512_tk0) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p1, %right_apf_rsl512_1, %right_apf_dsa512_q1, %right_apf_dsa512_w1, %arena, %right_apf_store79o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%right_apf_dsa512_p1, %projection_slab, %right_apf_dsa512_tk1) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p2, %right_apf_rsl512_2, %right_apf_dsa512_q2, %right_apf_dsa512_w2, %arena, %right_apf_store79o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%right_apf_dsa512_p2, %projection_slab, %right_apf_dsa512_tk2) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p3, %right_apf_rsl512_3, %right_apf_dsa512_q3, %right_apf_dsa512_w3, %arena, %right_apf_store79o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%right_apf_dsa512_p3, %projection_slab, %right_apf_dsa512_tk3) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p4, %right_apf_rsl512_4, %right_apf_dsa512_q4, %right_apf_dsa512_w4, %arena, %right_apf_store79o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%right_apf_dsa512_p4, %projection_slab, %right_apf_dsa512_tk4) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p5, %right_apf_rsl512_5, %right_apf_dsa512_q5, %right_apf_dsa512_w5, %arena, %right_apf_store79o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%right_apf_dsa512_p5, %projection_slab, %right_apf_dsa512_tk5) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p6, %right_apf_rsl512_6, %right_apf_dsa512_q6, %right_apf_dsa512_w6, %arena, %right_apf_store79o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%right_apf_dsa512_p6, %projection_slab, %right_apf_dsa512_tk6) : (view<2048xi8>, buffer, view<4194304xi8>)
+      kernel.launch @dsa512_score_m(%origins, %right_apf_dsa512_p7, %right_apf_rsl512_7, %right_apf_dsa512_q7, %right_apf_dsa512_w7, %arena, %right_apf_store79o, %projection_slab) : (buffer, view<2048xi8>, view<2048xi8>, view<524288xi8>, view<8192xi8>, buffer, offset, buffer)
+      kernel.launch @dsa512_select_k(%right_apf_dsa512_p7, %projection_slab, %right_apf_dsa512_tk7) : (view<2048xi8>, buffer, view<4194304xi8>)
     }
   }
   kernel.launch @dsa2048_wmma_pack_m(%origins, %right_apf_pref_t0, %right_apf_row, %right_apf_pref_t4182, %arena, %right_apf_store77o, %right_apf_store78o, %right_apf_dsa_tk, %right_apf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, offset, offset, buffer, buffer)
@@ -195049,8 +194995,8 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
       kernel.launch @pp_moe8_hist(%joint_pref_t4242, %joint_pp_perm26, %pp_joint_meta) : (buffer, buffer, buffer)
       kernel.launch @pp_moe8_sort(%joint_pp_perm26) : (buffer)
       kernel.launch @pp_moe8_scatter(%joint_pref_t4242, %joint_pp_perm26, %pp_joint_meta) : (buffer, buffer, buffer)
-      kernel.launch @pp_moe8_w1(%joint_pref_t4254, %w1021, %w1022, %joint_pp_perm26, %joint_pref_t4257, %pp_relu2) : (buffer, view<805306368xi8>, view<50333696xi8>, buffer, buffer, buffer)
-      kernel.launch @pp_moe8_w2(%joint_pref_t4257, %w1023, %w1024, %joint_pp_perm26, %joint_pref_t4262) : (buffer, view<805306368xi8>, view<50331648xi8>, buffer, buffer)
+      kernel.launch @pp_moe8_w1(%joint_pref_t4254, %w1021, %w1022, %joint_pp_perm26, %projection_slab, %pp_relu2) : (buffer, view<805306368xi8>, view<50333696xi8>, buffer, buffer, buffer)
+      kernel.launch @pp_moe8_w2(%projection_slab, %w1023, %w1024, %joint_pp_perm26, %joint_pref_t4262) : (buffer, view<805306368xi8>, view<50331648xi8>, buffer, buffer)
       kernel.launch @pp_moe8_mix_norm_pack(%joint_pref_t4262, %joint_pref_t4244, %w1025, %joint_pref_t4276, %pp_joint_meta) : (buffer, buffer, view<1536xi8>, buffer, buffer)
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%left_apf_pref_t4276, %w1026bf, %left_apf_pref_t4271, %left_apf_tmeta) : (view<6291456xi8>, view<4718592xi8>, buffer, buffer)
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%right_apf_pref_t4276, %w1026bf, %right_apf_pref_t4271, %right_apf_tmeta) : (view<6291456xi8>, view<4718592xi8>, buffer, buffer)
@@ -195078,8 +195024,6 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %right_apf_pref_t4416 = buffer.view %joint_pref_t4416[%joint_pref_t4416_mid] : buffer -> view<6291456xi8>
   %joint_pp_perm27_sz = index.constant 512000 : offset
   %joint_pp_perm27 = buffer.alloca<global> align(256) %joint_pp_perm27_sz : buffer
-  %joint_pref_t4397_sz = index.constant 671088640 : offset
-  %joint_pref_t4397 = buffer.alloca<global> align(256) %joint_pref_t4397_sz : buffer
   %joint_pref_t4402_sz = index.constant 125829120 : offset
   %joint_pref_t4402 = buffer.alloca<global> align(256) %joint_pref_t4402_sz : buffer
   kernel.launch @opt_pp_res_write_add_pack_only_bf16(%left_apf_pref_t3, %left_apf_pref_t4227, %left_apf_pref_t4271, %w1027, %w1028, %w1029, %w1030, %left_apf_dense64_x, %left_apf_tmeta, %left_apf_pref_t13, %w1010, %w1011) : (buffer, buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer, view<6xi8>, view<6xi8>)
@@ -195313,8 +195257,8 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
       kernel.launch @pp_moe8_hist(%joint_pref_t4382, %joint_pp_perm27, %pp_joint_meta) : (buffer, buffer, buffer)
       kernel.launch @pp_moe8_sort(%joint_pp_perm27) : (buffer)
       kernel.launch @pp_moe8_scatter(%joint_pref_t4382, %joint_pp_perm27, %pp_joint_meta) : (buffer, buffer, buffer)
-      kernel.launch @pp_moe8_w1(%joint_pref_t4394, %w1055, %w1056, %joint_pp_perm27, %joint_pref_t4397, %pp_relu2) : (buffer, view<805306368xi8>, view<50333696xi8>, buffer, buffer, buffer)
-      kernel.launch @pp_moe8_w2(%joint_pref_t4397, %w1057, %w1058, %joint_pp_perm27, %joint_pref_t4402) : (buffer, view<805306368xi8>, view<50331648xi8>, buffer, buffer)
+      kernel.launch @pp_moe8_w1(%joint_pref_t4394, %w1055, %w1056, %joint_pp_perm27, %projection_slab, %pp_relu2) : (buffer, view<805306368xi8>, view<50333696xi8>, buffer, buffer, buffer)
+      kernel.launch @pp_moe8_w2(%projection_slab, %w1057, %w1058, %joint_pp_perm27, %joint_pref_t4402) : (buffer, view<805306368xi8>, view<50331648xi8>, buffer, buffer)
       kernel.launch @pp_moe8_mix_norm_pack(%joint_pref_t4402, %joint_pref_t4384, %w1059, %joint_pref_t4416, %pp_joint_meta) : (buffer, buffer, view<1536xi8>, buffer, buffer)
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%left_apf_pref_t4416, %w1060bf, %left_apf_pref_t4411, %left_apf_tmeta) : (view<6291456xi8>, view<4718592xi8>, buffer, buffer)
       kernel.launch @opt_pp_linear_3072x768_2048_bf16(%right_apf_pref_t4416, %w1060bf, %right_apf_pref_t4411, %right_apf_tmeta) : (view<6291456xi8>, view<4718592xi8>, buffer, buffer)
