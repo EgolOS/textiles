@@ -9,6 +9,8 @@ template.decl @linear.q4_0_gemv_mt4(%M: index, %K: index, %T: index, %round_bf16
 template.decl @transform.wht128_sign(%K: index, %T: index, %x: buffer, %su: buffer, %out: buffer)
 template.decl @linear.lds12_ht5_gemv_mt1(%M: index, %K: index, %T: index, %round_bf16: i1, %x: buffer, %codes: buffer, %scales: buffer, %cb: buffer, %out: buffer)
 template.decl @runtime.ngram6_search_ring(%hist_len: i32, %query_tok: i32, %do_search: i1, %hist_off: offset, %carry: buffer) -> (i32)
+template.decl @moe.weighted_reduce_bf16_live(%tokens: index, %hidden: index, %routes: index, %desc: buffer, %moe_dn: buffer, %route_w: buffer, %out: buffer)
+template.decl @runtime.engram_gate_add_masked(%tokens: index, %n_streams: index, %stream_c: index, %hidden: index, %inv_sqrt_h: f32, %mask0: i32, %mask1: i32, %mask2: i32, %toks: buffer, %eg_k: buffer, %eg_v: buffer, %streams: buffer, %kbias: buffer, %nk: buffer, %nq: buffer, %hc_sc: buffer)
 
 // Hy4.1-Flash (INT4-g128 + FP8-128 + BF16 + Engram) Loom 0.3.0 IR kernels for gfx1151 (wave32).
 // Derived from halo-infer (MIT) and loom-skills (MIT) — licensed Apache-2.0 for textiles.
@@ -5398,112 +5400,13 @@ kernel.def export("hy41_engram_gate_add") @hy41_engram_gate_add(%tokens: index) 
   %c128 = index.constant 128 : index
   kernel.launch.config workgroups(%tokens, %c1, %c1) workgroup_size(%c128, %c1, %c1) : index
 } launch(%T_arg: index, %stream_c: index, %toks: buffer, %eg_k: buffer, %eg_v: buffer, %streams: buffer, %kbias: buffer, %nk: buffer, %nq: buffer, %hc_sc: buffer) {
-  %T = index.assume %T_arg [range(%T_arg, 1, 8192)] : index
-  %c = index.assume %stream_c [range(%stream_c, 0, 3)] : index
-  %o0 = index.constant 0 : offset
-  %tok = kernel.workgroup.id<x> : index
-  %tb = index.assume %tok [lt(%tok, %T)] : index
-  %tid = kernel.workitem.id<x> : index
-  %tid_b = index.assume %tid [range(%tid, 0, 127)] : index
-  %tv = buffer.view %toks[%o0] : buffer -> view<[%T]xi32>
-  %id = view.load %tv[%tb] : view<[%T]xi32> -> i32
-  %pad = scalar.constant 120002 : i32
-  %img = scalar.constant 120120 : i32
-  %vid = scalar.constant 120124 : i32
-  %m0 = scalar.cmpi eq, %id, %pad : i32
-  %m1 = scalar.cmpi eq, %id, %img : i32
-  %m2 = scalar.cmpi eq, %id, %vid : i32
-  %m01 = scalar.ori %m0, %m1 : i1
-  %masked = scalar.ori %m01, %m2 : i1
-  %true = scalar.constant true : i1
-  %active = scalar.xori %masked, %true : i1
-  scf.if %active {
-    %c128 = index.constant 128 : index
-    %c3072 = index.constant 3072 : index
-    %f0 = scalar.constant 0.0 : f32
-    %kv = buffer.view %eg_k[%o0] : buffer -> view<[%T]x3072xf32>
-    %vv = buffer.view %eg_v[%o0] : buffer -> view<[%T]x3072xf32>
-    %sv = buffer.view %streams[%o0] : buffer -> view<[%T]x4x3072xf32>
-    %kbv = buffer.view %kbias[%o0] : buffer -> view<4x3072xbf16>
-    %nkv = buffer.view %nk[%o0] : buffer -> view<4x3072xbf16>
-    %nqv = buffer.view %nq[%o0] : buffer -> view<4x3072xbf16>
-    %scv = buffer.view %hc_sc[%o0] : buffer -> view<4x3072xbf16>
-
-    %ks_p, %qs_p = scf.for %i = [%tid_b to %c3072 step %c128](%ka = %f0 : f32, %qa = %f0 : f32) -> (f32, f32) {
-      %ib = index.assume %i [range(%i, 0, 3071)] : index
-      %k0 = view.load %kv[%tb, %ib] : view<[%T]x3072xf32> -> f32
-      %bb = view.load %kbv[%c, %ib] : view<4x3072xbf16> -> bf16
-      %bf_b = scalar.extf %bb : bf16 to f32
-      %ksum = scalar.addf %k0, %bf_b : f32
-      %k = func.call @hy41_bf16(%ksum) : (f32) -> (f32)
-      view.store %k, %kv[%tb, %ib] : f32, view<[%T]x3072xf32>
-      %q = view.load %sv[%tb, %c, %ib] : view<[%T]x4x3072xf32> -> f32
-      %nka = scalar.fmaf %k, %k, %ka : f32
-      %nqa = scalar.fmaf %q, %q, %qa : f32
-      scf.yield %nka, %nqa : f32, f32
-    }
-    %ks = kernel.workgroup.reduce<addf> %ks_p : f32
-    %qs = kernel.workgroup.reduce<addf> %qs_p : f32
-    %f3072 = scalar.constant 3072.0 : f32
-    %eps = scalar.constant 1.1920928955078125e-7 : f32
-    %kms = scalar.divf %ks, %f3072 : f32
-    %qms = scalar.divf %qs, %f3072 : f32
-    %kden = scalar.addf %kms, %eps : f32
-    %qden = scalar.addf %qms, %eps : f32
-    %kr = scalar.rsqrtf %kden : f32
-    %qr = scalar.rsqrtf %qden : f32
-
-    %dot_p = scf.for %i = [%tid_b to %c3072 step %c128](%da = %f0 : f32) -> (f32) {
-      %ib = index.assume %i [range(%i, 0, 3071)] : index
-      %k = view.load %kv[%tb, %ib] : view<[%T]x3072xf32> -> f32
-      %q = view.load %sv[%tb, %c, %ib] : view<[%T]x4x3072xf32> -> f32
-      %kgb = view.load %nkv[%c, %ib] : view<4x3072xbf16> -> bf16
-      %qgb = view.load %nqv[%c, %ib] : view<4x3072xbf16> -> bf16
-      %kg = scalar.extf %kgb : bf16 to f32
-      %qg = scalar.extf %qgb : bf16 to f32
-      %kn0 = scalar.mulf %k, %kr : f32
-      %kn1 = scalar.mulf %kn0, %kg : f32
-      %a = func.call @hy41_bf16(%kn1) : (f32) -> (f32)
-      %qn0 = scalar.mulf %q, %qr : f32
-      %qn1 = scalar.mulf %qn0, %qg : f32
-      %b = func.call @hy41_bf16(%qn1) : (f32) -> (f32)
-      %ab = scalar.mulf %a, %b : f32
-      %ab_bf = func.call @hy41_bf16(%ab) : (f32) -> (f32)
-      %nda = scalar.addf %da, %ab_bf : f32
-      scf.yield %nda : f32
-    }
-    %dot = kernel.workgroup.reduce<addf> %dot_p : f32
-    %dot_bf = func.call @hy41_bf16(%dot) : (f32) -> (f32)
-    %inv_s3072 = scalar.constant 0.018042195912175808 : f32
-    %d_raw = scalar.mulf %dot_bf, %inv_s3072 : f32
-    %d = func.call @hy41_bf16(%d_raw) : (f32) -> (f32)
-    %is_zero = scalar.cmpf oeq, %d, %f0 : f32
-    %absd = scalar.absf %d : f32
-    %eps_bf = scalar.constant 1.0021030902862549e-6 : f32  // bf(1e-6)
-    %cl = scalar.maxnumf %absd, %eps_bf : f32
-    %sq_d = scalar.sqrtf %cl : f32
-    %sq_bf = func.call @hy41_bf16(%sq_d) : (f32) -> (f32)
-    %is_neg = scalar.cmpf olt, %d, %f0 : f32
-    %nsq = scalar.negf %sq_bf : f32
-    %z_nz = scf.select %is_neg, %nsq, %sq_bf : f32
-    %z = scf.select %is_zero, %f0, %z_nz : f32
-    %sig = scalar.logisticf<afn> %z : f32
-    %gate = func.call @hy41_bf16(%sig) : (f32) -> (f32)
-
-    scf.for %i = [%tid_b to %c3072 step %c128] {
-      %ib = index.assume %i [range(%i, 0, 3071)] : index
-      %q = view.load %sv[%tb, %c, %ib] : view<[%T]x4x3072xf32> -> f32
-      %sigv = view.load %vv[%tb, %ib] : view<[%T]x3072xf32> -> f32
-      %scb = view.load %scv[%c, %ib] : view<4x3072xbf16> -> bf16
-      %scf = scalar.extf %scb : bf16 to f32
-      %gs = scalar.addf %gate, %scf : f32
-      %term = scalar.mulf %gs, %sigv : f32
-      %term_bf = func.call @hy41_bf16(%term) : (f32) -> (f32)
-      %upd = scalar.addf %q, %term_bf : f32
-      %upd_bf = func.call @hy41_bf16(%upd) : (f32) -> (f32)
-      view.store %upd_bf, %sv[%tb, %c, %ib] : f32, view<[%T]x4x3072xf32>
-    }
-  }
+  %n_str = index.constant 4 : index
+  %hid = index.constant 3072 : index
+  %inv_sh = scalar.constant 0.018042195912175808 : f32
+  %m0 = scalar.constant 120002 : i32
+  %m1 = scalar.constant 120120 : i32
+  %m2 = scalar.constant 120124 : i32
+  template.apply<@runtime.engram_gate_add_masked>(%T_arg, %n_str, %stream_c, %hid, %inv_sh, %m0, %m1, %m2, %toks, %eg_k, %eg_v, %streams, %kbias, %nk, %nq, %hc_sc) : (index, index, index, index, f32, i32, i32, i32, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
   kernel.return
 }
 
@@ -11395,39 +11298,9 @@ kernel.def export("hy41_moe_weighted_reduce_bf16") @hy41_moe_weighted_reduce_bf1
   %c1 = index.constant 1 : index
   kernel.launch.config workgroups(%c6, %T, %c1) workgroup_size(%c256, %c1, %c1) : index
 } launch(%T_arg: index, %desc: buffer, %moe_dn: buffer, %route_w: buffer, %out: buffer) {
-  %T = index.assume %T_arg [range(%T_arg, 1, 8192)] : index
-  %o0 = index.constant 0 : offset
-  %wg = kernel.workgroup.id<x> : index
-  %tok = kernel.workgroup.id<y> : index
-  %tid_raw = kernel.workitem.id<x> : index
-  %tid = index.assume %tid_raw [range(%tid_raw, 0, 255)] : index
-  %tb = index.assume %tok [lt(%tok, %T)] : index
-  %dv = buffer.view %desc[%o0] : buffer -> view<[%T]x4xi32>
-  %lv = view.load %dv[%tb, 3] : view<[%T]x4xi32> -> i32
-  %z32 = scalar.constant 0 : i32
-  %is_l = scalar.cmpi ne, %lv, %z32 : i32
-  scf.if %is_l {
-    %c0 = index.constant 0 : index
-    %c1 = index.constant 1 : index
-    %c16 = index.constant 16 : index
-    %c256 = index.constant 256 : index
-    %col_r = index.madd %wg, %c256, %tid : index
-    %col = index.assume %col_r [range(%col_r, 0, 1535)] : index
-    %dnv = buffer.view %moe_dn[%o0] : buffer -> view<[%T]x16x1536xbf16>
-    %rwv = buffer.view %route_w[%o0] : buffer -> view<[%T]x16xf32>
-    %ov = buffer.view %out[%o0] : buffer -> view<[%T]x1536xf32>
-    %f0 = scalar.constant 0.0 : f32
-    %sum = scf.for %k = [%c0 to %c16 step %c1](%acc = %f0 : f32) -> (f32) {
-      %kb = index.assume %k [range(%k, 0, 15)] : index
-      %vb = view.load %dnv[%tb, %kb, %col] : view<[%T]x16x1536xbf16> -> bf16
-      %vf = scalar.extf %vb : bf16 to f32
-      %w = view.load %rwv[%tb, %kb] : view<[%T]x16xf32> -> f32
-      %na = scalar.fmaf %vf, %w, %acc : f32
-      scf.yield %na : f32
-    }
-    %sb = func.call @hy41_bf16(%sum) : (f32) -> (f32)
-    view.store %sb, %ov[%tb, %col] : f32, view<[%T]x1536xf32>
-  }
+  %hid = index.constant 1536 : index
+  %rts = index.constant 16 : index
+  template.apply<@moe.weighted_reduce_bf16_live>(%T_arg, %hid, %rts, %desc, %moe_dn, %route_w, %out) : (index, index, index, buffer, buffer, buffer, buffer)
   kernel.return
 }
 

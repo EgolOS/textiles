@@ -12,6 +12,8 @@ template.decl @linear.vq12_down_dec(%pairs: index, %n_exp: index, %out_dim: inde
 template.decl @linear.vq13_i8_lds_down_dec(%pairs: index, %n_exp: index, %M_out: index, %K_blk64: index, %K_sb256: index, %round_bf16: i1, %ids: buffer, %mid: buffer, %codebook: buffer, %d_idx: buffer, %d_gains: buffer, %out: buffer)
 template.decl @linear.vq13_i8_lds_gate_up_dec(%pairs: index, %routes: index, %n_exp: index, %M_inter: index, %K_blk64: index, %K_sb256: index, %clamp_bf16: i1, %ids: buffer, %x: buffer, %codebook: buffer, %g_idx: buffer, %g_gains: buffer, %u_idx: buffer, %u_gains: buffer, %mid: buffer)
 template.decl @runtime.compact_verify_rows(%slots: index, %T: index, %S: index, %hidden: index, %meta: buffer, %norm_in: buffer, %norm_out: buffer, %orig_idx: buffer)
+template.decl @moe.route_sort_tiled(%n_experts: index, %tile_m: index, %pairs: index, %ng_cap: index, %ids: buffer, %groups: buffer, %group_count: buffer, %route_list: buffer)
+template.decl @runtime.engram_gate_add_f32(%tokens: index, %n_streams: index, %hidden: index, %inv_sqrt_h: f32, %residual: buffer, %kv: buffer, %qw: buffer, %kw: buffer)
 
 // DeepSeek-V4.1-Flash-1214 (1.65bpw: Trellis 1MAD13 + VQ12 + Q4_K + FP8_32X32 + HC4 + MLA/DSA + Engram + DSpark)
 // Loom 0.3.0 IR kernels for AMD Strix Halo (Radeon 8060S, gfx1151, wave32).
@@ -10232,92 +10234,12 @@ kernel.def export("ds41_moe_route_sort") @ds41_moe_route_sort() {
   %c512 = index.constant 512 : index
   kernel.launch.config workgroups(%c1, %c1, %c1) workgroup_size(%c512, %c1, %c1) : index
 } launch(%pairs_arg: index, %n_exp_arg: index, %ids: buffer, %groups: buffer, %group_count: buffer, %route_list: buffer) {
-  %pairs = index.assume %pairs_arg [range(%pairs_arg, 1, 49152)] : index
-  %n_exp = index.assume %n_exp_arg [range(%n_exp_arg, 1, 384)] : index
-  %o0 = index.constant 0 : offset
-  %tid = kernel.workitem.id<x> : index
-  %tid_b = index.assume %tid [range(%tid, 0, 511)] : index
-  %c0 = index.constant 0 : index
-  %c1 = index.constant 1 : index
-  %c512 = index.constant 512 : index
-  %c64_ng = index.constant 128 : index
-  %c384_ng = index.constant 384 : index
-  %p_d64 = index.div %pairs, %c64_ng : index
-  %ng_bound = index.add %c384_ng, %p_d64 : index
-  %ng_cap = index.min %pairs, %ng_bound : index
-  %c0_i32 = scalar.constant 0 : i32
-  %c1_i32 = scalar.constant 1 : i32
-  %c64_i32 = scalar.constant 128 : i32
-
-  %lds_bytes = index.constant 4096 : offset
-  %lds = buffer.alloca<workgroup> align(16) %lds_bytes : buffer
-  %cnts = buffer.view %lds[%o0] : buffer -> view<384xi32>
-  %o1536 = index.constant 1536 : offset
-  %curs = buffer.view %lds[%o1536] : buffer -> view<384xi32>
-
-  %in_exp = index.cmp ult, %tid_b, %n_exp : index
-  scf.if %in_exp {
-    %eb = index.assume %tid_b [range(%tid_b, 0, 383)] : index
-    view.store %c0_i32, %cnts[%eb] : i32, view<384xi32>
-  }
-  kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
-
-  %idv = buffer.view %ids[%o0] : buffer -> view<[%pairs]xi32>
-  scf.for %p = [%tid_b to %pairs step %c512] {
-    %pb = index.assume %p [lt(%p, %pairs)] : index
-    %e32 = view.load %idv[%pb] : view<[%pairs]xi32> -> i32
-    %eb32 = scalar.assume %e32 [range(%e32, 0, 383)] : i32
-    %ei = index.cast %eb32 : i32 to index
-    %_old = view.atomic.rmw<addi> %c1_i32, %cnts[%ei] {ordering = relaxed, scope = workgroup} : i32, view<384xi32> -> i32
-  }
-  kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
-
-  %grpv = buffer.view %groups[%o0] : buffer -> view<[%ng_cap]x3xi32>
-  %gcv = buffer.view %group_count[%o0] : buffer -> view<1xi32>
-  %is_t0 = index.cmp eq, %tid_b, %c0 : index
-  scf.if %is_t0 {
-    %tot_off, %tot_grp = scf.for %e = [%c0 to %n_exp step %c1](%off = %c0_i32 : i32, %g = %c0_i32 : i32) -> (i32, i32) {
-      %eb = index.assume %e [range(%e, 0, 383)] : index
-      %c = view.load %cnts[%eb] : view<384xi32> -> i32
-      view.store %off, %curs[%eb] : i32, view<384xi32>
-      %e32 = index.cast %eb : index to i32
-      %cb = scalar.assume %c [range(%c, 0, 49152)] : i32
-      %c_idx = index.cast %cb : i32 to index
-      %c64 = index.constant 128 : index
-      %ng_e = scf.for %s = [%c0 to %c_idx step %c64](%gi = %g : i32) -> (i32) {
-        %s32 = index.cast %s : index to i32
-        %rem = scalar.subi %cb, %s32 : i32
-        %take = scalar.minsi %rem, %c64_i32 : i32
-        %gi_b = scalar.assume %gi [range(%gi, 0, 4095)] : i32
-        %gi_ir = index.cast %gi_b : i32 to index
-        %gi_i = index.assume %gi_ir [lt(%gi_ir, %ng_cap)] : index
-        %st = scalar.addi %off, %s32 : i32
-        view.store %e32, %grpv[%gi_i, 0] : i32, view<[%ng_cap]x3xi32>
-        view.store %st, %grpv[%gi_i, 1] : i32, view<[%ng_cap]x3xi32>
-        view.store %take, %grpv[%gi_i, 2] : i32, view<[%ng_cap]x3xi32>
-        %ngi = scalar.addi %gi, %c1_i32 : i32
-        scf.yield %ngi : i32
-      }
-      %noff = scalar.addi %off, %cb : i32
-      scf.yield %noff, %ng_e : i32, i32
-    }
-    view.store %tot_grp, %gcv[0] : i32, view<1xi32>
-  }
-  kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
-
-  %rlv = buffer.view %route_list[%o0] : buffer -> view<[%pairs]xi32>
-  scf.for %p = [%tid_b to %pairs step %c512] {
-    %pb = index.assume %p [lt(%p, %pairs)] : index
-    %e32 = view.load %idv[%pb] : view<[%pairs]xi32> -> i32
-    %eb32 = scalar.assume %e32 [range(%e32, 0, 383)] : i32
-    %ei = index.cast %eb32 : i32 to index
-    %slot32 = view.atomic.rmw<addi> %c1_i32, %curs[%ei] {ordering = relaxed, scope = workgroup} : i32, view<384xi32> -> i32
-    %slot_b = scalar.assume %slot32 [range(%slot32, 0, 49151)] : i32
-    %slot_r = index.cast %slot_b : i32 to index
-    %slot = index.assume %slot_r [lt(%slot_r, %pairs)] : index
-    %p32 = index.cast %pb : index to i32
-    view.store %p32, %rlv[%slot] : i32, view<[%pairs]xi32>
-  }
+  %c128 = index.constant 128 : index
+  %c384 = index.constant 384 : index
+  %p_d = index.div %pairs_arg, %c128 : index
+  %ng_b = index.add %c384, %p_d : index
+  %ng_cap = index.min %pairs_arg, %ng_b : index
+  template.apply<@moe.route_sort_tiled>(%n_exp_arg, %c128, %pairs_arg, %ng_cap, %ids, %groups, %group_count, %route_list) : (index, index, index, index, buffer, buffer, buffer, buffer)
   kernel.return
 }
 
@@ -24152,81 +24074,16 @@ kernel.def export("ds41_engram_decode_rows") @ds41_engram_decode_rows(%tokens: i
 
 // Exact Engram RMS-normalized Q/K gated residual add into 4 HC streams (matches v41_engram_kernel).
 // kv layout: [tokens, 5, 5120] (streams 0..3 = keys, stream 4 = shared value).
-kernel.def export("ds41_engram_gate_add") @ds41_engram_gate_add(%tokens: index) {
+kernel.def target(@ds41_kit_w32) export("ds41_engram_gate_add") @ds41_engram_gate_add(%tokens: index) {
   %c4 = index.constant 4 : index
   %c32 = index.constant 32 : index
   %c1 = index.constant 1 : index
   kernel.launch.config workgroups(%tokens, %c4, %c1) workgroup_size(%c32, %c1, %c1) : index
 } launch(%tokens_arg: index, %residual: buffer, %kv: buffer, %qw: buffer, %kw: buffer) {
-  %tokens = index.assume %tokens_arg [range(%tokens_arg, 1, 8192)] : index
-  %o0 = index.constant 0 : offset
-  %tok = kernel.workgroup.id<x> : index
-  %hd = kernel.workgroup.id<y> : index
-  %lane = kernel.workitem.id<x> : index
-  %tb = index.assume %tok [lt(%tok, %tokens)] : index
-  %hdb = index.assume %hd [range(%hd, 0, 3)] : index
-  %lb = index.assume %lane [range(%lane, 0, 31)] : index
-
-  %rv = buffer.view %residual[%o0] : buffer -> view<[%tokens]x4x5120xf32>
-  %kvv = buffer.view %kv[%o0] : buffer -> view<[%tokens]x5x5120xf32>
-  %qwv = buffer.view %qw[%o0] : buffer -> view<4x5120xf32>
-  %kwv = buffer.view %kw[%o0] : buffer -> view<4x5120xf32>
-
-  %c32 = index.constant 32 : index
-  %c5120 = index.constant 5120 : index
-  %f0 = scalar.constant 0.0 : f32
-
-  %h2_l, %k2_l, %dot_l = scf.for %i = [%lb to %c5120 step %c32](%ah = %f0 : f32, %ak = %f0 : f32, %ad = %f0 : f32) -> (f32, f32, f32) {
-    %ib = index.assume %i [range(%i, 0, 5119)] : index
-    %h = view.load %rv[%tb, %hdb, %ib] : view<[%tokens]x4x5120xf32> -> f32
-    %k_raw = view.load %kvv[%tb, %hdb, %ib] : view<[%tokens]x5x5120xf32> -> f32
-    %k = func.call @v41_bf16(%k_raw) : (f32) -> (f32)
-    %qwt = view.load %qwv[%hdb, %ib] : view<4x5120xf32> -> f32
-    %kwt = view.load %kwv[%hdb, %ib] : view<4x5120xf32> -> f32
-    %qk = scalar.mulf %qwt, %kwt : f32
-    %hqk = scalar.mulf %h, %qk : f32
-    %nh = scalar.fmaf %h, %h, %ah : f32
-    %nk = scalar.fmaf %k, %k, %ak : f32
-    %nd = scalar.fmaf %hqk, %k, %ad : f32
-    scf.yield %nh, %nk, %nd : f32, f32, f32
-  }
-  %h2 = kernel.subgroup.reduce<addf> %h2_l : f32
-  %k2 = kernel.subgroup.reduce<addf> %k2_l : f32
-  %dot0 = kernel.subgroup.reduce<addf> %dot_l : f32
-
-  %w5120 = scalar.constant 5120.0 : f32
-  %eps = scalar.constant 1.0e-20 : f32
-  %hm = scalar.divf %h2, %w5120 : f32
-  %km = scalar.divf %k2, %w5120 : f32
-  %hb = scalar.addf %hm, %eps : f32
-  %kb = scalar.addf %km, %eps : f32
-  %h_rsq = scalar.rsqrtf %hb : f32
-  %k_rsq = scalar.rsqrtf %kb : f32
-  %w_rsq = scalar.constant 0.013975424859373686 : f32  // 1/sqrt(5120)
-  %d1 = scalar.mulf %dot0, %h_rsq : f32
-  %d2 = scalar.mulf %d1, %k_rsq : f32
-  %dot = scalar.mulf %d2, %w_rsq : f32
-
-  // gate = sigmoid(copysign(sqrt(max(|dot|, 1e-6)), dot))
-  %adot = scalar.absf %dot : f32
-  %min_g = scalar.constant 1.0e-6 : f32
-  %cl_d = scalar.maxnumf %adot, %min_g : f32
-  %sq_d = scalar.sqrtf %cl_d : f32
-  %neg_sq = scalar.negf %sq_d : f32
-  %is_neg = scalar.cmpf olt, %dot, %f0 : f32
-  %signed_sq = scf.select %is_neg, %neg_sq, %sq_d : f32
-  %gate = scalar.logisticf<afn> %signed_sq : f32
-
-  scf.for %i = [%lb to %c5120 step %c32] {
-    %ib = index.assume %i [range(%i, 0, 5119)] : index
-    %h = view.load %rv[%tb, %hdb, %ib] : view<[%tokens]x4x5120xf32> -> f32
-    %v_raw = view.load %kvv[%tb, 4, %ib] : view<[%tokens]x5x5120xf32> -> f32
-    %v = func.call @v41_bf16(%v_raw) : (f32) -> (f32)
-    %gv = scalar.mulf %gate, %v : f32
-    %sum = scalar.addf %h, %gv : f32
-    %out_v = func.call @v41_bf16(%sum) : (f32) -> (f32)
-    view.store %out_v, %rv[%tb, %hdb, %ib] : f32, view<[%tokens]x4x5120xf32>
-  }
+  %n_str = index.constant 4 : index
+  %hid = index.constant 5120 : index
+  %inv_sh = scalar.constant 0.013975424859373686 : f32
+  template.apply<@runtime.engram_gate_add_f32>(%tokens_arg, %n_str, %hid, %inv_sh, %residual, %kv, %qw, %kw) : (index, index, index, f32, buffer, buffer, buffer, buffer)
   kernel.return
 }
 

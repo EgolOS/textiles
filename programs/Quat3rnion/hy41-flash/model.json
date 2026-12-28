@@ -37,6 +37,8 @@
         "program/service.loom"
       ],
       "libraries": [
+        "motif/moe_reduce.loom",
+        "motif/engram.loom",
         "motif/ngram6.loom",
         "motif/q4_0.loom",
         "motif/lds12_ht5.loom",

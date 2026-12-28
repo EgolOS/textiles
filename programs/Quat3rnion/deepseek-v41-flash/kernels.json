@@ -6,7 +6,9 @@
     "linear/vq12",
     "linear/vq13",
     "norm_rope/mhc4",
+    "moe/route_sort",
     "moe/reduce",
-    "runtime/compact_logits"
+    "runtime/compact_logits",
+    "runtime/engram"
   ]
 }

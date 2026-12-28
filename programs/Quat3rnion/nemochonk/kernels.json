@@ -3,6 +3,7 @@
   "program_key": "source",
   "modules": [
     "runtime/recurrent_fork",
-    "linear/q4_0"
+    "linear/q4_0",
+    "runtime/ngram6"
   ]
 }

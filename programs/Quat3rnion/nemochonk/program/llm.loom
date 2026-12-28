@@ -2,6 +2,7 @@ template.decl @runtime.recurrent_fork(%spans: index, %max_rows: index, %vec4_cou
 template.decl @linear.ggml_q4_0_gemv_r1(%M: index, %K_blk1024: index, %input: buffer, %weights: buffer, %out: buffer)
 template.decl @linear.packed_q4_0_gemv_r1(%M: index, %step_b: index, %end: index, %input: buffer, %weights: buffer, %out: buffer)
 template.decl @linear.packed_q4_0_gemv_r2(%M: index, %step_b: index, %end: index, %input: buffer, %weights: buffer, %out: buffer)
+template.decl @runtime.ngram6_search_ring(%hist_len: i32, %query_tok: i32, %do_search: i1, %hist_off: offset, %carry: buffer) -> (i32)
 // [cmd_conc_decode:mode=cross_full,mtp=1,only_mtp=0,adv1=1]
 // The runtime can move a conversation between physical recurrent slots.
 // encode_state publishes byte origins, not lane numbers. Layer offsets in
@@ -130877,133 +130878,18 @@ kernel.def export("ngram_propose_1") @ngram_propose_1() {
       %hist = buffer.view %carry[%ho] : buffer -> view<65536xi32>
       %curb = scalar.assume %cur32 [range(%cur32, 0, 8191)] : i32
       %cur_i = index.cast %curb : i32 to index
-      %best_packed = scf.if %do_search -> (i32) {
-        %read_at = func.call @packet_offset(%meta, %cur_i) : (buffer, index) -> (offset)
-        %read_id = buffer.view %tokens[%read_at] : buffer -> view<1xi32>
-        %q5 = view.load %read_id[0] : view<1xi32> -> i32
-        %c3_32 = scalar.constant 3 : i32
-        %c5_32 = scalar.constant 5 : i32
-        %c6_32 = scalar.constant 6 : i32
-        %sh20 = scalar.constant 20 : i32
-        %a4 = scalar.subi %L32, %c1_32 : i32
-        %a3 = scalar.subi %L32, %c2_32 : i32
-        %a2 = scalar.subi %L32, %c3_32 : i32
-        %a1 = scalar.subi %L32, %c4_32 : i32
-        %a0 = scalar.subi %L32, %c5_32 : i32
-        %r4 = scalar.andi %a4, %rmask : i32
-        %r3 = scalar.andi %a3, %rmask : i32
-        %r2 = scalar.andi %a2, %rmask : i32
-        %r1 = scalar.andi %a1, %rmask : i32
-        %r0 = scalar.andi %a0, %rmask : i32
-        %i_4 = index.cast %r4 : i32 to index
-        %i_3 = index.cast %r3 : i32 to index
-        %i_2 = index.cast %r2 : i32 to index
-        %i_1 = index.cast %r1 : i32 to index
-        %i_0 = index.cast %r0 : i32 to index
-        %b_4 = index.assume %i_4 [range(%i_4, 0, 65535)] : index
-        %b_3 = index.assume %i_3 [range(%i_3, 0, 65535)] : index
-        %b_2 = index.assume %i_2 [range(%i_2, 0, 65535)] : index
-        %b_1 = index.assume %i_1 [range(%i_1, 0, 65535)] : index
-        %b_0 = index.assume %i_0 [range(%i_0, 0, 65535)] : index
-        %q4 = view.load %hist[%b_4] : view<65536xi32> -> i32
-        %q3 = view.load %hist[%b_3] : view<65536xi32> -> i32
-        %q2 = view.load %hist[%b_2] : view<65536xi32> -> i32
-        %q1 = view.load %hist[%b_1] : view<65536xi32> -> i32
-        %q0 = view.load %hist[%b_0] : view<65536xi32> -> i32
-        // Single-pass 6-gram -> 4-gram scan anchored on hist[off] == q5 for off in [3 .. win_len - 2].
-        // Packed score = (mlen << 20) | off so 6-gram always beats 4-gram and most-recent off wins ties.
-        %c3_i = index.constant 3 : index
-        %start_o = index.add %c3_i, %tid : index
-        %end_o32 = scalar.subi %win_len, %c1_32 : i32
-        %end_ob = scalar.assume %end_o32 [range(%end_o32, 4, 65535)] : i32
-        %end_o = index.cast %end_ob : i32 to index
-        %c512 = index.constant 512 : index
-        %loc_best = scf.for %off = [%start_o to %end_o step %c512](%acc = %neg1 : i32) -> (i32) {
-          %off32 = index.cast %off : index to i32
-          %p5 = scalar.addi %win_start, %off32 : i32
-          %s5 = scalar.andi %p5, %rmask : i32
-          %si5 = index.cast %s5 : i32 to index
-          %sb5 = index.assume %si5 [range(%si5, 0, 65535)] : index
-          %h5 = view.load %hist[%sb5] : view<65536xi32> -> i32
-          %m5 = scalar.cmpi eq, %h5, %q5 : i32
-          %na = scf.if %m5 -> (i32) {
-            %p4 = scalar.subi %p5, %c1_32 : i32
-            %p3 = scalar.subi %p5, %c2_32 : i32
-            %p2 = scalar.subi %p5, %c3_32 : i32
-            %s4 = scalar.andi %p4, %rmask : i32
-            %s3 = scalar.andi %p3, %rmask : i32
-            %s2 = scalar.andi %p2, %rmask : i32
-            %si4 = index.cast %s4 : i32 to index
-            %si3 = index.cast %s3 : i32 to index
-            %si2 = index.cast %s2 : i32 to index
-            %sb4 = index.assume %si4 [range(%si4, 0, 65535)] : index
-            %sb3 = index.assume %si3 [range(%si3, 0, 65535)] : index
-            %sb2 = index.assume %si2 [range(%si2, 0, 65535)] : index
-            %h4 = view.load %hist[%sb4] : view<65536xi32> -> i32
-            %h3 = view.load %hist[%sb3] : view<65536xi32> -> i32
-            %h2 = view.load %hist[%sb2] : view<65536xi32> -> i32
-            %m4 = scalar.cmpi eq, %h4, %q4 : i32
-            %m3 = scalar.cmpi eq, %h3, %q3 : i32
-            %m2 = scalar.cmpi eq, %h2, %q2 : i32
-            %a43 = scalar.andi %m4, %m3 : i1
-            %m4g = scalar.andi %a43, %m2 : i1
-            %upd46 = scf.if %m4g -> (i32) {
-              %ge5 = scalar.cmpi sge, %off32, %c5_32 : i32
-              %is6 = scf.if %ge5 -> (i1) {
-                %p1 = scalar.subi %p5, %c4_32 : i32
-                %p0 = scalar.subi %p5, %c5_32 : i32
-                %s1 = scalar.andi %p1, %rmask : i32
-                %s0 = scalar.andi %p0, %rmask : i32
-                %si1 = index.cast %s1 : i32 to index
-                %si0 = index.cast %s0 : i32 to index
-                %sb1 = index.assume %si1 [range(%si1, 0, 65535)] : index
-                %sb0 = index.assume %si0 [range(%si0, 0, 65535)] : index
-                %h1 = view.load %hist[%sb1] : view<65536xi32> -> i32
-                %h0 = view.load %hist[%sb0] : view<65536xi32> -> i32
-                %m1 = scalar.cmpi eq, %h1, %q1 : i32
-                %m0 = scalar.cmpi eq, %h0, %q0 : i32
-                %m6g = scalar.andi %m1, %m0 : i1
-                scf.yield %m6g : i1
-              } else {
-                %f6 = scalar.constant false : i1
-                scf.yield %f6 : i1
-              }
-              %hi = scalar.shli %c6_32, %sh20 : i32
-              %cand = scalar.ori %hi, %off32 : i32
-              %cand6 = scf.select %is6, %cand, %neg1 : i32
-              %upd = scalar.maxsi %acc, %cand6 : i32
-              scf.yield %upd : i32
-            } else {
-              scf.yield %acc : i32
-            }
-            scf.yield %upd46 : i32
-          } else {
-            scf.yield %acc : i32
-          }
-          scf.yield %na : i32
-        }
-        %win_o = kernel.workgroup.reduce<maxsi> %loc_best : i32
-        scf.yield %win_o : i32
-      } else {
-        scf.yield %neg1 : i32
-      }
+      %read_at = func.call @packet_offset(%meta, %cur_i) : (buffer, index) -> (offset)
+      %read_id = buffer.view %tokens[%read_at] : buffer -> view<1xi32>
+      %q5 = view.load %read_id[0] : view<1xi32> -> i32
+      %best_off = template.apply<@runtime.ngram6_search_ring>(%L32, %q5, %do_search, %ho, %carry) : (i32, i32, i1, offset, buffer) -> (i32)
       scf.if %is_t0 {
-        %hit = scalar.cmpi sge, %best_packed, %z32 : i32
+        %hit = scalar.cmpi sge, %best_off, %z32 : i32
         %len_m1_b = scalar.assume %len_m1 [range(%len_m1, 0, 7)] : i32
         %len_m1_i = index.cast %len_m1_b : i32 to index
         scf.if %hit {
-          %sh20_d = scalar.constant 20 : i32
-          %m20_d = scalar.constant 1048575 : i32
-          %c6_d = scalar.constant 6 : i32
-          %c3_d = scalar.constant 3 : i32
-          %best_len = scalar.shrui %best_packed, %sh20_d : i32
-          %best_off = scalar.andi %best_packed, %m20_d : i32
-          %is_6g = scalar.cmpi eq, %best_len, %c6_d : i32
-          %cap4 = scalar.minsi %max_k, %c3_d : i32
-          %eff_max_k = scf.select %is_6g, %max_k, %cap4 : i32
           %src_off = scalar.addi %best_off, %c1_32 : i32
           %avail = scalar.subi %win_len, %src_off : i32
-          %k32 = scalar.minsi %eff_max_k, %avail : i32
+          %k32 = scalar.minsi %max_k, %avail : i32
           %src_abs = scalar.addi %win_start, %src_off : i32
           scf.for %j = [%i0 to %len_m1_i step %i1] {
             %j32 = index.cast %j : index to i32
@@ -131120,133 +131006,18 @@ kernel.def export("ngram_propose_2") @ngram_propose_2() {
       %hist = buffer.view %carry[%ho] : buffer -> view<65536xi32>
       %curb = scalar.assume %cur32 [range(%cur32, 0, 8191)] : i32
       %cur_i = index.cast %curb : i32 to index
-      %best_packed = scf.if %do_search -> (i32) {
-        %read_at = func.call @packet_offset(%meta, %cur_i) : (buffer, index) -> (offset)
-        %read_id = buffer.view %tokens[%read_at] : buffer -> view<1xi32>
-        %q5 = view.load %read_id[0] : view<1xi32> -> i32
-        %c3_32 = scalar.constant 3 : i32
-        %c5_32 = scalar.constant 5 : i32
-        %c6_32 = scalar.constant 6 : i32
-        %sh20 = scalar.constant 20 : i32
-        %a4 = scalar.subi %L32, %c1_32 : i32
-        %a3 = scalar.subi %L32, %c2_32 : i32
-        %a2 = scalar.subi %L32, %c3_32 : i32
-        %a1 = scalar.subi %L32, %c4_32 : i32
-        %a0 = scalar.subi %L32, %c5_32 : i32
-        %r4 = scalar.andi %a4, %rmask : i32
-        %r3 = scalar.andi %a3, %rmask : i32
-        %r2 = scalar.andi %a2, %rmask : i32
-        %r1 = scalar.andi %a1, %rmask : i32
-        %r0 = scalar.andi %a0, %rmask : i32
-        %i_4 = index.cast %r4 : i32 to index
-        %i_3 = index.cast %r3 : i32 to index
-        %i_2 = index.cast %r2 : i32 to index
-        %i_1 = index.cast %r1 : i32 to index
-        %i_0 = index.cast %r0 : i32 to index
-        %b_4 = index.assume %i_4 [range(%i_4, 0, 65535)] : index
-        %b_3 = index.assume %i_3 [range(%i_3, 0, 65535)] : index
-        %b_2 = index.assume %i_2 [range(%i_2, 0, 65535)] : index
-        %b_1 = index.assume %i_1 [range(%i_1, 0, 65535)] : index
-        %b_0 = index.assume %i_0 [range(%i_0, 0, 65535)] : index
-        %q4 = view.load %hist[%b_4] : view<65536xi32> -> i32
-        %q3 = view.load %hist[%b_3] : view<65536xi32> -> i32
-        %q2 = view.load %hist[%b_2] : view<65536xi32> -> i32
-        %q1 = view.load %hist[%b_1] : view<65536xi32> -> i32
-        %q0 = view.load %hist[%b_0] : view<65536xi32> -> i32
-        // Single-pass 6-gram -> 4-gram scan anchored on hist[off] == q5 for off in [3 .. win_len - 2].
-        // Packed score = (mlen << 20) | off so 6-gram always beats 4-gram and most-recent off wins ties.
-        %c3_i = index.constant 3 : index
-        %start_o = index.add %c3_i, %tid : index
-        %end_o32 = scalar.subi %win_len, %c1_32 : i32
-        %end_ob = scalar.assume %end_o32 [range(%end_o32, 4, 65535)] : i32
-        %end_o = index.cast %end_ob : i32 to index
-        %c512 = index.constant 512 : index
-        %loc_best = scf.for %off = [%start_o to %end_o step %c512](%acc = %neg1 : i32) -> (i32) {
-          %off32 = index.cast %off : index to i32
-          %p5 = scalar.addi %win_start, %off32 : i32
-          %s5 = scalar.andi %p5, %rmask : i32
-          %si5 = index.cast %s5 : i32 to index
-          %sb5 = index.assume %si5 [range(%si5, 0, 65535)] : index
-          %h5 = view.load %hist[%sb5] : view<65536xi32> -> i32
-          %m5 = scalar.cmpi eq, %h5, %q5 : i32
-          %na = scf.if %m5 -> (i32) {
-            %p4 = scalar.subi %p5, %c1_32 : i32
-            %p3 = scalar.subi %p5, %c2_32 : i32
-            %p2 = scalar.subi %p5, %c3_32 : i32
-            %s4 = scalar.andi %p4, %rmask : i32
-            %s3 = scalar.andi %p3, %rmask : i32
-            %s2 = scalar.andi %p2, %rmask : i32
-            %si4 = index.cast %s4 : i32 to index
-            %si3 = index.cast %s3 : i32 to index
-            %si2 = index.cast %s2 : i32 to index
-            %sb4 = index.assume %si4 [range(%si4, 0, 65535)] : index
-            %sb3 = index.assume %si3 [range(%si3, 0, 65535)] : index
-            %sb2 = index.assume %si2 [range(%si2, 0, 65535)] : index
-            %h4 = view.load %hist[%sb4] : view<65536xi32> -> i32
-            %h3 = view.load %hist[%sb3] : view<65536xi32> -> i32
-            %h2 = view.load %hist[%sb2] : view<65536xi32> -> i32
-            %m4 = scalar.cmpi eq, %h4, %q4 : i32
-            %m3 = scalar.cmpi eq, %h3, %q3 : i32
-            %m2 = scalar.cmpi eq, %h2, %q2 : i32
-            %a43 = scalar.andi %m4, %m3 : i1
-            %m4g = scalar.andi %a43, %m2 : i1
-            %upd46 = scf.if %m4g -> (i32) {
-              %ge5 = scalar.cmpi sge, %off32, %c5_32 : i32
-              %is6 = scf.if %ge5 -> (i1) {
-                %p1 = scalar.subi %p5, %c4_32 : i32
-                %p0 = scalar.subi %p5, %c5_32 : i32
-                %s1 = scalar.andi %p1, %rmask : i32
-                %s0 = scalar.andi %p0, %rmask : i32
-                %si1 = index.cast %s1 : i32 to index
-                %si0 = index.cast %s0 : i32 to index
-                %sb1 = index.assume %si1 [range(%si1, 0, 65535)] : index
-                %sb0 = index.assume %si0 [range(%si0, 0, 65535)] : index
-                %h1 = view.load %hist[%sb1] : view<65536xi32> -> i32
-                %h0 = view.load %hist[%sb0] : view<65536xi32> -> i32
-                %m1 = scalar.cmpi eq, %h1, %q1 : i32
-                %m0 = scalar.cmpi eq, %h0, %q0 : i32
-                %m6g = scalar.andi %m1, %m0 : i1
-                scf.yield %m6g : i1
-              } else {
-                %f6 = scalar.constant false : i1
-                scf.yield %f6 : i1
-              }
-              %hi = scalar.shli %c6_32, %sh20 : i32
-              %cand = scalar.ori %hi, %off32 : i32
-              %cand6 = scf.select %is6, %cand, %neg1 : i32
-              %upd = scalar.maxsi %acc, %cand6 : i32
-              scf.yield %upd : i32
-            } else {
-              scf.yield %acc : i32
-            }
-            scf.yield %upd46 : i32
-          } else {
-            scf.yield %acc : i32
-          }
-          scf.yield %na : i32
-        }
-        %win_o = kernel.workgroup.reduce<maxsi> %loc_best : i32
-        scf.yield %win_o : i32
-      } else {
-        scf.yield %neg1 : i32
-      }
+      %read_at = func.call @packet_offset(%meta, %cur_i) : (buffer, index) -> (offset)
+      %read_id = buffer.view %tokens[%read_at] : buffer -> view<1xi32>
+      %q5 = view.load %read_id[0] : view<1xi32> -> i32
+      %best_off = template.apply<@runtime.ngram6_search_ring>(%L32, %q5, %do_search, %ho, %carry) : (i32, i32, i1, offset, buffer) -> (i32)
       scf.if %is_t0 {
-        %hit = scalar.cmpi sge, %best_packed, %z32 : i32
+        %hit = scalar.cmpi sge, %best_off, %z32 : i32
         %len_m1_b = scalar.assume %len_m1 [range(%len_m1, 0, 7)] : i32
         %len_m1_i = index.cast %len_m1_b : i32 to index
         scf.if %hit {
-          %sh20_d = scalar.constant 20 : i32
-          %m20_d = scalar.constant 1048575 : i32
-          %c6_d = scalar.constant 6 : i32
-          %c3_d = scalar.constant 3 : i32
-          %best_len = scalar.shrui %best_packed, %sh20_d : i32
-          %best_off = scalar.andi %best_packed, %m20_d : i32
-          %is_6g = scalar.cmpi eq, %best_len, %c6_d : i32
-          %cap4 = scalar.minsi %max_k, %c3_d : i32
-          %eff_max_k = scf.select %is_6g, %max_k, %cap4 : i32
           %src_off = scalar.addi %best_off, %c1_32 : i32
           %avail = scalar.subi %win_len, %src_off : i32
-          %k32 = scalar.minsi %eff_max_k, %avail : i32
+          %k32 = scalar.minsi %max_k, %avail : i32
           %src_abs = scalar.addi %win_start, %src_off : i32
           scf.for %j = [%i0 to %len_m1_i step %i1] {
             %j32 = index.cast %j : index to i32
@@ -131364,133 +131135,18 @@ kernel.def export("ngram_propose_4") @ngram_propose_4() {
       %hist = buffer.view %carry[%ho] : buffer -> view<65536xi32>
       %curb = scalar.assume %cur32 [range(%cur32, 0, 8191)] : i32
       %cur_i = index.cast %curb : i32 to index
-      %best_packed = scf.if %do_search -> (i32) {
-        %read_at = func.call @packet_offset(%meta, %cur_i) : (buffer, index) -> (offset)
-        %read_id = buffer.view %tokens[%read_at] : buffer -> view<1xi32>
-        %q5 = view.load %read_id[0] : view<1xi32> -> i32
-        %c3_32 = scalar.constant 3 : i32
-        %c5_32 = scalar.constant 5 : i32
-        %c6_32 = scalar.constant 6 : i32
-        %sh20 = scalar.constant 20 : i32
-        %a4 = scalar.subi %L32, %c1_32 : i32
-        %a3 = scalar.subi %L32, %c2_32 : i32
-        %a2 = scalar.subi %L32, %c3_32 : i32
-        %a1 = scalar.subi %L32, %c4_32 : i32
-        %a0 = scalar.subi %L32, %c5_32 : i32
-        %r4 = scalar.andi %a4, %rmask : i32
-        %r3 = scalar.andi %a3, %rmask : i32
-        %r2 = scalar.andi %a2, %rmask : i32
-        %r1 = scalar.andi %a1, %rmask : i32
-        %r0 = scalar.andi %a0, %rmask : i32
-        %i_4 = index.cast %r4 : i32 to index
-        %i_3 = index.cast %r3 : i32 to index
-        %i_2 = index.cast %r2 : i32 to index
-        %i_1 = index.cast %r1 : i32 to index
-        %i_0 = index.cast %r0 : i32 to index
-        %b_4 = index.assume %i_4 [range(%i_4, 0, 65535)] : index
-        %b_3 = index.assume %i_3 [range(%i_3, 0, 65535)] : index
-        %b_2 = index.assume %i_2 [range(%i_2, 0, 65535)] : index
-        %b_1 = index.assume %i_1 [range(%i_1, 0, 65535)] : index
-        %b_0 = index.assume %i_0 [range(%i_0, 0, 65535)] : index
-        %q4 = view.load %hist[%b_4] : view<65536xi32> -> i32
-        %q3 = view.load %hist[%b_3] : view<65536xi32> -> i32
-        %q2 = view.load %hist[%b_2] : view<65536xi32> -> i32
-        %q1 = view.load %hist[%b_1] : view<65536xi32> -> i32
-        %q0 = view.load %hist[%b_0] : view<65536xi32> -> i32
-        // Single-pass 6-gram -> 4-gram scan anchored on hist[off] == q5 for off in [3 .. win_len - 2].
-        // Packed score = (mlen << 20) | off so 6-gram always beats 4-gram and most-recent off wins ties.
-        %c3_i = index.constant 3 : index
-        %start_o = index.add %c3_i, %tid : index
-        %end_o32 = scalar.subi %win_len, %c1_32 : i32
-        %end_ob = scalar.assume %end_o32 [range(%end_o32, 4, 65535)] : i32
-        %end_o = index.cast %end_ob : i32 to index
-        %c512 = index.constant 512 : index
-        %loc_best = scf.for %off = [%start_o to %end_o step %c512](%acc = %neg1 : i32) -> (i32) {
-          %off32 = index.cast %off : index to i32
-          %p5 = scalar.addi %win_start, %off32 : i32
-          %s5 = scalar.andi %p5, %rmask : i32
-          %si5 = index.cast %s5 : i32 to index
-          %sb5 = index.assume %si5 [range(%si5, 0, 65535)] : index
-          %h5 = view.load %hist[%sb5] : view<65536xi32> -> i32
-          %m5 = scalar.cmpi eq, %h5, %q5 : i32
-          %na = scf.if %m5 -> (i32) {
-            %p4 = scalar.subi %p5, %c1_32 : i32
-            %p3 = scalar.subi %p5, %c2_32 : i32
-            %p2 = scalar.subi %p5, %c3_32 : i32
-            %s4 = scalar.andi %p4, %rmask : i32
-            %s3 = scalar.andi %p3, %rmask : i32
-            %s2 = scalar.andi %p2, %rmask : i32
-            %si4 = index.cast %s4 : i32 to index
-            %si3 = index.cast %s3 : i32 to index
-            %si2 = index.cast %s2 : i32 to index
-            %sb4 = index.assume %si4 [range(%si4, 0, 65535)] : index
-            %sb3 = index.assume %si3 [range(%si3, 0, 65535)] : index
-            %sb2 = index.assume %si2 [range(%si2, 0, 65535)] : index
-            %h4 = view.load %hist[%sb4] : view<65536xi32> -> i32
-            %h3 = view.load %hist[%sb3] : view<65536xi32> -> i32
-            %h2 = view.load %hist[%sb2] : view<65536xi32> -> i32
-            %m4 = scalar.cmpi eq, %h4, %q4 : i32
-            %m3 = scalar.cmpi eq, %h3, %q3 : i32
-            %m2 = scalar.cmpi eq, %h2, %q2 : i32
-            %a43 = scalar.andi %m4, %m3 : i1
-            %m4g = scalar.andi %a43, %m2 : i1
-            %upd46 = scf.if %m4g -> (i32) {
-              %ge5 = scalar.cmpi sge, %off32, %c5_32 : i32
-              %is6 = scf.if %ge5 -> (i1) {
-                %p1 = scalar.subi %p5, %c4_32 : i32
-                %p0 = scalar.subi %p5, %c5_32 : i32
-                %s1 = scalar.andi %p1, %rmask : i32
-                %s0 = scalar.andi %p0, %rmask : i32
-                %si1 = index.cast %s1 : i32 to index
-                %si0 = index.cast %s0 : i32 to index
-                %sb1 = index.assume %si1 [range(%si1, 0, 65535)] : index
-                %sb0 = index.assume %si0 [range(%si0, 0, 65535)] : index
-                %h1 = view.load %hist[%sb1] : view<65536xi32> -> i32
-                %h0 = view.load %hist[%sb0] : view<65536xi32> -> i32
-                %m1 = scalar.cmpi eq, %h1, %q1 : i32
-                %m0 = scalar.cmpi eq, %h0, %q0 : i32
-                %m6g = scalar.andi %m1, %m0 : i1
-                scf.yield %m6g : i1
-              } else {
-                %f6 = scalar.constant false : i1
-                scf.yield %f6 : i1
-              }
-              %hi = scalar.shli %c6_32, %sh20 : i32
-              %cand = scalar.ori %hi, %off32 : i32
-              %cand6 = scf.select %is6, %cand, %neg1 : i32
-              %upd = scalar.maxsi %acc, %cand6 : i32
-              scf.yield %upd : i32
-            } else {
-              scf.yield %acc : i32
-            }
-            scf.yield %upd46 : i32
-          } else {
-            scf.yield %acc : i32
-          }
-          scf.yield %na : i32
-        }
-        %win_o = kernel.workgroup.reduce<maxsi> %loc_best : i32
-        scf.yield %win_o : i32
-      } else {
-        scf.yield %neg1 : i32
-      }
+      %read_at = func.call @packet_offset(%meta, %cur_i) : (buffer, index) -> (offset)
+      %read_id = buffer.view %tokens[%read_at] : buffer -> view<1xi32>
+      %q5 = view.load %read_id[0] : view<1xi32> -> i32
+      %best_off = template.apply<@runtime.ngram6_search_ring>(%L32, %q5, %do_search, %ho, %carry) : (i32, i32, i1, offset, buffer) -> (i32)
       scf.if %is_t0 {
-        %hit = scalar.cmpi sge, %best_packed, %z32 : i32
+        %hit = scalar.cmpi sge, %best_off, %z32 : i32
         %len_m1_b = scalar.assume %len_m1 [range(%len_m1, 0, 7)] : i32
         %len_m1_i = index.cast %len_m1_b : i32 to index
         scf.if %hit {
-          %sh20_d = scalar.constant 20 : i32
-          %m20_d = scalar.constant 1048575 : i32
-          %c6_d = scalar.constant 6 : i32
-          %c3_d = scalar.constant 3 : i32
-          %best_len = scalar.shrui %best_packed, %sh20_d : i32
-          %best_off = scalar.andi %best_packed, %m20_d : i32
-          %is_6g = scalar.cmpi eq, %best_len, %c6_d : i32
-          %cap4 = scalar.minsi %max_k, %c3_d : i32
-          %eff_max_k = scf.select %is_6g, %max_k, %cap4 : i32
           %src_off = scalar.addi %best_off, %c1_32 : i32
           %avail = scalar.subi %win_len, %src_off : i32
-          %k32 = scalar.minsi %eff_max_k, %avail : i32
+          %k32 = scalar.minsi %max_k, %avail : i32
           %src_abs = scalar.addi %win_start, %src_off : i32
           scf.for %j = [%i0 to %len_m1_i step %i1] {
             %j32 = index.cast %j : index to i32
@@ -291295,133 +290951,18 @@ kernel.def export("ngram_propose_8") @ngram_propose_8() {
       %hist = buffer.view %carry[%ho] : buffer -> view<65536xi32>
       %curb = scalar.assume %cur32 [range(%cur32, 0, 8191)] : i32
       %cur_i = index.cast %curb : i32 to index
-      %best_packed = scf.if %do_search -> (i32) {
-        %read_at = func.call @packet_offset(%meta, %cur_i) : (buffer, index) -> (offset)
-        %read_id = buffer.view %tokens[%read_at] : buffer -> view<1xi32>
-        %q5 = view.load %read_id[0] : view<1xi32> -> i32
-        %c3_32 = scalar.constant 3 : i32
-        %c5_32 = scalar.constant 5 : i32
-        %c6_32 = scalar.constant 6 : i32
-        %sh20 = scalar.constant 20 : i32
-        %a4 = scalar.subi %L32, %c1_32 : i32
-        %a3 = scalar.subi %L32, %c2_32 : i32
-        %a2 = scalar.subi %L32, %c3_32 : i32
-        %a1 = scalar.subi %L32, %c4_32 : i32
-        %a0 = scalar.subi %L32, %c5_32 : i32
-        %r4 = scalar.andi %a4, %rmask : i32
-        %r3 = scalar.andi %a3, %rmask : i32
-        %r2 = scalar.andi %a2, %rmask : i32
-        %r1 = scalar.andi %a1, %rmask : i32
-        %r0 = scalar.andi %a0, %rmask : i32
-        %i_4 = index.cast %r4 : i32 to index
-        %i_3 = index.cast %r3 : i32 to index
-        %i_2 = index.cast %r2 : i32 to index
-        %i_1 = index.cast %r1 : i32 to index
-        %i_0 = index.cast %r0 : i32 to index
-        %b_4 = index.assume %i_4 [range(%i_4, 0, 65535)] : index
-        %b_3 = index.assume %i_3 [range(%i_3, 0, 65535)] : index
-        %b_2 = index.assume %i_2 [range(%i_2, 0, 65535)] : index
-        %b_1 = index.assume %i_1 [range(%i_1, 0, 65535)] : index
-        %b_0 = index.assume %i_0 [range(%i_0, 0, 65535)] : index
-        %q4 = view.load %hist[%b_4] : view<65536xi32> -> i32
-        %q3 = view.load %hist[%b_3] : view<65536xi32> -> i32
-        %q2 = view.load %hist[%b_2] : view<65536xi32> -> i32
-        %q1 = view.load %hist[%b_1] : view<65536xi32> -> i32
-        %q0 = view.load %hist[%b_0] : view<65536xi32> -> i32
-        // Single-pass 6-gram -> 4-gram scan anchored on hist[off] == q5 for off in [3 .. win_len - 2].
-        // Packed score = (mlen << 20) | off so 6-gram always beats 4-gram and most-recent off wins ties.
-        %c3_i = index.constant 3 : index
-        %start_o = index.add %c3_i, %tid : index
-        %end_o32 = scalar.subi %win_len, %c1_32 : i32
-        %end_ob = scalar.assume %end_o32 [range(%end_o32, 4, 65535)] : i32
-        %end_o = index.cast %end_ob : i32 to index
-        %c512 = index.constant 512 : index
-        %loc_best = scf.for %off = [%start_o to %end_o step %c512](%acc = %neg1 : i32) -> (i32) {
-          %off32 = index.cast %off : index to i32
-          %p5 = scalar.addi %win_start, %off32 : i32
-          %s5 = scalar.andi %p5, %rmask : i32
-          %si5 = index.cast %s5 : i32 to index
-          %sb5 = index.assume %si5 [range(%si5, 0, 65535)] : index
-          %h5 = view.load %hist[%sb5] : view<65536xi32> -> i32
-          %m5 = scalar.cmpi eq, %h5, %q5 : i32
-          %na = scf.if %m5 -> (i32) {
-            %p4 = scalar.subi %p5, %c1_32 : i32
-            %p3 = scalar.subi %p5, %c2_32 : i32
-            %p2 = scalar.subi %p5, %c3_32 : i32
-            %s4 = scalar.andi %p4, %rmask : i32
-            %s3 = scalar.andi %p3, %rmask : i32
-            %s2 = scalar.andi %p2, %rmask : i32
-            %si4 = index.cast %s4 : i32 to index
-            %si3 = index.cast %s3 : i32 to index
-            %si2 = index.cast %s2 : i32 to index
-            %sb4 = index.assume %si4 [range(%si4, 0, 65535)] : index
-            %sb3 = index.assume %si3 [range(%si3, 0, 65535)] : index
-            %sb2 = index.assume %si2 [range(%si2, 0, 65535)] : index
-            %h4 = view.load %hist[%sb4] : view<65536xi32> -> i32
-            %h3 = view.load %hist[%sb3] : view<65536xi32> -> i32
-            %h2 = view.load %hist[%sb2] : view<65536xi32> -> i32
-            %m4 = scalar.cmpi eq, %h4, %q4 : i32
-            %m3 = scalar.cmpi eq, %h3, %q3 : i32
-            %m2 = scalar.cmpi eq, %h2, %q2 : i32
-            %a43 = scalar.andi %m4, %m3 : i1
-            %m4g = scalar.andi %a43, %m2 : i1
-            %upd46 = scf.if %m4g -> (i32) {
-              %ge5 = scalar.cmpi sge, %off32, %c5_32 : i32
-              %is6 = scf.if %ge5 -> (i1) {
-                %p1 = scalar.subi %p5, %c4_32 : i32
-                %p0 = scalar.subi %p5, %c5_32 : i32
-                %s1 = scalar.andi %p1, %rmask : i32
-                %s0 = scalar.andi %p0, %rmask : i32
-                %si1 = index.cast %s1 : i32 to index
-                %si0 = index.cast %s0 : i32 to index
-                %sb1 = index.assume %si1 [range(%si1, 0, 65535)] : index
-                %sb0 = index.assume %si0 [range(%si0, 0, 65535)] : index
-                %h1 = view.load %hist[%sb1] : view<65536xi32> -> i32
-                %h0 = view.load %hist[%sb0] : view<65536xi32> -> i32
-                %m1 = scalar.cmpi eq, %h1, %q1 : i32
-                %m0 = scalar.cmpi eq, %h0, %q0 : i32
-                %m6g = scalar.andi %m1, %m0 : i1
-                scf.yield %m6g : i1
-              } else {
-                %f6 = scalar.constant false : i1
-                scf.yield %f6 : i1
-              }
-              %hi = scalar.shli %c6_32, %sh20 : i32
-              %cand = scalar.ori %hi, %off32 : i32
-              %cand6 = scf.select %is6, %cand, %neg1 : i32
-              %upd = scalar.maxsi %acc, %cand6 : i32
-              scf.yield %upd : i32
-            } else {
-              scf.yield %acc : i32
-            }
-            scf.yield %upd46 : i32
-          } else {
-            scf.yield %acc : i32
-          }
-          scf.yield %na : i32
-        }
-        %win_o = kernel.workgroup.reduce<maxsi> %loc_best : i32
-        scf.yield %win_o : i32
-      } else {
-        scf.yield %neg1 : i32
-      }
+      %read_at = func.call @packet_offset(%meta, %cur_i) : (buffer, index) -> (offset)
+      %read_id = buffer.view %tokens[%read_at] : buffer -> view<1xi32>
+      %q5 = view.load %read_id[0] : view<1xi32> -> i32
+      %best_off = template.apply<@runtime.ngram6_search_ring>(%L32, %q5, %do_search, %ho, %carry) : (i32, i32, i1, offset, buffer) -> (i32)
       scf.if %is_t0 {
-        %hit = scalar.cmpi sge, %best_packed, %z32 : i32
+        %hit = scalar.cmpi sge, %best_off, %z32 : i32
         %len_m1_b = scalar.assume %len_m1 [range(%len_m1, 0, 7)] : i32
         %len_m1_i = index.cast %len_m1_b : i32 to index
         scf.if %hit {
-          %sh20_d = scalar.constant 20 : i32
-          %m20_d = scalar.constant 1048575 : i32
-          %c6_d = scalar.constant 6 : i32
-          %c3_d = scalar.constant 3 : i32
-          %best_len = scalar.shrui %best_packed, %sh20_d : i32
-          %best_off = scalar.andi %best_packed, %m20_d : i32
-          %is_6g = scalar.cmpi eq, %best_len, %c6_d : i32
-          %cap4 = scalar.minsi %max_k, %c3_d : i32
-          %eff_max_k = scf.select %is_6g, %max_k, %cap4 : i32
           %src_off = scalar.addi %best_off, %c1_32 : i32
           %avail = scalar.subi %win_len, %src_off : i32
-          %k32 = scalar.minsi %eff_max_k, %avail : i32
+          %k32 = scalar.minsi %max_k, %avail : i32
           %src_abs = scalar.addi %win_start, %src_off : i32
           scf.for %j = [%i0 to %len_m1_i step %i1] {
             %j32 = index.cast %j : index to i32
@@ -294880,133 +294421,18 @@ kernel.def export("ngram_propose_16") @ngram_propose_16() {
       %hist = buffer.view %carry[%ho] : buffer -> view<65536xi32>
       %curb = scalar.assume %cur32 [range(%cur32, 0, 8191)] : i32
       %cur_i = index.cast %curb : i32 to index
-      %best_packed = scf.if %do_search -> (i32) {
-        %read_at = func.call @packet_offset(%meta, %cur_i) : (buffer, index) -> (offset)
-        %read_id = buffer.view %tokens[%read_at] : buffer -> view<1xi32>
-        %q5 = view.load %read_id[0] : view<1xi32> -> i32
-        %c3_32 = scalar.constant 3 : i32
-        %c5_32 = scalar.constant 5 : i32
-        %c6_32 = scalar.constant 6 : i32
-        %sh20 = scalar.constant 20 : i32
-        %a4 = scalar.subi %L32, %c1_32 : i32
-        %a3 = scalar.subi %L32, %c2_32 : i32
-        %a2 = scalar.subi %L32, %c3_32 : i32
-        %a1 = scalar.subi %L32, %c4_32 : i32
-        %a0 = scalar.subi %L32, %c5_32 : i32
-        %r4 = scalar.andi %a4, %rmask : i32
-        %r3 = scalar.andi %a3, %rmask : i32
-        %r2 = scalar.andi %a2, %rmask : i32
-        %r1 = scalar.andi %a1, %rmask : i32
-        %r0 = scalar.andi %a0, %rmask : i32
-        %i_4 = index.cast %r4 : i32 to index
-        %i_3 = index.cast %r3 : i32 to index
-        %i_2 = index.cast %r2 : i32 to index
-        %i_1 = index.cast %r1 : i32 to index
-        %i_0 = index.cast %r0 : i32 to index
-        %b_4 = index.assume %i_4 [range(%i_4, 0, 65535)] : index
-        %b_3 = index.assume %i_3 [range(%i_3, 0, 65535)] : index
-        %b_2 = index.assume %i_2 [range(%i_2, 0, 65535)] : index
-        %b_1 = index.assume %i_1 [range(%i_1, 0, 65535)] : index
-        %b_0 = index.assume %i_0 [range(%i_0, 0, 65535)] : index
-        %q4 = view.load %hist[%b_4] : view<65536xi32> -> i32
-        %q3 = view.load %hist[%b_3] : view<65536xi32> -> i32
-        %q2 = view.load %hist[%b_2] : view<65536xi32> -> i32
-        %q1 = view.load %hist[%b_1] : view<65536xi32> -> i32
-        %q0 = view.load %hist[%b_0] : view<65536xi32> -> i32
-        // Single-pass 6-gram -> 4-gram scan anchored on hist[off] == q5 for off in [3 .. win_len - 2].
-        // Packed score = (mlen << 20) | off so 6-gram always beats 4-gram and most-recent off wins ties.
-        %c3_i = index.constant 3 : index
-        %start_o = index.add %c3_i, %tid : index
-        %end_o32 = scalar.subi %win_len, %c1_32 : i32
-        %end_ob = scalar.assume %end_o32 [range(%end_o32, 4, 65535)] : i32
-        %end_o = index.cast %end_ob : i32 to index
-        %c512 = index.constant 512 : index
-        %loc_best = scf.for %off = [%start_o to %end_o step %c512](%acc = %neg1 : i32) -> (i32) {
-          %off32 = index.cast %off : index to i32
-          %p5 = scalar.addi %win_start, %off32 : i32
-          %s5 = scalar.andi %p5, %rmask : i32
-          %si5 = index.cast %s5 : i32 to index
-          %sb5 = index.assume %si5 [range(%si5, 0, 65535)] : index
-          %h5 = view.load %hist[%sb5] : view<65536xi32> -> i32
-          %m5 = scalar.cmpi eq, %h5, %q5 : i32
-          %na = scf.if %m5 -> (i32) {
-            %p4 = scalar.subi %p5, %c1_32 : i32
-            %p3 = scalar.subi %p5, %c2_32 : i32
-            %p2 = scalar.subi %p5, %c3_32 : i32
-            %s4 = scalar.andi %p4, %rmask : i32
-            %s3 = scalar.andi %p3, %rmask : i32
-            %s2 = scalar.andi %p2, %rmask : i32
-            %si4 = index.cast %s4 : i32 to index
-            %si3 = index.cast %s3 : i32 to index
-            %si2 = index.cast %s2 : i32 to index
-            %sb4 = index.assume %si4 [range(%si4, 0, 65535)] : index
-            %sb3 = index.assume %si3 [range(%si3, 0, 65535)] : index
-            %sb2 = index.assume %si2 [range(%si2, 0, 65535)] : index
-            %h4 = view.load %hist[%sb4] : view<65536xi32> -> i32
-            %h3 = view.load %hist[%sb3] : view<65536xi32> -> i32
-            %h2 = view.load %hist[%sb2] : view<65536xi32> -> i32
-            %m4 = scalar.cmpi eq, %h4, %q4 : i32
-            %m3 = scalar.cmpi eq, %h3, %q3 : i32
-            %m2 = scalar.cmpi eq, %h2, %q2 : i32
-            %a43 = scalar.andi %m4, %m3 : i1
-            %m4g = scalar.andi %a43, %m2 : i1
-            %upd46 = scf.if %m4g -> (i32) {
-              %ge5 = scalar.cmpi sge, %off32, %c5_32 : i32
-              %is6 = scf.if %ge5 -> (i1) {
-                %p1 = scalar.subi %p5, %c4_32 : i32
-                %p0 = scalar.subi %p5, %c5_32 : i32
-                %s1 = scalar.andi %p1, %rmask : i32
-                %s0 = scalar.andi %p0, %rmask : i32
-                %si1 = index.cast %s1 : i32 to index
-                %si0 = index.cast %s0 : i32 to index
-                %sb1 = index.assume %si1 [range(%si1, 0, 65535)] : index
-                %sb0 = index.assume %si0 [range(%si0, 0, 65535)] : index
-                %h1 = view.load %hist[%sb1] : view<65536xi32> -> i32
-                %h0 = view.load %hist[%sb0] : view<65536xi32> -> i32
-                %m1 = scalar.cmpi eq, %h1, %q1 : i32
-                %m0 = scalar.cmpi eq, %h0, %q0 : i32
-                %m6g = scalar.andi %m1, %m0 : i1
-                scf.yield %m6g : i1
-              } else {
-                %f6 = scalar.constant false : i1
-                scf.yield %f6 : i1
-              }
-              %hi = scalar.shli %c6_32, %sh20 : i32
-              %cand = scalar.ori %hi, %off32 : i32
-              %cand6 = scf.select %is6, %cand, %neg1 : i32
-              %upd = scalar.maxsi %acc, %cand6 : i32
-              scf.yield %upd : i32
-            } else {
-              scf.yield %acc : i32
-            }
-            scf.yield %upd46 : i32
-          } else {
-            scf.yield %acc : i32
-          }
-          scf.yield %na : i32
-        }
-        %win_o = kernel.workgroup.reduce<maxsi> %loc_best : i32
-        scf.yield %win_o : i32
-      } else {
-        scf.yield %neg1 : i32
-      }
+      %read_at = func.call @packet_offset(%meta, %cur_i) : (buffer, index) -> (offset)
+      %read_id = buffer.view %tokens[%read_at] : buffer -> view<1xi32>
+      %q5 = view.load %read_id[0] : view<1xi32> -> i32
+      %best_off = template.apply<@runtime.ngram6_search_ring>(%L32, %q5, %do_search, %ho, %carry) : (i32, i32, i1, offset, buffer) -> (i32)
       scf.if %is_t0 {
-        %hit = scalar.cmpi sge, %best_packed, %z32 : i32
+        %hit = scalar.cmpi sge, %best_off, %z32 : i32
         %len_m1_b = scalar.assume %len_m1 [range(%len_m1, 0, 7)] : i32
         %len_m1_i = index.cast %len_m1_b : i32 to index
         scf.if %hit {
-          %sh20_d = scalar.constant 20 : i32
-          %m20_d = scalar.constant 1048575 : i32
-          %c6_d = scalar.constant 6 : i32
-          %c3_d = scalar.constant 3 : i32
-          %best_len = scalar.shrui %best_packed, %sh20_d : i32
-          %best_off = scalar.andi %best_packed, %m20_d : i32
-          %is_6g = scalar.cmpi eq, %best_len, %c6_d : i32
-          %cap4 = scalar.minsi %max_k, %c3_d : i32
-          %eff_max_k = scf.select %is_6g, %max_k, %cap4 : i32
           %src_off = scalar.addi %best_off, %c1_32 : i32
           %avail = scalar.subi %win_len, %src_off : i32
-          %k32 = scalar.minsi %eff_max_k, %avail : i32
+          %k32 = scalar.minsi %max_k, %avail : i32
           %src_abs = scalar.addi %win_start, %src_off : i32
           scf.for %j = [%i0 to %len_m1_i step %i1] {
             %j32 = index.cast %j : index to i32
