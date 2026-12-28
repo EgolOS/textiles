@@ -194547,17 +194547,18 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %left_apf_pref_s166o = index.add %private, %left_apf_pref_s166d : offset
   %left_apf_gdpBase1_0 = index.constant 0 : index
   %left_apf_sso_1 = index.constant 1191936 : offset
+  %right_apf_pref_t114b = index.constant 50331648 : offset
+  %right_apf_pref_t114 = buffer.alloca<global> align(256) %right_apf_pref_t114b : buffer
   command.concurrent {
     kernel.launch @wy_wmma_stage1_m[%apf_wy_spans](%pp_left_meta, %left_apf_pref_t118, %left_apf_pref_t129, %left_apf_pref_t155, %left_apf_wy_M, %left_apf_wy_A, %left_apf_wy_gt, %left_apf_wy_ge) : [index](buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
     kernel.launch @nemo_gdp_pf(%origins, %pp_left_meta, %left_apf_pref_t114, %left_apf_pref_t125, %left_apf_pref_t136, %left_apf_pref_t155, %left_apf_pref_t160, %w27, %w29, %w31, %w37, %arena, %left_apf_pref_s121o, %left_apf_pref_s132o, %left_apf_pref_s143o, %left_apf_pref_s166o, %left_apf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<24576xi8>, view<73728xi8>, view<36864xi8>, view<3072xi8>, buffer, offset, offset, offset, offset, buffer)
+    kernel.launch @pp_linear_3072x3072_2048(%right_apf_dense64_x, %w26bf, %right_apf_pref_t114, %right_apf_tmeta) : (buffer, view<18874368xi8>, buffer, buffer)
   }
   kernel.launch @wy_wmma_stage2_m(%origins, %pp_left_meta, %left_apf_pref_t118, %left_apf_pref_t129, %left_apf_pref_t140, %left_apf_pref_t155, %left_apf_wy_M, %left_apf_wy_A, %left_apf_wy_gt, %left_apf_wy_ge, %arena, %left_apf_pref_s166o, %left_apf_pairs, %left_apf_sso_1, %left_apf_save_sn, %left_apf_pref_t164, %left_apf_gdpBase1_0) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, buffer, offset, index, buffer, index)
   %left_apf_pref_t170b = index.constant 25165824 : offset
   %left_apf_pref_t170 = buffer.alloca<global> align(256) %left_apf_pref_t170b : buffer
   kernel.launch @batch_gdp_norm_pack(%left_apf_pref_t164, %left_apf_pref_t160, %w37, %left_apf_dense64_x, %left_apf_tmeta, %pp_left_meta) : (buffer, buffer, view<3072xi8>, buffer, buffer, buffer)
   kernel.launch @pp_linear_3072x1536_2048(%left_apf_dense64_x, %w38bf, %left_apf_pref_t13, %left_apf_tmeta) : (buffer, view<9437184xi8>, buffer, buffer)
-  %right_apf_pref_t114b = index.constant 50331648 : offset
-  %right_apf_pref_t114 = buffer.alloca<global> align(256) %right_apf_pref_t114b : buffer
   %right_apf_pref_t118b = index.constant 50331648 : offset
   %right_apf_pref_t118 = buffer.alloca<global> align(256) %right_apf_pref_t118b : buffer
   %right_apf_pref_s121d = index.constant 997888 : offset
@@ -194587,7 +194588,6 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %right_apf_slice276B = buffer.view %right_apf_pref_t160[%right_apf_slice276Boff] : buffer -> view<3145728xi8>
   command.concurrent {
     kernel.launch @pp_res_write_pack_g8(%left_apf_pref_t3, %left_apf_pref_t13, %w39, %w40, %w41, %w42, %left_apf_dense64_x, %left_apf_tmeta) : (buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer)
-    kernel.launch @pp_linear_3072x3072_2048(%right_apf_dense64_x, %w26bf, %right_apf_pref_t114, %right_apf_tmeta) : (buffer, view<18874368xi8>, buffer, buffer)
     kernel.launch @pp_linear_9216x3072_2048(%right_apf_dense64_x, %w28bf, %right_apf_pref_t125, %right_apf_tmeta) : (buffer, view<56623104xi8>, buffer, buffer)
     kernel.launch @pp_linear_4608x3072_2048(%right_apf_dense64_x, %w30bf, %right_apf_pref_t136, %right_apf_tmeta) : (buffer, view<28311552xi8>, buffer, buffer)
     kernel.launch @pp_gdp_24_72_packed(%right_apf_dense64_x, %w32bf, %w33bf, %w34, %w35, %right_apf_pref_t155, %right_apf_tmeta) : (buffer, view<147456xi8>, view<442368xi8>, view<48xi8>, view<48xi8>, buffer, buffer)
@@ -194727,17 +194727,18 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %left_apf_pref_s258o = index.add %private, %left_apf_pref_s258d : offset
   %left_apf_gdpBase2_0 = index.constant 0 : index
   %left_apf_sso_2 = index.constant 2181120 : offset
+  %right_apf_pref_t206b = index.constant 50331648 : offset
+  %right_apf_pref_t206 = buffer.alloca<global> align(256) %right_apf_pref_t206b : buffer
   command.concurrent {
     kernel.launch @wy_wmma_stage1_m[%apf_wy_spans](%pp_left_meta, %left_apf_pref_t210, %left_apf_pref_t221, %left_apf_pref_t247, %left_apf_wy_M, %left_apf_wy_A, %left_apf_wy_gt, %left_apf_wy_ge) : [index](buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
     kernel.launch @nemo_gdp_pf(%origins, %pp_left_meta, %left_apf_pref_t206, %left_apf_pref_t217, %left_apf_pref_t228, %left_apf_pref_t247, %left_apf_pref_t252, %w50, %w52, %w54, %w60, %arena, %left_apf_pref_s213o, %left_apf_pref_s224o, %left_apf_pref_s235o, %left_apf_pref_s258o, %left_apf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<24576xi8>, view<73728xi8>, view<36864xi8>, view<3072xi8>, buffer, offset, offset, offset, offset, buffer)
+    kernel.launch @pp_linear_3072x3072_2048(%right_apf_dense64_x, %w49bf, %right_apf_pref_t206, %right_apf_tmeta) : (buffer, view<18874368xi8>, buffer, buffer)
   }
   kernel.launch @wy_wmma_stage2_m(%origins, %pp_left_meta, %left_apf_pref_t210, %left_apf_pref_t221, %left_apf_pref_t232, %left_apf_pref_t247, %left_apf_wy_M, %left_apf_wy_A, %left_apf_wy_gt, %left_apf_wy_ge, %arena, %left_apf_pref_s258o, %left_apf_pairs, %left_apf_sso_2, %left_apf_save_sn, %left_apf_pref_t256, %left_apf_gdpBase2_0) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, buffer, offset, index, buffer, index)
   %left_apf_pref_t262b = index.constant 25165824 : offset
   %left_apf_pref_t262 = buffer.alloca<global> align(256) %left_apf_pref_t262b : buffer
   kernel.launch @batch_gdp_norm_pack(%left_apf_pref_t256, %left_apf_pref_t252, %w60, %left_apf_dense64_x, %left_apf_tmeta, %pp_left_meta) : (buffer, buffer, view<3072xi8>, buffer, buffer, buffer)
   kernel.launch @pp_linear_3072x1536_2048(%left_apf_dense64_x, %w61bf, %left_apf_pref_t13, %left_apf_tmeta) : (buffer, view<9437184xi8>, buffer, buffer)
-  %right_apf_pref_t206b = index.constant 50331648 : offset
-  %right_apf_pref_t206 = buffer.alloca<global> align(256) %right_apf_pref_t206b : buffer
   %right_apf_pref_t210b = index.constant 50331648 : offset
   %right_apf_pref_t210 = buffer.alloca<global> align(256) %right_apf_pref_t210b : buffer
   %right_apf_pref_s213d = index.constant 1987072 : offset
@@ -194767,7 +194768,6 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %right_apf_slice426B = buffer.view %right_apf_pref_t252[%right_apf_slice426Boff] : buffer -> view<3145728xi8>
   command.concurrent {
     kernel.launch @pp_res_write_both_g8(%left_apf_pref_t3, %left_apf_pref_t13, %w62, %w63, %w64, %w65, %left_apf_pref_t9, %left_apf_dense64_x, %left_apf_tmeta) : (buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer)
-    kernel.launch @pp_linear_3072x3072_2048(%right_apf_dense64_x, %w49bf, %right_apf_pref_t206, %right_apf_tmeta) : (buffer, view<18874368xi8>, buffer, buffer)
     kernel.launch @pp_linear_9216x3072_2048(%right_apf_dense64_x, %w51bf, %right_apf_pref_t217, %right_apf_tmeta) : (buffer, view<56623104xi8>, buffer, buffer)
     kernel.launch @pp_linear_4608x3072_2048(%right_apf_dense64_x, %w53bf, %right_apf_pref_t228, %right_apf_tmeta) : (buffer, view<28311552xi8>, buffer, buffer)
     kernel.launch @pp_gdp_24_72_packed(%right_apf_dense64_x, %w55bf, %w56bf, %w57, %w58, %right_apf_pref_t247, %right_apf_tmeta) : (buffer, view<147456xi8>, view<442368xi8>, view<48xi8>, view<48xi8>, buffer, buffer)
@@ -195649,9 +195649,12 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %left_apf_pref_s716o = index.add %private, %left_apf_pref_s716d : offset
   %left_apf_gdpBase5_0 = index.constant 0 : index
   %left_apf_sso_5 = index.constant 5148672 : offset
+  %right_apf_pref_t664b = index.constant 50331648 : offset
+  %right_apf_pref_t664 = buffer.alloca<global> align(256) %right_apf_pref_t664b : buffer
   command.concurrent {
     kernel.launch @wy_wmma_stage1_m[%apf_wy_spans](%pp_left_meta, %left_apf_pref_t668, %left_apf_pref_t679, %left_apf_pref_t705, %left_apf_wy_M, %left_apf_wy_A, %left_apf_wy_gt, %left_apf_wy_ge) : [index](buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
     kernel.launch @nemo_gdp_pf(%origins, %pp_left_meta, %left_apf_pref_t664, %left_apf_pref_t675, %left_apf_pref_t686, %left_apf_pref_t705, %left_apf_pref_t710, %w160, %w162, %w164, %w170, %arena, %left_apf_pref_s671o, %left_apf_pref_s682o, %left_apf_pref_s693o, %left_apf_pref_s716o, %left_apf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<24576xi8>, view<73728xi8>, view<36864xi8>, view<3072xi8>, buffer, offset, offset, offset, offset, buffer)
+    kernel.launch @pp_linear_3072x3072_2048(%right_apf_dense64_x, %w159bf, %right_apf_pref_t664, %right_apf_tmeta) : (buffer, view<18874368xi8>, buffer, buffer)
   }
   kernel.launch @wy_wmma_stage2_m(%origins, %pp_left_meta, %left_apf_pref_t668, %left_apf_pref_t679, %left_apf_pref_t690, %left_apf_pref_t705, %left_apf_wy_M, %left_apf_wy_A, %left_apf_wy_gt, %left_apf_wy_ge, %arena, %left_apf_pref_s716o, %left_apf_pairs, %left_apf_sso_5, %left_apf_save_sn, %left_apf_pref_t714, %left_apf_gdpBase5_0) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, buffer, offset, index, buffer, index)
   %left_apf_pref_t720b = index.constant 25165824 : offset
@@ -195775,8 +195778,6 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %left_apf_pref_t821 = buffer.alloca<global> align(256) %left_apf_pref_t821b : buffer
   %left_apf_pref_t823b = index.constant 25165824 : offset
   %left_apf_pref_t823 = buffer.alloca<global> align(256) %left_apf_pref_t823b : buffer
-  %right_apf_pref_t664b = index.constant 50331648 : offset
-  %right_apf_pref_t664 = buffer.alloca<global> align(256) %right_apf_pref_t664b : buffer
   %right_apf_pref_t668b = index.constant 50331648 : offset
   %right_apf_pref_t668 = buffer.alloca<global> align(256) %right_apf_pref_t668b : buffer
   %right_apf_pref_s671d = index.constant 6003200 : offset
@@ -195804,7 +195805,6 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %right_apf_slice994B = buffer.view %right_apf_pref_t710[%right_apf_slice994Boff] : buffer -> view<3145728xi8>
   command.concurrent {
     kernel.launch @pp_res_dual_pack_g14(%left_apf_pref_t3, %left_apf_pref_t13, %w180, %w181, %w182, %w183, %left_apf_dense64_x, %w184, %w185, %left_apf_pref_t789, %left_apf_tmeta) : (buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, view<6xi8>, view<6144xi8>, buffer, buffer)
-    kernel.launch @pp_linear_3072x3072_2048(%right_apf_dense64_x, %w159bf, %right_apf_pref_t664, %right_apf_tmeta) : (buffer, view<18874368xi8>, buffer, buffer)
     kernel.launch @pp_linear_4608x3072_2048(%right_apf_dense64_x, %w163bf, %right_apf_pref_t686, %right_apf_tmeta) : (buffer, view<28311552xi8>, buffer, buffer)
     kernel.launch @pp_gdp_24_72_packed(%right_apf_dense64_x, %w165bf, %w166bf, %w167, %w168, %right_apf_pref_t705, %right_apf_tmeta) : (buffer, view<147456xi8>, view<442368xi8>, view<48xi8>, view<48xi8>, buffer, buffer)
     kernel.launch @pp_linear_1536x3072_2048(%right_apf_dense64_x, %w169bf, %right_apf_pref_t710, %right_apf_tmeta) : (buffer, view<9437184xi8>, buffer, buffer)
@@ -196844,9 +196844,12 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %left_apf_pref_s1314o = index.add %private, %left_apf_pref_s1314d : offset
   %left_apf_gdpBase9_0 = index.constant 0 : index
   %left_apf_sso_9 = index.constant 9105408 : offset
+  %right_apf_pref_t1262b = index.constant 50331648 : offset
+  %right_apf_pref_t1262 = buffer.alloca<global> align(256) %right_apf_pref_t1262b : buffer
   command.concurrent {
     kernel.launch @wy_wmma_stage1_m[%apf_wy_spans](%pp_left_meta, %left_apf_pref_t1266, %left_apf_pref_t1277, %left_apf_pref_t1303, %left_apf_wy_M, %left_apf_wy_A, %left_apf_wy_gt, %left_apf_wy_ge) : [index](buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
     kernel.launch @nemo_gdp_pf(%origins, %pp_left_meta, %left_apf_pref_t1262, %left_apf_pref_t1273, %left_apf_pref_t1284, %left_apf_pref_t1303, %left_apf_pref_t1308, %w304, %w306, %w308, %w314, %arena, %left_apf_pref_s1269o, %left_apf_pref_s1280o, %left_apf_pref_s1291o, %left_apf_pref_s1314o, %left_apf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<24576xi8>, view<73728xi8>, view<36864xi8>, view<3072xi8>, buffer, offset, offset, offset, offset, buffer)
+    kernel.launch @pp_linear_3072x3072_2048(%right_apf_dense64_x, %w303bf, %right_apf_pref_t1262, %right_apf_tmeta) : (buffer, view<18874368xi8>, buffer, buffer)
   }
   kernel.launch @wy_wmma_stage2_m(%origins, %pp_left_meta, %left_apf_pref_t1266, %left_apf_pref_t1277, %left_apf_pref_t1288, %left_apf_pref_t1303, %left_apf_wy_M, %left_apf_wy_A, %left_apf_wy_gt, %left_apf_wy_ge, %arena, %left_apf_pref_s1314o, %left_apf_pairs, %left_apf_sso_9, %left_apf_save_sn, %left_apf_pref_t1312, %left_apf_gdpBase9_0) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, buffer, offset, index, buffer, index)
   %left_apf_pref_t1318b = index.constant 25165824 : offset
@@ -196970,8 +196973,6 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %left_apf_pref_t1419 = buffer.alloca<global> align(256) %left_apf_pref_t1419b : buffer
   %left_apf_pref_t1421b = index.constant 25165824 : offset
   %left_apf_pref_t1421 = buffer.alloca<global> align(256) %left_apf_pref_t1421b : buffer
-  %right_apf_pref_t1262b = index.constant 50331648 : offset
-  %right_apf_pref_t1262 = buffer.alloca<global> align(256) %right_apf_pref_t1262b : buffer
   %right_apf_pref_t1266b = index.constant 50331648 : offset
   %right_apf_pref_t1266 = buffer.alloca<global> align(256) %right_apf_pref_t1266b : buffer
   %right_apf_pref_s1269d = index.constant 11008512 : offset
@@ -196999,7 +197000,6 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %right_apf_slice1706B = buffer.view %right_apf_pref_t1308[%right_apf_slice1706Boff] : buffer -> view<3145728xi8>
   command.concurrent {
     kernel.launch @pp_res_dual_pack_g14(%left_apf_pref_t3, %left_apf_pref_t13, %w324, %w325, %w326, %w327, %left_apf_dense64_x, %w328, %w329, %left_apf_pref_t1387, %left_apf_tmeta) : (buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, view<6xi8>, view<6144xi8>, buffer, buffer)
-    kernel.launch @pp_linear_3072x3072_2048(%right_apf_dense64_x, %w303bf, %right_apf_pref_t1262, %right_apf_tmeta) : (buffer, view<18874368xi8>, buffer, buffer)
     kernel.launch @pp_linear_4608x3072_2048(%right_apf_dense64_x, %w307bf, %right_apf_pref_t1284, %right_apf_tmeta) : (buffer, view<28311552xi8>, buffer, buffer)
     kernel.launch @pp_gdp_24_72_packed(%right_apf_dense64_x, %w309bf, %w310bf, %w311, %w312, %right_apf_pref_t1303, %right_apf_tmeta) : (buffer, view<147456xi8>, view<442368xi8>, view<48xi8>, view<48xi8>, buffer, buffer)
     kernel.launch @pp_linear_1536x3072_2048(%right_apf_dense64_x, %w313bf, %right_apf_pref_t1308, %right_apf_tmeta) : (buffer, view<9437184xi8>, buffer, buffer)
@@ -198039,9 +198039,12 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %left_apf_pref_s1912o = index.add %private, %left_apf_pref_s1912d : offset
   %left_apf_gdpBase13_0 = index.constant 0 : index
   %left_apf_sso_13 = index.constant 13062144 : offset
+  %right_apf_pref_t1860b = index.constant 50331648 : offset
+  %right_apf_pref_t1860 = buffer.alloca<global> align(256) %right_apf_pref_t1860b : buffer
   command.concurrent {
     kernel.launch @wy_wmma_stage1_m[%apf_wy_spans](%pp_left_meta, %left_apf_pref_t1864, %left_apf_pref_t1875, %left_apf_pref_t1901, %left_apf_wy_M, %left_apf_wy_A, %left_apf_wy_gt, %left_apf_wy_ge) : [index](buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
     kernel.launch @nemo_gdp_pf(%origins, %pp_left_meta, %left_apf_pref_t1860, %left_apf_pref_t1871, %left_apf_pref_t1882, %left_apf_pref_t1901, %left_apf_pref_t1906, %w448, %w450, %w452, %w458, %arena, %left_apf_pref_s1867o, %left_apf_pref_s1878o, %left_apf_pref_s1889o, %left_apf_pref_s1912o, %left_apf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<24576xi8>, view<73728xi8>, view<36864xi8>, view<3072xi8>, buffer, offset, offset, offset, offset, buffer)
+    kernel.launch @pp_linear_3072x3072_2048(%right_apf_dense64_x, %w447bf, %right_apf_pref_t1860, %right_apf_tmeta) : (buffer, view<18874368xi8>, buffer, buffer)
   }
   kernel.launch @wy_wmma_stage2_m(%origins, %pp_left_meta, %left_apf_pref_t1864, %left_apf_pref_t1875, %left_apf_pref_t1886, %left_apf_pref_t1901, %left_apf_wy_M, %left_apf_wy_A, %left_apf_wy_gt, %left_apf_wy_ge, %arena, %left_apf_pref_s1912o, %left_apf_pairs, %left_apf_sso_13, %left_apf_save_sn, %left_apf_pref_t1910, %left_apf_gdpBase13_0) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, buffer, offset, index, buffer, index)
   %left_apf_pref_t1916b = index.constant 25165824 : offset
@@ -198165,8 +198168,6 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %left_apf_pref_t2017 = buffer.alloca<global> align(256) %left_apf_pref_t2017b : buffer
   %left_apf_pref_t2019b = index.constant 25165824 : offset
   %left_apf_pref_t2019 = buffer.alloca<global> align(256) %left_apf_pref_t2019b : buffer
-  %right_apf_pref_t1860b = index.constant 50331648 : offset
-  %right_apf_pref_t1860 = buffer.alloca<global> align(256) %right_apf_pref_t1860b : buffer
   %right_apf_pref_t1864b = index.constant 50331648 : offset
   %right_apf_pref_t1864 = buffer.alloca<global> align(256) %right_apf_pref_t1864b : buffer
   %right_apf_pref_s1867d = index.constant 16013824 : offset
@@ -198194,7 +198195,6 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %right_apf_slice2418B = buffer.view %right_apf_pref_t1906[%right_apf_slice2418Boff] : buffer -> view<3145728xi8>
   command.concurrent {
     kernel.launch @pp_res_dual_pack_g14(%left_apf_pref_t3, %left_apf_pref_t13, %w468, %w469, %w470, %w471, %left_apf_dense64_x, %w472, %w473, %left_apf_pref_t1985, %left_apf_tmeta) : (buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, view<6xi8>, view<6144xi8>, buffer, buffer)
-    kernel.launch @pp_linear_3072x3072_2048(%right_apf_dense64_x, %w447bf, %right_apf_pref_t1860, %right_apf_tmeta) : (buffer, view<18874368xi8>, buffer, buffer)
     kernel.launch @pp_linear_4608x3072_2048(%right_apf_dense64_x, %w451bf, %right_apf_pref_t1882, %right_apf_tmeta) : (buffer, view<28311552xi8>, buffer, buffer)
     kernel.launch @pp_gdp_24_72_packed(%right_apf_dense64_x, %w453bf, %w454bf, %w455, %w456, %right_apf_pref_t1901, %right_apf_tmeta) : (buffer, view<147456xi8>, view<442368xi8>, view<48xi8>, view<48xi8>, buffer, buffer)
     kernel.launch @pp_linear_1536x3072_2048(%right_apf_dense64_x, %w457bf, %right_apf_pref_t1906, %right_apf_tmeta) : (buffer, view<9437184xi8>, buffer, buffer)
@@ -199234,9 +199234,12 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %left_apf_pref_s2510o = index.add %private, %left_apf_pref_s2510d : offset
   %left_apf_gdpBase17_0 = index.constant 0 : index
   %left_apf_sso_17 = index.constant 17018880 : offset
+  %right_apf_pref_t2458b = index.constant 50331648 : offset
+  %right_apf_pref_t2458 = buffer.alloca<global> align(256) %right_apf_pref_t2458b : buffer
   command.concurrent {
     kernel.launch @wy_wmma_stage1_m[%apf_wy_spans](%pp_left_meta, %left_apf_pref_t2462, %left_apf_pref_t2473, %left_apf_pref_t2499, %left_apf_wy_M, %left_apf_wy_A, %left_apf_wy_gt, %left_apf_wy_ge) : [index](buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
     kernel.launch @nemo_gdp_pf(%origins, %pp_left_meta, %left_apf_pref_t2458, %left_apf_pref_t2469, %left_apf_pref_t2480, %left_apf_pref_t2499, %left_apf_pref_t2504, %w592, %w594, %w596, %w602, %arena, %left_apf_pref_s2465o, %left_apf_pref_s2476o, %left_apf_pref_s2487o, %left_apf_pref_s2510o, %left_apf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<24576xi8>, view<73728xi8>, view<36864xi8>, view<3072xi8>, buffer, offset, offset, offset, offset, buffer)
+    kernel.launch @pp_linear_3072x3072_2048(%right_apf_dense64_x, %w591bf, %right_apf_pref_t2458, %right_apf_tmeta) : (buffer, view<18874368xi8>, buffer, buffer)
   }
   kernel.launch @wy_wmma_stage2_m(%origins, %pp_left_meta, %left_apf_pref_t2462, %left_apf_pref_t2473, %left_apf_pref_t2484, %left_apf_pref_t2499, %left_apf_wy_M, %left_apf_wy_A, %left_apf_wy_gt, %left_apf_wy_ge, %arena, %left_apf_pref_s2510o, %left_apf_pairs, %left_apf_sso_17, %left_apf_save_sn, %left_apf_pref_t2508, %left_apf_gdpBase17_0) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, buffer, offset, index, buffer, index)
   %left_apf_pref_t2514b = index.constant 25165824 : offset
@@ -199360,8 +199363,6 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %left_apf_pref_t2615 = buffer.alloca<global> align(256) %left_apf_pref_t2615b : buffer
   %left_apf_pref_t2617b = index.constant 25165824 : offset
   %left_apf_pref_t2617 = buffer.alloca<global> align(256) %left_apf_pref_t2617b : buffer
-  %right_apf_pref_t2458b = index.constant 50331648 : offset
-  %right_apf_pref_t2458 = buffer.alloca<global> align(256) %right_apf_pref_t2458b : buffer
   %right_apf_pref_t2462b = index.constant 50331648 : offset
   %right_apf_pref_t2462 = buffer.alloca<global> align(256) %right_apf_pref_t2462b : buffer
   %right_apf_pref_s2465d = index.constant 21019136 : offset
@@ -199389,7 +199390,6 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %right_apf_slice3130B = buffer.view %right_apf_pref_t2504[%right_apf_slice3130Boff] : buffer -> view<3145728xi8>
   command.concurrent {
     kernel.launch @pp_res_dual_pack_g14(%left_apf_pref_t3, %left_apf_pref_t13, %w612, %w613, %w614, %w615, %left_apf_dense64_x, %w616, %w617, %left_apf_pref_t2583, %left_apf_tmeta) : (buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, view<6xi8>, view<6144xi8>, buffer, buffer)
-    kernel.launch @pp_linear_3072x3072_2048(%right_apf_dense64_x, %w591bf, %right_apf_pref_t2458, %right_apf_tmeta) : (buffer, view<18874368xi8>, buffer, buffer)
     kernel.launch @pp_linear_4608x3072_2048(%right_apf_dense64_x, %w595bf, %right_apf_pref_t2480, %right_apf_tmeta) : (buffer, view<28311552xi8>, buffer, buffer)
     kernel.launch @pp_gdp_24_72_packed(%right_apf_dense64_x, %w597bf, %w598bf, %w599, %w600, %right_apf_pref_t2499, %right_apf_tmeta) : (buffer, view<147456xi8>, view<442368xi8>, view<48xi8>, view<48xi8>, buffer, buffer)
     kernel.launch @pp_linear_1536x3072_2048(%right_apf_dense64_x, %w601bf, %right_apf_pref_t2504, %right_apf_tmeta) : (buffer, view<9437184xi8>, buffer, buffer)
@@ -200429,9 +200429,12 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %left_apf_pref_s3108o = index.add %private, %left_apf_pref_s3108d : offset
   %left_apf_gdpBase21_0 = index.constant 0 : index
   %left_apf_sso_21 = index.constant 20975616 : offset
+  %right_apf_pref_t3056b = index.constant 50331648 : offset
+  %right_apf_pref_t3056 = buffer.alloca<global> align(256) %right_apf_pref_t3056b : buffer
   command.concurrent {
     kernel.launch @wy_wmma_stage1_m[%apf_wy_spans](%pp_left_meta, %left_apf_pref_t3060, %left_apf_pref_t3071, %left_apf_pref_t3097, %left_apf_wy_M, %left_apf_wy_A, %left_apf_wy_gt, %left_apf_wy_ge) : [index](buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
     kernel.launch @nemo_gdp_pf(%origins, %pp_left_meta, %left_apf_pref_t3056, %left_apf_pref_t3067, %left_apf_pref_t3078, %left_apf_pref_t3097, %left_apf_pref_t3102, %w736, %w738, %w740, %w746, %arena, %left_apf_pref_s3063o, %left_apf_pref_s3074o, %left_apf_pref_s3085o, %left_apf_pref_s3108o, %left_apf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<24576xi8>, view<73728xi8>, view<36864xi8>, view<3072xi8>, buffer, offset, offset, offset, offset, buffer)
+    kernel.launch @pp_linear_3072x3072_2048(%right_apf_dense64_x, %w735bf, %right_apf_pref_t3056, %right_apf_tmeta) : (buffer, view<18874368xi8>, buffer, buffer)
   }
   kernel.launch @wy_wmma_stage2_m(%origins, %pp_left_meta, %left_apf_pref_t3060, %left_apf_pref_t3071, %left_apf_pref_t3082, %left_apf_pref_t3097, %left_apf_wy_M, %left_apf_wy_A, %left_apf_wy_gt, %left_apf_wy_ge, %arena, %left_apf_pref_s3108o, %left_apf_pairs, %left_apf_sso_21, %left_apf_save_sn, %left_apf_pref_t3106, %left_apf_gdpBase21_0) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, buffer, offset, index, buffer, index)
   %left_apf_pref_t3112b = index.constant 25165824 : offset
@@ -200555,8 +200558,6 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %left_apf_pref_t3213 = buffer.alloca<global> align(256) %left_apf_pref_t3213b : buffer
   %left_apf_pref_t3215b = index.constant 25165824 : offset
   %left_apf_pref_t3215 = buffer.alloca<global> align(256) %left_apf_pref_t3215b : buffer
-  %right_apf_pref_t3056b = index.constant 50331648 : offset
-  %right_apf_pref_t3056 = buffer.alloca<global> align(256) %right_apf_pref_t3056b : buffer
   %right_apf_pref_t3060b = index.constant 50331648 : offset
   %right_apf_pref_t3060 = buffer.alloca<global> align(256) %right_apf_pref_t3060b : buffer
   %right_apf_pref_s3063d = index.constant 26024448 : offset
@@ -200584,7 +200585,6 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %right_apf_slice3842B = buffer.view %right_apf_pref_t3102[%right_apf_slice3842Boff] : buffer -> view<3145728xi8>
   command.concurrent {
     kernel.launch @pp_res_dual_pack_g14(%left_apf_pref_t3, %left_apf_pref_t13, %w756, %w757, %w758, %w759, %left_apf_dense64_x, %w760, %w761, %left_apf_pref_t3181, %left_apf_tmeta) : (buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, view<6xi8>, view<6144xi8>, buffer, buffer)
-    kernel.launch @pp_linear_3072x3072_2048(%right_apf_dense64_x, %w735bf, %right_apf_pref_t3056, %right_apf_tmeta) : (buffer, view<18874368xi8>, buffer, buffer)
     kernel.launch @pp_linear_4608x3072_2048(%right_apf_dense64_x, %w739bf, %right_apf_pref_t3078, %right_apf_tmeta) : (buffer, view<28311552xi8>, buffer, buffer)
     kernel.launch @pp_gdp_24_72_packed(%right_apf_dense64_x, %w741bf, %w742bf, %w743, %w744, %right_apf_pref_t3097, %right_apf_tmeta) : (buffer, view<147456xi8>, view<442368xi8>, view<48xi8>, view<48xi8>, buffer, buffer)
     kernel.launch @pp_linear_1536x3072_2048(%right_apf_dense64_x, %w745bf, %right_apf_pref_t3102, %right_apf_tmeta) : (buffer, view<9437184xi8>, buffer, buffer)
@@ -201624,9 +201624,12 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %left_apf_pref_s3706o = index.add %private, %left_apf_pref_s3706d : offset
   %left_apf_gdpBase25_0 = index.constant 0 : index
   %left_apf_sso_25 = index.constant 24932352 : offset
+  %right_apf_pref_t3654b = index.constant 50331648 : offset
+  %right_apf_pref_t3654 = buffer.alloca<global> align(256) %right_apf_pref_t3654b : buffer
   command.concurrent {
     kernel.launch @wy_wmma_stage1_m[%apf_wy_spans](%pp_left_meta, %left_apf_pref_t3658, %left_apf_pref_t3669, %left_apf_pref_t3695, %left_apf_wy_M, %left_apf_wy_A, %left_apf_wy_gt, %left_apf_wy_ge) : [index](buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
     kernel.launch @nemo_gdp_pf(%origins, %pp_left_meta, %left_apf_pref_t3654, %left_apf_pref_t3665, %left_apf_pref_t3676, %left_apf_pref_t3695, %left_apf_pref_t3700, %w880, %w882, %w884, %w890, %arena, %left_apf_pref_s3661o, %left_apf_pref_s3672o, %left_apf_pref_s3683o, %left_apf_pref_s3706o, %left_apf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<24576xi8>, view<73728xi8>, view<36864xi8>, view<3072xi8>, buffer, offset, offset, offset, offset, buffer)
+    kernel.launch @pp_linear_3072x3072_2048(%right_apf_dense64_x, %w879bf, %right_apf_pref_t3654, %right_apf_tmeta) : (buffer, view<18874368xi8>, buffer, buffer)
   }
   kernel.launch @wy_wmma_stage2_m(%origins, %pp_left_meta, %left_apf_pref_t3658, %left_apf_pref_t3669, %left_apf_pref_t3680, %left_apf_pref_t3695, %left_apf_wy_M, %left_apf_wy_A, %left_apf_wy_gt, %left_apf_wy_ge, %arena, %left_apf_pref_s3706o, %left_apf_pairs, %left_apf_sso_25, %left_apf_save_sn, %left_apf_pref_t3704, %left_apf_gdpBase25_0) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, buffer, offset, index, buffer, index)
   %left_apf_pref_t3710b = index.constant 25165824 : offset
@@ -201750,8 +201753,6 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %left_apf_pref_t3811 = buffer.alloca<global> align(256) %left_apf_pref_t3811b : buffer
   %left_apf_pref_t3813b = index.constant 25165824 : offset
   %left_apf_pref_t3813 = buffer.alloca<global> align(256) %left_apf_pref_t3813b : buffer
-  %right_apf_pref_t3654b = index.constant 50331648 : offset
-  %right_apf_pref_t3654 = buffer.alloca<global> align(256) %right_apf_pref_t3654b : buffer
   %right_apf_pref_t3658b = index.constant 50331648 : offset
   %right_apf_pref_t3658 = buffer.alloca<global> align(256) %right_apf_pref_t3658b : buffer
   %right_apf_pref_s3661d = index.constant 31029760 : offset
@@ -201779,7 +201780,6 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %right_apf_slice4554B = buffer.view %right_apf_pref_t3700[%right_apf_slice4554Boff] : buffer -> view<3145728xi8>
   command.concurrent {
     kernel.launch @pp_res_dual_pack_g14(%left_apf_pref_t3, %left_apf_pref_t13, %w900, %w901, %w902, %w903, %left_apf_dense64_x, %w904, %w905, %left_apf_pref_t3779, %left_apf_tmeta) : (buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, view<6xi8>, view<6144xi8>, buffer, buffer)
-    kernel.launch @pp_linear_3072x3072_2048(%right_apf_dense64_x, %w879bf, %right_apf_pref_t3654, %right_apf_tmeta) : (buffer, view<18874368xi8>, buffer, buffer)
     kernel.launch @pp_linear_4608x3072_2048(%right_apf_dense64_x, %w883bf, %right_apf_pref_t3676, %right_apf_tmeta) : (buffer, view<28311552xi8>, buffer, buffer)
     kernel.launch @pp_gdp_24_72_packed(%right_apf_dense64_x, %w885bf, %w886bf, %w887, %w888, %right_apf_pref_t3695, %right_apf_tmeta) : (buffer, view<147456xi8>, view<442368xi8>, view<48xi8>, view<48xi8>, buffer, buffer)
     kernel.launch @pp_linear_1536x3072_2048(%right_apf_dense64_x, %w889bf, %right_apf_pref_t3700, %right_apf_tmeta) : (buffer, view<9437184xi8>, buffer, buffer)
@@ -202554,9 +202554,12 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %left_apf_pref_s4164o = index.add %private, %left_apf_pref_s4164d : offset
   %left_apf_gdpBase28_0 = index.constant 0 : index
   %left_apf_sso_28 = index.constant 27899904 : offset
+  %right_apf_pref_t4112b = index.constant 50331648 : offset
+  %right_apf_pref_t4112 = buffer.alloca<global> align(256) %right_apf_pref_t4112b : buffer
   command.concurrent {
     kernel.launch @wy_wmma_stage1_m[%apf_wy_spans](%pp_left_meta, %left_apf_pref_t4116, %left_apf_pref_t4127, %left_apf_pref_t4153, %left_apf_wy_M, %left_apf_wy_A, %left_apf_wy_gt, %left_apf_wy_ge) : [index](buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
     kernel.launch @nemo_gdp_pf(%origins, %pp_left_meta, %left_apf_pref_t4112, %left_apf_pref_t4123, %left_apf_pref_t4134, %left_apf_pref_t4153, %left_apf_pref_t4158, %w990, %w992, %w994, %w1000, %arena, %left_apf_pref_s4119o, %left_apf_pref_s4130o, %left_apf_pref_s4141o, %left_apf_pref_s4164o, %left_apf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<24576xi8>, view<73728xi8>, view<36864xi8>, view<3072xi8>, buffer, offset, offset, offset, offset, buffer)
+    kernel.launch @pp_linear_3072x3072_2048(%right_apf_dense64_x, %w989bf, %right_apf_pref_t4112, %right_apf_tmeta) : (buffer, view<18874368xi8>, buffer, buffer)
   }
   kernel.launch @wy_wmma_stage2_m(%origins, %pp_left_meta, %left_apf_pref_t4116, %left_apf_pref_t4127, %left_apf_pref_t4138, %left_apf_pref_t4153, %left_apf_wy_M, %left_apf_wy_A, %left_apf_wy_gt, %left_apf_wy_ge, %arena, %left_apf_pref_s4164o, %left_apf_pairs, %left_apf_sso_28, %left_apf_save_sn, %left_apf_pref_t4162, %left_apf_gdpBase28_0) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, buffer, offset, index, buffer, index)
   %left_apf_pref_t4168b = index.constant 25165824 : offset
@@ -202680,8 +202683,6 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %left_apf_pref_t4269 = buffer.alloca<global> align(256) %left_apf_pref_t4269b : buffer
   %left_apf_pref_t4271b = index.constant 25165824 : offset
   %left_apf_pref_t4271 = buffer.alloca<global> align(256) %left_apf_pref_t4271b : buffer
-  %right_apf_pref_t4112b = index.constant 50331648 : offset
-  %right_apf_pref_t4112 = buffer.alloca<global> align(256) %right_apf_pref_t4112b : buffer
   %right_apf_pref_t4116b = index.constant 50331648 : offset
   %right_apf_pref_t4116 = buffer.alloca<global> align(256) %right_apf_pref_t4116b : buffer
   %right_apf_pref_s4119d = index.constant 35045888 : offset
@@ -202709,7 +202710,6 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %right_apf_slice5106B = buffer.view %right_apf_pref_t4158[%right_apf_slice5106Boff] : buffer -> view<3145728xi8>
   command.concurrent {
     kernel.launch @pp_res_dual_pack_g14(%left_apf_pref_t3, %left_apf_pref_t13, %w1010, %w1011, %w1012, %w1013, %left_apf_dense64_x, %w1014, %w1015, %left_apf_pref_t4237, %left_apf_tmeta) : (buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, view<6xi8>, view<6144xi8>, buffer, buffer)
-    kernel.launch @pp_linear_3072x3072_2048(%right_apf_dense64_x, %w989bf, %right_apf_pref_t4112, %right_apf_tmeta) : (buffer, view<18874368xi8>, buffer, buffer)
     kernel.launch @pp_linear_4608x3072_2048(%right_apf_dense64_x, %w993bf, %right_apf_pref_t4134, %right_apf_tmeta) : (buffer, view<28311552xi8>, buffer, buffer)
     kernel.launch @pp_gdp_24_72_packed(%right_apf_dense64_x, %w995bf, %w996bf, %w997, %w998, %right_apf_pref_t4153, %right_apf_tmeta) : (buffer, view<147456xi8>, view<442368xi8>, view<48xi8>, view<48xi8>, buffer, buffer)
     kernel.launch @pp_linear_1536x3072_2048(%right_apf_dense64_x, %w999bf, %right_apf_pref_t4158, %right_apf_tmeta) : (buffer, view<9437184xi8>, buffer, buffer)
@@ -203190,17 +203190,18 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %left_apf_pref_s4482o = index.add %private, %left_apf_pref_s4482d : offset
   %left_apf_gdpBase30_0 = index.constant 0 : index
   %left_apf_sso_30 = index.constant 29878272 : offset
+  %right_apf_pref_t4430b = index.constant 50331648 : offset
+  %right_apf_pref_t4430 = buffer.alloca<global> align(256) %right_apf_pref_t4430b : buffer
   command.concurrent {
     kernel.launch @wy_wmma_stage1_m[%apf_wy_spans](%pp_left_meta, %left_apf_pref_t4434, %left_apf_pref_t4445, %left_apf_pref_t4471, %left_apf_wy_M, %left_apf_wy_A, %left_apf_wy_gt, %left_apf_wy_ge) : [index](buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
     kernel.launch @nemo_gdp_pf(%origins, %pp_left_meta, %left_apf_pref_t4430, %left_apf_pref_t4441, %left_apf_pref_t4452, %left_apf_pref_t4471, %left_apf_pref_t4476, %w1066, %w1068, %w1070, %w1076, %arena, %left_apf_pref_s4437o, %left_apf_pref_s4448o, %left_apf_pref_s4459o, %left_apf_pref_s4482o, %left_apf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<24576xi8>, view<73728xi8>, view<36864xi8>, view<3072xi8>, buffer, offset, offset, offset, offset, buffer)
+    kernel.launch @pp_linear_3072x3072_2048(%right_apf_dense64_x, %w1065bf, %right_apf_pref_t4430, %right_apf_tmeta) : (buffer, view<18874368xi8>, buffer, buffer)
   }
   kernel.launch @wy_wmma_stage2_m(%origins, %pp_left_meta, %left_apf_pref_t4434, %left_apf_pref_t4445, %left_apf_pref_t4456, %left_apf_pref_t4471, %left_apf_wy_M, %left_apf_wy_A, %left_apf_wy_gt, %left_apf_wy_ge, %arena, %left_apf_pref_s4482o, %left_apf_pairs, %left_apf_sso_30, %left_apf_save_sn, %left_apf_pref_t4480, %left_apf_gdpBase30_0) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, buffer, offset, index, buffer, index)
   %left_apf_pref_t4486b = index.constant 25165824 : offset
   %left_apf_pref_t4486 = buffer.alloca<global> align(256) %left_apf_pref_t4486b : buffer
   kernel.launch @batch_gdp_norm_pack(%left_apf_pref_t4480, %left_apf_pref_t4476, %w1076, %left_apf_dense64_x, %left_apf_tmeta, %pp_left_meta) : (buffer, buffer, view<3072xi8>, buffer, buffer, buffer)
   kernel.launch @pp_linear_3072x1536_2048(%left_apf_dense64_x, %w1077bf, %left_apf_pref_t13, %left_apf_tmeta) : (buffer, view<9437184xi8>, buffer, buffer)
-  %right_apf_pref_t4430b = index.constant 50331648 : offset
-  %right_apf_pref_t4430 = buffer.alloca<global> align(256) %right_apf_pref_t4430b : buffer
   %right_apf_pref_t4434b = index.constant 50331648 : offset
   %right_apf_pref_t4434 = buffer.alloca<global> align(256) %right_apf_pref_t4434b : buffer
   %right_apf_pref_s4437d = index.constant 38072832 : offset
@@ -203230,7 +203231,6 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %right_apf_slice5498B = buffer.view %right_apf_pref_t4476[%right_apf_slice5498Boff] : buffer -> view<3145728xi8>
   command.concurrent {
     kernel.launch @pp_res_write_pack_g8(%left_apf_pref_t3, %left_apf_pref_t13, %w1078, %w1079, %w1080, %w1081, %left_apf_dense64_x, %left_apf_tmeta) : (buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer)
-    kernel.launch @pp_linear_3072x3072_2048(%right_apf_dense64_x, %w1065bf, %right_apf_pref_t4430, %right_apf_tmeta) : (buffer, view<18874368xi8>, buffer, buffer)
     kernel.launch @pp_linear_9216x3072_2048(%right_apf_dense64_x, %w1067bf, %right_apf_pref_t4441, %right_apf_tmeta) : (buffer, view<56623104xi8>, buffer, buffer)
     kernel.launch @pp_linear_4608x3072_2048(%right_apf_dense64_x, %w1069bf, %right_apf_pref_t4452, %right_apf_tmeta) : (buffer, view<28311552xi8>, buffer, buffer)
     kernel.launch @pp_gdp_24_72_packed(%right_apf_dense64_x, %w1071bf, %w1072bf, %w1073, %w1074, %right_apf_pref_t4471, %right_apf_tmeta) : (buffer, view<147456xi8>, view<442368xi8>, view<48xi8>, view<48xi8>, buffer, buffer)
@@ -203370,17 +203370,18 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %left_apf_pref_s4574o = index.add %private, %left_apf_pref_s4574d : offset
   %left_apf_gdpBase31_0 = index.constant 0 : index
   %left_apf_sso_31 = index.constant 30867456 : offset
+  %right_apf_pref_t4522b = index.constant 50331648 : offset
+  %right_apf_pref_t4522 = buffer.alloca<global> align(256) %right_apf_pref_t4522b : buffer
   command.concurrent {
     kernel.launch @wy_wmma_stage1_m[%apf_wy_spans](%pp_left_meta, %left_apf_pref_t4526, %left_apf_pref_t4537, %left_apf_pref_t4563, %left_apf_wy_M, %left_apf_wy_A, %left_apf_wy_gt, %left_apf_wy_ge) : [index](buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
     kernel.launch @nemo_gdp_pf(%origins, %pp_left_meta, %left_apf_pref_t4522, %left_apf_pref_t4533, %left_apf_pref_t4544, %left_apf_pref_t4563, %left_apf_pref_t4568, %w1089, %w1091, %w1093, %w1099, %arena, %left_apf_pref_s4529o, %left_apf_pref_s4540o, %left_apf_pref_s4551o, %left_apf_pref_s4574o, %left_apf_dense64_x) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<24576xi8>, view<73728xi8>, view<36864xi8>, view<3072xi8>, buffer, offset, offset, offset, offset, buffer)
+    kernel.launch @pp_linear_3072x3072_2048(%right_apf_dense64_x, %w1088bf, %right_apf_pref_t4522, %right_apf_tmeta) : (buffer, view<18874368xi8>, buffer, buffer)
   }
   kernel.launch @wy_wmma_stage2_m(%origins, %pp_left_meta, %left_apf_pref_t4526, %left_apf_pref_t4537, %left_apf_pref_t4548, %left_apf_pref_t4563, %left_apf_wy_M, %left_apf_wy_A, %left_apf_wy_gt, %left_apf_wy_ge, %arena, %left_apf_pref_s4574o, %left_apf_pairs, %left_apf_sso_31, %left_apf_save_sn, %left_apf_pref_t4572, %left_apf_gdpBase31_0) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, offset, buffer, offset, index, buffer, index)
   %left_apf_pref_t4578b = index.constant 25165824 : offset
   %left_apf_pref_t4578 = buffer.alloca<global> align(256) %left_apf_pref_t4578b : buffer
   kernel.launch @batch_gdp_norm_pack(%left_apf_pref_t4572, %left_apf_pref_t4568, %w1099, %left_apf_dense64_x, %left_apf_tmeta, %pp_left_meta) : (buffer, buffer, view<3072xi8>, buffer, buffer, buffer)
   kernel.launch @pp_linear_3072x1536_2048(%left_apf_dense64_x, %w1100bf, %left_apf_pref_t13, %left_apf_tmeta) : (buffer, view<9437184xi8>, buffer, buffer)
-  %right_apf_pref_t4522b = index.constant 50331648 : offset
-  %right_apf_pref_t4522 = buffer.alloca<global> align(256) %right_apf_pref_t4522b : buffer
   %right_apf_pref_t4526b = index.constant 50331648 : offset
   %right_apf_pref_t4526 = buffer.alloca<global> align(256) %right_apf_pref_t4526b : buffer
   %right_apf_pref_s4529d = index.constant 39062016 : offset
@@ -203410,7 +203411,6 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %right_apf_slice5648B = buffer.view %right_apf_pref_t4568[%right_apf_slice5648Boff] : buffer -> view<3145728xi8>
   command.concurrent {
     kernel.launch @pp_res_write_pack_g8(%left_apf_pref_t3, %left_apf_pref_t13, %w1101, %w1102, %w1103, %w1104, %left_apf_dense64_x, %left_apf_tmeta) : (buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer)
-    kernel.launch @pp_linear_3072x3072_2048(%right_apf_dense64_x, %w1088bf, %right_apf_pref_t4522, %right_apf_tmeta) : (buffer, view<18874368xi8>, buffer, buffer)
     kernel.launch @pp_linear_9216x3072_2048(%right_apf_dense64_x, %w1090bf, %right_apf_pref_t4533, %right_apf_tmeta) : (buffer, view<56623104xi8>, buffer, buffer)
     kernel.launch @pp_linear_4608x3072_2048(%right_apf_dense64_x, %w1092bf, %right_apf_pref_t4544, %right_apf_tmeta) : (buffer, view<28311552xi8>, buffer, buffer)
     kernel.launch @pp_gdp_24_72_packed(%right_apf_dense64_x, %w1094bf, %w1095bf, %w1096, %w1097, %right_apf_pref_t4563, %right_apf_tmeta) : (buffer, view<147456xi8>, view<442368xi8>, view<48xi8>, view<48xi8>, buffer, buffer)

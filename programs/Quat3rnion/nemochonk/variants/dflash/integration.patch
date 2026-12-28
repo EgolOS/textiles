@@ -735,7 +735,7 @@
    %panel_hidden = buffer.view %residual[%panel_offset] : buffer -> view<50331648xi8>
    %pp_zero = index.constant 0 : offset
    %panel0 = index.constant 0 : index
-@@ -194736,6 +195052,30 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
+@@ -194739,6 +195055,30 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
    %left_apf_pref_t262 = buffer.alloca<global> align(256) %left_apf_pref_t262b : buffer
    kernel.launch @batch_gdp_norm_pack(%left_apf_pref_t256, %left_apf_pref_t252, %w60, %left_apf_dense64_x, %left_apf_tmeta, %pp_left_meta) : (buffer, buffer, view<3072xi8>, buffer, buffer, buffer)
    kernel.launch @pp_linear_3072x1536_2048(%left_apf_dense64_x, %w61bf, %left_apf_pref_t13, %left_apf_tmeta) : (buffer, view<9437184xi8>, buffer, buffer)
@@ -763,9 +763,9 @@
 +  %left_pp_4096_layer2 = index.constant 2 : index
 +  %left_pp_4096_layer3 = index.constant 3 : index
 +  %left_pp_4096_layer4 = index.constant 4 : index
-   %right_apf_pref_t206b = index.constant 50331648 : offset
-   %right_apf_pref_t206 = buffer.alloca<global> align(256) %right_apf_pref_t206b : buffer
    %right_apf_pref_t210b = index.constant 50331648 : offset
+   %right_apf_pref_t210 = buffer.alloca<global> align(256) %right_apf_pref_t210b : buffer
+   %right_apf_pref_s213d = index.constant 1987072 : offset
 @@ -194773,6 +195113,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
      kernel.launch @pp_gdp_24_72_packed(%right_apf_dense64_x, %w55bf, %w56bf, %w57, %w58, %right_apf_pref_t247, %right_apf_tmeta) : (buffer, view<147456xi8>, view<442368xi8>, view<48xi8>, view<48xi8>, buffer, buffer)
      kernel.launch @pp_linear_1536x3072_2048(%right_apf_dense64_x, %w59bf, %right_apf_pref_t252, %right_apf_tmeta) : (buffer, view<9437184xi8>, buffer, buffer)
@@ -810,7 +810,7 @@
    %right_apf_pref_t276b = index.constant 33554432 : offset
    %right_apf_pref_t276 = buffer.alloca<global> align(256) %right_apf_pref_t276b : buffer
    %right_apf_slice462off = index.constant 0 : offset
-@@ -196859,6 +197225,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
+@@ -196862,6 +197228,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
      kernel.launch @pp_res_write_both_g10(%left_apf_pref_t3, %left_apf_pref_t13, %w316, %w317, %w318, %w319, %left_apf_pref_t9, %left_apf_dense64_x, %left_apf_tmeta) : (buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer)
      kernel.launch @pp_linear_9216x3072_2048(%right_apf_dense64_x, %w305bf, %right_apf_pref_t1273, %right_apf_tmeta) : (buffer, view<56623104xi8>, buffer, buffer)
    }
@@ -826,7 +826,7 @@
    %right_apf_pref_t1332b = index.constant 33554432 : offset
    %right_apf_pref_t1332 = buffer.alloca<global> align(256) %right_apf_pref_t1332b : buffer
    %right_apf_slice1742off = index.constant 0 : offset
-@@ -199249,6 +199617,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
+@@ -199252,6 +199620,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
      kernel.launch @pp_res_write_both_g10(%left_apf_pref_t3, %left_apf_pref_t13, %w604, %w605, %w606, %w607, %left_apf_pref_t9, %left_apf_dense64_x, %left_apf_tmeta) : (buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer)
      kernel.launch @pp_linear_9216x3072_2048(%right_apf_dense64_x, %w593bf, %right_apf_pref_t2469, %right_apf_tmeta) : (buffer, view<56623104xi8>, buffer, buffer)
    }
@@ -842,7 +842,7 @@
    %right_apf_pref_t2528b = index.constant 33554432 : offset
    %right_apf_pref_t2528 = buffer.alloca<global> align(256) %right_apf_pref_t2528b : buffer
    %right_apf_slice3166off = index.constant 0 : offset
-@@ -201639,6 +202009,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
+@@ -201642,6 +202012,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
      kernel.launch @pp_res_write_both_g10(%left_apf_pref_t3, %left_apf_pref_t13, %w892, %w893, %w894, %w895, %left_apf_pref_t9, %left_apf_dense64_x, %left_apf_tmeta) : (buffer, buffer, view<6xi8>, view<6xi8>, view<6xi8>, view<6144xi8>, buffer, buffer, buffer)
      kernel.launch @pp_linear_9216x3072_2048(%right_apf_dense64_x, %w881bf, %right_apf_pref_t3665, %right_apf_tmeta) : (buffer, view<56623104xi8>, buffer, buffer)
    }

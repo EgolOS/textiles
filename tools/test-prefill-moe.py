@@ -58,6 +58,10 @@ def check_graph(src):
         assert sum(name.startswith("shared_pp_linear_") for name in users) == 2*32
         init = src.index("kernel.launch @pp_fill_relu2(%pp_relu2)")
         assert "command.concurrent" not in src[src.index("scf.if %pp_wide_advance {"):init]
+    # The two 768-wide projections may run together. They must write disjoint halves of W1's input.
+    projections = [re.findall(r"kernel.launch @pp_linear_768x3072_2048_bf16\([^,]+, [^,]+, (%"
+                              + side + r"_apf_\w+),", src) for side in ("left", "right")]
+    assert all(len(panel) == 28 for panel in projections)
     for i in range(0, len(paired), 6):
         hist, sort, scatter, up, down, mix = [a.split(", ") for _, a in paired[i:i+6]]
         for field, base in ((2, hist[0]), (3, mix[1])):
@@ -65,6 +69,10 @@ def check_graph(src):
             assert int(sizes[base+"_sz"]) == 8192*10*4
             for panel, offset in zip(routes, ("%pp_zero", base+"_mid")):
                 assert views[panel[i // 6][1][field]] == (base, offset)
+        assert int(sizes[up[0]+"_mid"]) == 4096*768*2
+        assert int(sizes[up[0]+"_sz"]) == 8192*768*2
+        for panel, offset in zip(projections, ("%pp_zero", up[0]+"_mid")):
+            assert views[panel[i // 6]] == (up[0], offset)
         assert hist == scatter and hist[1:] == [up[3], "%pp_joint_meta"]
         assert up[5:] == (["%pp_relu2"] if lookup else [])
         assert sort == [up[3]] and down[3] == up[3] and down[0] == up[4]
