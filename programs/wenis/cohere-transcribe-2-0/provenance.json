@@ -1,0 +1,50 @@
+{
+  "schema": 1,
+  "program": "wenis/cohere-transcribe-2-0",
+  "authors": [
+    {
+      "github": "wenis"
+    }
+  ],
+  "license": "Apache-2.0",
+  "derived_from": [
+    {
+      "source": "https://github.com/huggingface/transformers",
+      "revision": "62c4e117d41b84348d150834e7cec9c89e952b7a",
+      "license": "Apache-2.0",
+      "changes": "Clean-room Loom IR implementation of Cohere Transcribe 2.0 (128-bin Slaney log-mel GPU featurizer, 3-layer stride-2 subsampler, 48-layer BF16 Macaron FastConformer encoder, 8-layer GQA autoregressive decoder, and quiet-point chunking)."
+    },
+    {
+      "source": "https://github.com/ROCm/hrx-loom-library",
+      "revision": "8966651c36f2895cd53ac904e32954f9213a4c55",
+      "license": "MIT",
+      "changes": "Used unmodified tensor motifs under motif/ (linear_tiled.loom, rmsnorm.loom)."
+    }
+  ],
+  "weights": [
+    {
+      "repository": "CohereLabs/cohere-transcribe-2.0",
+      "revision": "e7a14c47621a0b2f905fe22e42f601ac0e218201",
+      "license": "Apache-2.0"
+    }
+  ],
+  "third_party_files": [
+    {
+      "path": "ROCM-LOOM-LICENSE",
+      "source": "https://github.com/ROCm/hrx-loom-library/blob/8966651c36f2895cd53ac904e32954f9213a4c55/LICENSE",
+      "license": "MIT"
+    },
+    {
+      "path": "motif/linear_tiled.loom",
+      "source": "https://github.com/ROCm/hrx-loom-library/blob/8966651c36f2895cd53ac904e32954f9213a4c55/motif/linear_tiled.loom",
+      "license": "MIT"
+    },
+    {
+      "path": "motif/rmsnorm.loom",
+      "source": "https://github.com/ROCm/hrx-loom-library/blob/8966651c36f2895cd53ac904e32954f9213a4c55/motif/rmsnorm.loom",
+      "license": "MIT"
+    }
+  ],
+  "loom_version": "0.3.0 (recognition v1)",
+  "tested_with": "loom-serve (recognition v1, 14 languages, verbatim and clean modes, 10s-41.7s audio clips, AMD Strix Halo gfx1151)"
+}
