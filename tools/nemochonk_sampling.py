@@ -54,6 +54,37 @@ def prepare(package):
         raise ValueError("Fast sampling patch did not apply")
 
 
+def build(package):
+    """Leave the portable graph alone. The pinned Halogen sampler adds %halogen_table."""
+    source = (package / "program/llm.loom").read_text()
+    kernels = (package / "variants/fast_sampling/forced.loom").read_text()
+    advance = "command.def public @llm_advance()"
+    head = "  kernel.launch @q4_linear_262144x3072(%t9, %w1111, %adv_log) : (buffer, view<521162752xi8>, buffer)"
+    ctx = "  kernel.launch @ctx_single(%adv_log, %metadata, %residual) : (buffer, buffer, buffer)"
+    weight = '  %w1111 = command.parameter %r1, "aq.q4.output.weight" : view<521162752xi8>'
+    for anchor in (advance, head, ctx, weight):
+        if source.count(anchor) != 1:
+            raise ValueError(f"Unexpected DFlash2 graph at {anchor.strip()}")
+    source = source.replace(advance, kernels.rstrip() + "\n\n" + advance)
+    source = source.replace(head, """  %gate_bytes = index.constant 4 : offset
+  %gate = buffer.alloca<global> align(4) %gate_bytes : buffer
+  kernel.launch @one_allowed_token(%metadata, %halogen_table, %gate) : (buffer, buffer, buffer)
+  kernel.launch @unmasked_head[%gate](%t9, %w1111, %adv_log) : [buffer](buffer, view<521162752xi8>, buffer)
+  kernel.launch @forced_head[%gate](%t9, %w1111, %adv_log, %gate) : [buffer](buffer, view<521162752xi8>, buffer, buffer)""")
+    source = source.replace(ctx, ctx + """
+  kernel.launch @defer_context(%gate, %residual) : (buffer, buffer)""")
+    source = source.replace(weight, weight + """
+  %plan_bytes = index.constant 68 : offset
+  %plan = buffer.alloca<global> align(4) %plan_bytes : buffer
+  kernel.launch @pending_context(%metadata, %carry, %plan) : (buffer, buffer, buffer)
+  kernel.launch @restore_context[%plan](%carry, %w1111, %plan) : [buffer](buffer, view<521162752xi8>, buffer)""")
+    (package / "fast_sampling/llm.loom").write_text(source)
+
+
 def mounts(dest):
     overlay = dest / "fast_sampling"
-    return ["-e", "HALOGEN_LOOM_SAMPLER=1", "-v", f"{overlay / Path(TEMPLATE).name}:{TEMPLATE}:ro"]
+    return [
+        "-e", "HALOGEN_LOOM_SAMPLER=1",
+        "-v", f"{overlay / Path(TEMPLATE).name}:{TEMPLATE}:ro",
+        "-v", f"{overlay / 'llm.loom'}:/models/package/program/llm.loom:ro",
+    ]

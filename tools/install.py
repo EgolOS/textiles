@@ -256,6 +256,7 @@ def install(checkout, model, args, interactive=False):
                     card["model"]["name"] = f"{name} ({variant})"
             if args.dflash:
                 nemochonk_dflash.build(package, card, checkpoint)
+                nemochonk_sampling.build(package)
             (package / "model.json").write_text(json.dumps(card, indent=2) + "\n")
         runner = package / "run.sh"
         command = launch(model, dest, cache_dir, dflash=args.dflash, slots=slots)
