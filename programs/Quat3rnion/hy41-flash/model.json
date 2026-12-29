@@ -37,6 +37,15 @@
         "program/service.loom"
       ],
       "libraries": [
+        "motif/moe_reduce.loom",
+        "motif/engram.loom",
+        "motif/ngram6.loom",
+        "motif/q4_0.loom",
+        "motif/lds12_ht5.loom",
+        "motif/fp8_block.loom",
+        "motif/wht.loom",
+        "motif/moe_route_sort.loom",
+        "motif/recurrent_fork.loom",
         "program/llm.loom",
         "program/engram.loom"
       ]

@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "program_key": "source",
+  "modules": [
+    "motif/embedding",
+    "motif/linear_tiled",
+    "motif/rmsnorm",
+    "motif/rotary",
+    "motif/attention_expanded",
+    "motif/pointwise",
+    "motif/random"
+  ],
+  "synced_libraries": [
+    "motif/embedding.loom",
+    "motif/linear_tiled.loom",
+    "motif/rmsnorm.loom",
+    "motif/rotary.loom",
+    "motif/attention_expanded.loom",
+    "motif/pointwise.loom",
+    "motif/random.loom"
+  ]
+}

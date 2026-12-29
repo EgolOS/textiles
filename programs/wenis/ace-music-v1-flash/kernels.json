@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "program_key": "source",
+  "modules": [
+    "attention/gdn_wy"
+  ],
+  "synced_libraries": [
+    "motif/gdn_wy.loom"
+  ]
+}

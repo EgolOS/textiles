@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Checks every program folder against CONTRIBUTING.md. Needs bash and jq.
+# Checks every program folder against CONTRIBUTING.md. Needs bash, jq and python3.
 # Usage: bash tools/check.sh [repo root]   (default: the repo this script is in)
 set -u
 
@@ -167,6 +167,15 @@ while IFS= read -r -d '' dir; do
                     | select(type == "string" and length > 0)' "$prov" 2>/dev/null)
   fi
 done < <(find programs -mindepth 2 -maxdepth 2 -type d -print0 2>/dev/null)
+
+# 5. Shared kernel kit registry and vendored program parity.
+if [ -f "$root/kernels/registry.json" ] && [ -f "$tools/sync-kernels.py" ]; then
+  if command -v python3 >/dev/null; then
+    python3 "$tools/sync-kernels.py" --check "$root" || errors=$((errors + 1))
+  else
+    fail "kernels/registry.json" "python3 is required to check vendored kernels"
+  fi
+fi
 
 if [ "$errors" -gt 0 ]; then
   echo "check: FAILED, $errors problem(s) in $programs program(s)"

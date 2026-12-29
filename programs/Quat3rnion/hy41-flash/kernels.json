@@ -1,0 +1,26 @@
+{
+  "schema": 1,
+  "program_key": "source",
+  "modules": [
+    "linear/q4_0",
+    "linear/lds12_ht5",
+    "linear/fp8_block",
+    "norm_rope/wht",
+    "moe/route_sort",
+    "moe/reduce",
+    "runtime/recurrent_fork",
+    "runtime/ngram6",
+    "runtime/engram"
+  ],
+  "synced_libraries": [
+    "motif/q4_0.loom",
+    "motif/lds12_ht5.loom",
+    "motif/fp8_block.loom",
+    "motif/wht.loom",
+    "motif/moe_route_sort.loom",
+    "motif/moe_reduce.loom",
+    "motif/recurrent_fork.loom",
+    "motif/ngram6.loom",
+    "motif/engram.loom"
+  ]
+}

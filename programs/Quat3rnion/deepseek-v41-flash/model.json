@@ -37,6 +37,14 @@
         "program/service.loom"
       ],
       "libraries": [
+        "motif/moe_route_sort.loom",
+        "motif/engram.loom",
+        "motif/compact_logits.loom",
+        "motif/vq13.loom",
+        "motif/vq12.loom",
+        "motif/q4_k.loom",
+        "motif/mhc4.loom",
+        "motif/moe_reduce.loom",
         "program/llm.loom",
         "program/engram.loom"
       ]

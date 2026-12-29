@@ -79,7 +79,12 @@ def check_mixed(kv, code, lanes, cursor, hit):
 
 if __name__ == "__main__":
     kv = runpy.run_path(str(Path(__file__).with_name("test-nemochonk-paged-kv.py")))
-    code = kv["functions"]((kv["ROOT"] / kv["PROGRAM"] / "llm.loom").read_text())
+    prog_dir = kv["ROOT"] / kv["PROGRAM"]
+    sources = [(prog_dir / "llm.loom").read_text()]
+    motif_dir = prog_dir.parent / "motif"
+    if motif_dir.is_dir():
+        sources.extend(p.read_text() for p in sorted(motif_dir.glob("*.loom")))
+    code = kv["functions"]("\n".join(sources))
     for lanes in (1, 2, 4):
         # Fewer than 7 history tokens (or a 4-gram-only match) falls through to MTP.
         check(kv, code, lanes, [3, 4, 3, 4, 3], 4, [])
