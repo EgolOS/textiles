@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reproduce the 32 external parameter files of the NemoChonk Nano package.
+"""Reproduce the 19 external parameter files of the NemoChonk Nano package.
 
 Usage:
     python prep.py --checkpoint DIR --package DIR [options]
@@ -14,14 +14,13 @@ are written to ``<package>/parameter/``.  The groups ``q4``, ``n16`` and ``aq``
 are derived from the bindings in ``<package>/program/llm.loom``, so that file
 and ``program/vision_encoder.loom`` must be present for the full build.
 
-Groups (32 files)::
+Groups (19 files)::
 
-    trunk    io.safetensors, layers_00..66.safetensors        (13, BF16)
+    trunk    io.safetensors, layers_00..66.safetensors        (13, BF16/MXFP4)
     index    index.safetensors                                  (1)
     mtp      mtp.safetensors                                    (1)
-    q4       q4_io.safetensors, q4_layers_00..66.safetensors  (13, Q4_0)
-    n16      n16.safetensors                                    (1, tiled BF16)
-    draftq   draftq.safetensors                                 (1, Q4_0)
+    q4       q4_tiny.safetensors                                (1, Q4_0 w_beta/w_decay)
+    n16      n16.safetensors                                    (1, W4-N16K16 4.0625 bpw)
     aq       aq.safetensors                                     (1, aligned Q4)
     vision   vision.safetensors                                 (1, BF16 Pixtral)
 
@@ -46,7 +45,6 @@ GROUPS = {
     "mtp":    (None, build.build_mtp),
     "q4":     ("llm.loom", build.build_q4),
     "n16":    ("llm.loom", build.build_n16),
-    "draftq": (None, build.build_draftq),
     "aq":     ("llm.loom", build.build_aq),
     "vision": ("vision_encoder.loom", build.build_vision),
 }
@@ -54,12 +52,10 @@ GROUPS = {
 ALL_FILES = [
     "io.safetensors",
     *(f"layers_{i:02}.safetensors" for i in range(0, 72, 6)),
-    "q4_io.safetensors",
-    *(f"q4_layers_{i:02}.safetensors" for i in range(0, 72, 6)),
+    "q4_tiny.safetensors",
     "index.safetensors",
     "mtp.safetensors",
     "n16.safetensors",
-    "draftq.safetensors",
     "aq.safetensors",
     "vision.safetensors",
 ]

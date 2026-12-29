@@ -15,23 +15,24 @@ or the [abliterated checkpoint](https://huggingface.co/Quat3rnion/NemoChonk-Nano
 with **up to 16 concurrent sessions × 1,048,576-token (1M) context via
 block-32 Q8_0 KV + indexer caches (`rows = 8`, `max_sessions = 16`,
 `context_capacity = 1048576`)**, **hybrid 6-gram + MTP speculative drafting
-(`draft_depth = 7`)**, and **in-place coalesced MXFP4 MoE packing (31 text files, 65.5 GiB)**. The Pixtral image component uses
-one additional BF16 file (3.11 GiB) for the 30-layer encoder, 2 × 2 patch
+(`draft_depth = 7`)**, **W4-N16K16 hybrid dense prefill (`4.0625 bpw`, `n16.safetensors`, 1.50 GiB)**, **0-extra-RAM Q1K-screened 262K target LM head on `v8c` and `v16` with atomic overflow-to-exact fallback**, and **in-place coalesced MXFP4 MoE packing (18 text files, 57.9 GiB; 57.8 GiB idle GPU memory with DFlash2)**. The Pixtral image component uses
+one additional BF16 file (3.11 GiB, 19 files / **61.0 GiB total**) for the 30-layer encoder, 2 × 2 patch
 merger, and language adapter.
 The abliterated variant can reduce safeguards and affect accuracy. Review the
 [Mistral license](MISTRAL-LICENSE.md) before use.
 
-The conversion retains BF16 weights for dense prefill and the original MXFP4
-codes and scales for routed experts, packing all 116 routed-expert `w1` and `w2`
-weight and scale tensors (28 trunk layers + MTP layer 0) **in-place** inside
-`layers_*.safetensors` and `mtp.safetensors` into the coalesced
-`[512, ntiles, kblocks, 128, elem]` layout. This removes the separate 22.3 GiB
-`ppw2.safetensors` sidecar completely (`87.83 GiB -> 65.5 GiB`, 31 files). It
-also creates **lossy Q4_0 copies** of selected BF16 matrices for target decode
-and verification (including the output head) and aligned Q4_0 copies of target
-and MTP draft projections (keeping the 512-way MTP router in BF16). Tiling BF16
-weights, packing MXFP4 expert panels in-place, and aligning Q4_0 codes and
-scales change their layout, not their values.
+The conversion packs the 240 dense trunk projections for prefill into
+**W4-N16K16** (`n16.safetensors`, 1.50 GiB, 4.0625 bpw, Sylvester `H_128` +
+5-point MSE clipping), retains the original MXFP4 codes and scales for routed
+experts packed **in-place** inside `layers_*.safetensors` and `mtp.safetensors`
+into the coalesced `[512, ntiles, kblocks, 128, elem]` layout, consolidates
+small residual Q4_0 tensors into `q4_tiny.safetensors` (5.3 MiB, replacing 14
+legacy `q4_layers_*`/`q4_io`/`draftq` shards), strips the unused BF16
+`output.weight` from `io.safetensors` (`-1.60 GiB`), and keeps aligned Q4_0
+copies in `aq.safetensors` for target decode, verification, and the 262K LM
+head (keeping the 512-way MTP router in BF16). This cuts total prepared weights
+on disk from `68.6 GiB` (32 files) to **`61.0 GiB` (19 files, `-7.6 GiB`)** and
+reduces idle GPU memory with DFlash2 from `63.7 GiB` to **`57.8 GiB` (`-6.0 GiB`)**.
 
 The default graph uses:
 - **1M-context block-32 Q8_0 KV + indexer caches (`rows = 8`,
@@ -89,7 +90,13 @@ The default graph uses:
   verification (`<= 32` live tokens, each plain span `<= 8`) compacts into
   2-M-tile `v32c` (`map_tokens_c32`, `v32c_gdp_fused`, 2-M-tile WMMA dense
   projections & 453 MB LM head, `v32_moe_*`, `dsa32c_*`, `p16` proposer, and
-  16-slot DFlash2). Mixed prefill+decode epochs exceeding the compact capacity or
+  16-slot DFlash2). On `v8c` (1–8 tokens) and `v16` (9–16 tokens), the 262K
+  target LM head uses a **0-extra-RAM Q1K-screened two-stage pass** reusing the
+  load-time Q1K sign table (`68 MB`) followed by exact Q4_0 rescoring of top
+  candidates, with deterministic atomic overflow-to-exact fallback
+  (`ctrl[0] |= 1`, `ccnt[tok] = 0`) if Pass A (`> 384` chunks) or Pass B
+  (`> 1,536` candidates) overflows, or whenever `llm.logits` is enabled. Mixed
+  prefill+decode epochs exceeding the compact capacity or
   containing a plain span longer than 8 tokens route cleanly through gap-free
   `vpf_pack_meta` / `vpf_pack_tokens` / `vpf_scatter_export`.
 
@@ -224,33 +231,36 @@ add `--dflash-checkpoint /path/to/model.safetensors`.
 
 ### Manual preparation
 
-Run the commands from this folder with Python 3.11 or later and the Hugging
-Face CLI (`hf`). Keep the checkpoint and output **outside the repository**.
-The package needs about **68.6 GiB** of prepared weights (32 files, no
-`ppw2.safetensors`). Use a fresh output directory. Choose one of the two routes
-below.
+Run the commands from the repository root with Python 3.11 or later and the
+Hugging Face CLI (`hf`). Keep the checkpoint and output **outside the
+repository**. The package needs about **61.0 GiB** of prepared weights (19
+files: 18 text / 57.9 GiB + 1 Pixtral vision / 3.11 GiB). Always copy the program folder to a fresh
+destination before packing so `model.json`, `llm_config.json`, `weights.loom`,
+`tokenizer.json`, and `program/` are present in the served directory.
 
 ### Convert from a source checkpoint
 
 This route needs NumPy and space for the full source checkpoint. Allow about
-150 GiB for the source and prepared output together. The
+140 GiB for the source and prepared output together. The
 [packing guide](packing/README.md) describes the file groups and checks.
 
 ```bash
 python3 -m pip install numpy
 export CHECKPOINT="$HOME/models/nemochonk-source"
 export PACKAGE="$HOME/models/nemochonk-loom"
+cp -a programs/Quat3rnion/nemochonk "$PACKAGE"
 hf download mistralai/NemoChonk-Nano-95B-A7B-Preview \
   --revision 8b1fcd46eae2d962c3ccdab0d1dc929990ac2a07 --local-dir "$CHECKPOINT"
-python3 variants/export.py "$PACKAGE"
-python3 packing/prep.py --checkpoint "$CHECKPOINT" --package "$PACKAGE"
-python3 variants/pack_wmma.py "$PACKAGE" --verify-only
+python3 "$PACKAGE/packing/prep.py" --checkpoint "$CHECKPOINT" --package "$PACKAGE"
+python3 "$PACKAGE/variants/pack_wmma.py" "$PACKAGE" --verify-only
 ```
 
-`packing/prep.py` writes all 116 MXFP4 routed-expert `w1`/`w2` weight and scale
-tensors directly in their in-place coalesced layout inside `layers_*.safetensors`
-and `mtp.safetensors`. The card pins the source checkpoint for provenance;
-Halogen does not convert the checkpoint at startup.
+`packing/prep.py` writes the 19-file layout directly (`io.safetensors` without
+dead BF16 `output.weight`, `n16.safetensors`, `q4_tiny.safetensors`,
+`aq.safetensors`, `index.safetensors`, `mtp.safetensors`, 12 in-place coalesced
+`layers_*.safetensors` shards, and `vision.safetensors`). The card pins the
+source checkpoint for provenance; Halogen does not convert the checkpoint at
+startup.
 
 ### Migrate an older prebuilt package
 
@@ -278,7 +288,7 @@ python3 variants/pack_wmma.py "$PACKAGE" --verify-only
 
 ## Run on Halogen
 
-Use a host with the AMD GPU available. Allow memory for the 68.6 GiB of
+Use a host with the AMD GPU available. Allow memory for the 61.0 GiB of
 weights, the image encoder workspace, and the Q8_0 caches. The memory
 measurements below apply only to text inference before the Pixtral change.
 These settings target Halogen 0.23.11.
