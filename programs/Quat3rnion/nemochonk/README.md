@@ -321,7 +321,10 @@ These inputs can differ from Tekken. To check the tables, text prompts and
 image boundaries, run `python3 tools/test-nemochonk-digits.py` from the
 repository root with Loom 0.3.0 on `PATH` and `tokenizers` installed.
 
-The Loom policy supports `low`, `high` (default), and `max`.
+The Loom policy natively supports `none`, `low`, `high` (default), and `max`
+for `reasoning_effort` (`none` appends `[THINK][/THINK]` and enforces a hard
+output-dispatch cutoff); Halogen additionally maps `reasoning_effort: "off"`
+and `enable_thinking: false` to `none` in its native API.
 Halogen 0.23.8 does not forward `reasoning_effort` for Mistral, so the policy
 uses `high`. Its native API accepts only `auto` and `none` for `tool_choice`.
 If you previously installed the token-mode package, update the package files
