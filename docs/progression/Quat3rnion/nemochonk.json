@@ -51,8 +51,8 @@
       ]
     },
     "prefill": {
-      "title": "From 1,032 to 3,127 prefill tokens per second",
-      "subtitle": "WMMA brought the largest gain. Two 4K panels now overlap residual updates and projections.",
+      "title": "From 1,032 to 3,225 prefill tokens per second",
+      "subtitle": "WMMA, overlapped 8K panels, and W4-N16K16 dense prefill lifted 32K prefill past 3,200 tok/s while cutting 8.1 GiB VRAM.",
       "metric": "Prefill at 32K",
       "unit": "tokens per second",
       "milestones": [
@@ -63,11 +63,12 @@
         {"value": 2593, "date": "2026-12-24", "pr": 18, "author": "OffsiteGuru", "label": "Fused GDP recurrence", "stage": "wmma"},
         {"value": 2607.7, "date": "2026-12-26", "pr": 29, "author": "OffsiteGuru", "label": "More prefill overlap", "stage": "wmma"},
         {"value": 2761.65, "date": "2026-12-27", "pr": 44, "author": "jaberrio", "label": "Two 4K panels", "stage": "8K chunks"},
-        {"value": 3126.58, "date": "2026-12-28", "pr": 46, "author": "jaberrio", "label": "Overlap panel projections", "stage": "8K chunks"}
+        {"value": 3126.58, "date": "2026-12-28", "pr": 46, "author": "jaberrio", "label": "Overlap panel projections", "stage": "8K chunks"},
+        {"value": 3225.1, "date": "2026-12-29", "author": "Quat3rnion", "label": "W4-N16K16 dense prefill", "stage": "8K chunks"}
       ],
       "footer": [
         "One uncached prompt of about 32K tokens. Benchmark methods vary across submissions.",
-        "github.com/peonist-ai/textiles   /   #44 and #46 used 8K chunks and DFlash2 on ZFlow at 70 W."
+        "github.com/peonist-ai/textiles   /   #44 & #46 at 70 W (ZFlow); W4-N16K16 at 100 W (Framework Desktop, Halogen 0.26.0)"
       ]
     }
   }
