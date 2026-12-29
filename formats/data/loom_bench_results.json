@@ -1,0 +1,106 @@
+{
+  "M": 8192,
+  "K": 8192,
+  "wht64_prep_us": 1.211,
+  "kernels": [
+    {
+      "kernel": "bf16_gemv",
+      "label": "Baseline BF16/FP16",
+      "bpw": 16.0,
+      "size_mb": 134.22,
+      "cold_us": 1049.95,
+      "warm_us": 1034.98,
+      "cold_gbs": 127.89,
+      "speedup_vs_q4_0": null,
+      "speedup_vs_bf16": 1.0
+    },
+    {
+      "kernel": "q4_0_gemv",
+      "label": "Baseline Q4_0 (INT4 g32 FP16)",
+      "bpw": 4.5,
+      "size_mb": 37.75,
+      "cold_us": 608.01,
+      "warm_us": 331.74,
+      "cold_gbs": 62.19,
+      "speedup_vs_q4_0": 1.0,
+      "speedup_vs_bf16": 1.727
+    },
+    {
+      "kernel": "mxfp4_gemv",
+      "label": "Baseline MXFP4 (E2M1 g32 E8M0)",
+      "bpw": 4.25,
+      "size_mb": 35.65,
+      "cold_us": 548.03,
+      "warm_us": 329.79,
+      "cold_gbs": 65.17,
+      "speedup_vs_q4_0": 1.109,
+      "speedup_vs_bf16": 1.916
+    },
+    {
+      "kernel": "e8_warp4_gemv",
+      "label": "NOVEL E8-Warp-4 (g64 E4M3)",
+      "bpw": 4.125,
+      "size_mb": 34.6,
+      "cold_us": 499.6,
+      "warm_us": 189.26,
+      "cold_gbs": 69.39,
+      "speedup_vs_q4_0": 1.217,
+      "speedup_vs_bf16": 2.102
+    },
+    {
+      "kernel": "e8_warp3_gemv",
+      "label": "NOVEL E8-Warp-3 (g64 E4M3)",
+      "bpw": 3.125,
+      "size_mb": 26.21,
+      "cold_us": 215.02,
+      "warm_us": 148.81,
+      "cold_gbs": 122.22,
+      "speedup_vs_q4_0": 2.828,
+      "speedup_vs_bf16": 4.883
+    },
+    {
+      "kernel": "trellis_1mad_2b",
+      "label": "Baseline QTIP-1MAD 2b (L12 V1)",
+      "bpw": 2.0625,
+      "size_mb": 17.3,
+      "cold_us": 374.92,
+      "warm_us": 194.25,
+      "cold_gbs": 46.32,
+      "speedup_vs_q4_0": 1.622,
+      "speedup_vs_bf16": 2.801
+    },
+    {
+      "kernel": "sp_rig_2d_2b",
+      "label": "NOVEL SP-RIG-2D 2.0b (L12 V2)",
+      "bpw": 2.0625,
+      "size_mb": 17.3,
+      "cold_us": 466.11,
+      "warm_us": 441.37,
+      "cold_gbs": 37.26,
+      "speedup_vs_q4_0": 1.304,
+      "speedup_vs_bf16": 2.253
+    },
+    {
+      "kernel": "triwarp_2d_2b",
+      "label": "NOVEL TriWarp-2D 2.0b (Zero-SFU)",
+      "bpw": 2.0625,
+      "size_mb": 17.3,
+      "cold_us": 395.26,
+      "warm_us": 249.79,
+      "cold_gbs": 43.94,
+      "speedup_vs_q4_0": 1.538,
+      "speedup_vs_bf16": 2.656
+    },
+    {
+      "kernel": "sp_rig_2d_1p5b_gemv",
+      "label": "NOVEL SP-RIG-2D 1.5b (L12 V2)",
+      "bpw": 1.5625,
+      "size_mb": 13.11,
+      "cold_us": 463.4,
+      "warm_us": 438.2,
+      "cold_gbs": 28.43,
+      "speedup_vs_q4_0": 1.312,
+      "speedup_vs_bf16": 2.266
+    }
+  ]
+}

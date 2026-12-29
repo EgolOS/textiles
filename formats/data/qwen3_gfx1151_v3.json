@@ -1,0 +1,394 @@
+{
+  "bf16_ref_ppl": 26.2487,
+  "block_gptq_suite": [
+    {
+      "name": "GPTQ DualPerm-HiB 4.0b (L13, g128)",
+      "bpw": 4.0625,
+      "ppl": 26.8432,
+      "delta_ppl_pct": 2.265,
+      "top1": 88.766,
+      "top5": 99.505,
+      "kl_med": 0.02041,
+      "kl_mean": 0.04224,
+      "kl_p95": 0.14627,
+      "quant_s": 40.0
+    },
+    {
+      "name": "GPTQ DualPerm-HiB 4.0b (L12, g128)",
+      "bpw": 4.0625,
+      "ppl": 26.7187,
+      "delta_ppl_pct": 1.791,
+      "top1": 88.741,
+      "top5": 99.456,
+      "kl_med": 0.02098,
+      "kl_mean": 0.04525,
+      "kl_p95": 0.15514,
+      "quant_s": 18.4
+    },
+    {
+      "name": "GPTQ DualPerm-HiB 4.0b (L13, per-blk512)",
+      "bpw": 4.0156,
+      "ppl": 27.91,
+      "delta_ppl_pct": 6.329,
+      "top1": 84.766,
+      "top5": 98.948,
+      "kl_med": 0.04105,
+      "kl_mean": 0.08414,
+      "kl_p95": 0.29355,
+      "quant_s": 39.2
+    },
+    {
+      "name": "GPTQ VoroBW16-Rad 4.0b (0-trellis)",
+      "bpw": 4.0625,
+      "ppl": 27.398,
+      "delta_ppl_pct": 4.379,
+      "top1": 87.286,
+      "top5": 99.34,
+      "kl_med": 0.02625,
+      "kl_mean": 0.05756,
+      "kl_p95": 0.19464,
+      "quant_s": 23.4
+    },
+    {
+      "name": "GPTQ VoroE8-Rad 4.0b (0-trellis)",
+      "bpw": 4.0625,
+      "ppl": 27.19,
+      "delta_ppl_pct": 3.586,
+      "top1": 87.219,
+      "top5": 99.223,
+      "kl_med": 0.03019,
+      "kl_mean": 0.06272,
+      "kl_p95": 0.21067,
+      "quant_s": 11.7
+    },
+    {
+      "name": "GPTQ BitForge-FP4 (0-trellis, 0-LUT)",
+      "bpw": 4.125,
+      "ppl": 27.5804,
+      "delta_ppl_pct": 5.074,
+      "top1": 85.727,
+      "top5": 98.942,
+      "kl_med": 0.03748,
+      "kl_mean": 0.07726,
+      "kl_p95": 0.25378,
+      "quant_s": 7.2
+    },
+    {
+      "name": "GPTQ DualPerm-HiB 3.0b (L13, g128)",
+      "bpw": 3.0625,
+      "ppl": 28.3815,
+      "delta_ppl_pct": 8.125,
+      "top1": 80.59,
+      "top5": 97.835,
+      "kl_med": 0.07344,
+      "kl_mean": 0.14274,
+      "kl_p95": 0.48897,
+      "quant_s": 40.2
+    },
+    {
+      "name": "GPTQ DualPerm-HiB 3.0b (L12, g128)",
+      "bpw": 3.0625,
+      "ppl": 28.7558,
+      "delta_ppl_pct": 9.551,
+      "top1": 80.767,
+      "top5": 97.933,
+      "kl_med": 0.07,
+      "kl_mean": 0.14424,
+      "kl_p95": 0.48543,
+      "quant_s": 18.6
+    },
+    {
+      "name": "GPTQ VoroBW16-Rad 3.0b (0-trellis)",
+      "bpw": 3.0625,
+      "ppl": 29.551,
+      "delta_ppl_pct": 12.581,
+      "top1": 77.611,
+      "top5": 96.906,
+      "kl_med": 0.1029,
+      "kl_mean": 0.1978,
+      "kl_p95": 0.65725,
+      "quant_s": 23.8
+    },
+    {
+      "name": "GPTQ DualPerm-HiB 2.5b (L13, g128)",
+      "bpw": 2.5625,
+      "ppl": 31.6518,
+      "delta_ppl_pct": 20.584,
+      "top1": 74.236,
+      "top5": 95.542,
+      "kl_med": 0.14561,
+      "kl_mean": 0.27742,
+      "kl_p95": 0.96477,
+      "quant_s": 24.4
+    },
+    {
+      "name": "GPTQ DualPerm-HiB 2.0b (L13, g128)",
+      "bpw": 2.0625,
+      "ppl": 38.888,
+      "delta_ppl_pct": 48.152,
+      "top1": 64.702,
+      "top5": 89.867,
+      "kl_med": 0.32849,
+      "kl_mean": 0.56743,
+      "kl_p95": 1.91865,
+      "quant_s": 24.4
+    },
+    {
+      "name": "GPTQ SP-BitForge-SWAR 2.0b (0-LUT!)",
+      "bpw": 2.0625,
+      "ppl": 39.6192,
+      "delta_ppl_pct": 50.938,
+      "top1": 63.803,
+      "top5": 89.078,
+      "kl_med": 0.33069,
+      "kl_mean": 0.57735,
+      "kl_p95": 1.99945,
+      "quant_s": 24.4
+    },
+    {
+      "name": "GPTQ SP-PermTrellis 2.0b (INT8 dot4)",
+      "bpw": 2.0625,
+      "ppl": 40.145,
+      "delta_ppl_pct": 52.941,
+      "top1": 63.472,
+      "top5": 89.151,
+      "kl_med": 0.36588,
+      "kl_mean": 0.60451,
+      "kl_p95": 2.03656,
+      "quant_s": 12.9
+    },
+    {
+      "name": "GPTQ SymPerm4D-2.0b (0-trellis)",
+      "bpw": 2.0625,
+      "ppl": 66.1925,
+      "delta_ppl_pct": 152.175,
+      "top1": 53.229,
+      "top5": 79.691,
+      "kl_med": 0.64253,
+      "kl_mean": 1.09708,
+      "kl_p95": 3.74369,
+      "quant_s": 6.3
+    },
+    {
+      "name": "GPTQ SP-PermTrellis 1.5b (L13, 0-LDS)",
+      "bpw": 1.5625,
+      "ppl": 116.6638,
+      "delta_ppl_pct": 344.456,
+      "top1": 44.484,
+      "top5": 70.212,
+      "kl_med": 1.04163,
+      "kl_mean": 1.6987,
+      "kl_p95": 5.74547,
+      "quant_s": 24.6
+    },
+    {
+      "name": "GPTQ SP-BitForge-SWAR 1.5b (0-LUT!)",
+      "bpw": 1.5625,
+      "ppl": 143.5205,
+      "delta_ppl_pct": 446.772,
+      "top1": 41.353,
+      "top5": 66.915,
+      "kl_med": 1.17715,
+      "kl_mean": 1.94414,
+      "kl_p95": 6.581,
+      "quant_s": 24.6
+    },
+    {
+      "name": "GPTQ SP-PermTrellis 1.25b (L13 V4)",
+      "bpw": 1.3125,
+      "ppl": 1703.3188,
+      "delta_ppl_pct": 6389.155,
+      "top1": 22.505,
+      "top5": 40.338,
+      "kl_med": 2.81773,
+      "kl_mean": 4.32557,
+      "kl_p95": 12.94697,
+      "quant_s": 15.7
+    },
+    {
+      "name": "GPTQ SP-PermTrellis 1.00b (1-LUT HiB)",
+      "bpw": 1.0625,
+      "ppl": 423052.446,
+      "delta_ppl_pct": 1611608.373,
+      "top1": 2.734,
+      "top5": 8.488,
+      "kl_med": 9.53483,
+      "kl_mean": 9.82505,
+      "kl_p95": 19.68061,
+      "quant_s": 10.0
+    },
+    {
+      "name": "GPTQ Hybrid (Attn DualPerm-4b + MLP 3b)",
+      "bpw": 3.4625,
+      "ppl": 27.9578,
+      "delta_ppl_pct": 6.511,
+      "top1": 83.421,
+      "top5": 98.459,
+      "kl_med": 0.04881,
+      "kl_mean": 0.10251,
+      "kl_p95": 0.35908,
+      "quant_s": 40.1
+    },
+    {
+      "name": "GPTQ Hybrid (Attn DualPerm-3b + MLP SWAR-2b)",
+      "bpw": 2.4625,
+      "ppl": 35.0613,
+      "delta_ppl_pct": 33.573,
+      "top1": 69.19,
+      "top5": 93.065,
+      "kl_med": 0.20519,
+      "kl_mean": 0.39833,
+      "kl_p95": 1.43668,
+      "quant_s": 30.7
+    },
+    {
+      "name": "GPTQ Hybrid (0-Trellis BW16 4b/3b)",
+      "bpw": 3.4625,
+      "ppl": 28.5373,
+      "delta_ppl_pct": 8.719,
+      "top1": 80.987,
+      "top5": 98.116,
+      "kl_med": 0.06386,
+      "kl_mean": 0.13748,
+      "kl_p95": 0.47745,
+      "quant_s": 23.6
+    }
+  ],
+  "hv_viterbi_study": [
+    {
+      "name": "DualPerm 3.0b: Raw RTN (Unweighted)",
+      "bpw": 3.0625,
+      "ppl": 83.161,
+      "delta_ppl_pct": 216.82,
+      "top1": 50.8,
+      "kl_med": 0.7525,
+      "quant_s": 13.9
+    },
+    {
+      "name": "DualPerm 3.0b: Raw HV-Viterbi (imatrix)",
+      "bpw": 3.0625,
+      "ppl": 47.504,
+      "delta_ppl_pct": 80.98,
+      "top1": 61.42,
+      "kl_med": 0.3344,
+      "quant_s": 13.9
+    },
+    {
+      "name": "DualPerm 2.0b: Raw RTN (Unweighted)",
+      "bpw": 2.0625,
+      "ppl": 44687.082,
+      "delta_ppl_pct": 170144.95,
+      "top1": 4.42,
+      "kl_med": 6.6857,
+      "quant_s": 7.0
+    },
+    {
+      "name": "DualPerm 2.0b: Raw HV-Viterbi (imatrix)",
+      "bpw": 2.0625,
+      "ppl": 126.577,
+      "delta_ppl_pct": 382.22,
+      "top1": 42.02,
+      "kl_med": 1.1569,
+      "quant_s": 7.0
+    },
+    {
+      "name": "SP-Perm 1.5b: Raw RTN (Unweighted)",
+      "bpw": 1.5625,
+      "ppl": 5280087.6,
+      "delta_ppl_pct": 20115518.1,
+      "top1": 0.02,
+      "kl_med": 11.657,
+      "quant_s": 7.1
+    },
+    {
+      "name": "SP-Perm 1.5b: Raw HV-Viterbi (imatrix)",
+      "bpw": 1.5625,
+      "ppl": 3716.173,
+      "delta_ppl_pct": 14057.55,
+      "top1": 11.66,
+      "kl_med": 4.1566,
+      "quant_s": 7.1
+    },
+    {
+      "name": "DualPerm 4.0b: SW+GPTQ (Unweighted)",
+      "bpw": 4.0625,
+      "ppl": 26.743,
+      "delta_ppl_pct": 1.88,
+      "top1": 88.83,
+      "kl_med": 0.0212,
+      "quant_s": 19.4
+    },
+    {
+      "name": "DualPerm 4.0b: SW+GPTQ+HV-Viterbi",
+      "bpw": 4.0625,
+      "ppl": 26.432,
+      "delta_ppl_pct": 0.7,
+      "top1": 88.2,
+      "kl_med": 0.0216,
+      "quant_s": 19.3
+    },
+    {
+      "name": "DualPerm 3.0b: SW+RTN (Unweighted)",
+      "bpw": 3.0625,
+      "ppl": 33.188,
+      "delta_ppl_pct": 26.44,
+      "top1": 74.84,
+      "kl_med": 0.1256,
+      "quant_s": 15.3
+    },
+    {
+      "name": "DualPerm 3.0b: SW+HV-Viterbi",
+      "bpw": 3.0625,
+      "ppl": 31.65,
+      "delta_ppl_pct": 20.58,
+      "top1": 75.86,
+      "kl_med": 0.1267,
+      "quant_s": 15.3
+    },
+    {
+      "name": "DualPerm 3.0b: SW+GPTQ+HV-Viterbi",
+      "bpw": 3.0625,
+      "ppl": 28.199,
+      "delta_ppl_pct": 7.43,
+      "top1": 80.63,
+      "kl_med": 0.0756,
+      "quant_s": 19.5
+    },
+    {
+      "name": "DualPerm 2.0b: SW+RTN (Unweighted)",
+      "bpw": 2.0625,
+      "ppl": 81.429,
+      "delta_ppl_pct": 210.22,
+      "top1": 49.27,
+      "kl_med": 0.8189,
+      "quant_s": 8.3
+    },
+    {
+      "name": "DualPerm 2.0b: SW+HV-Viterbi",
+      "bpw": 2.0625,
+      "ppl": 65.531,
+      "delta_ppl_pct": 149.65,
+      "top1": 52.21,
+      "kl_med": 0.6969,
+      "quant_s": 8.3
+    },
+    {
+      "name": "DualPerm 2.0b: SW+GPTQ+HV-Viterbi",
+      "bpw": 2.0625,
+      "ppl": 41.402,
+      "delta_ppl_pct": 57.73,
+      "top1": 63.48,
+      "kl_med": 0.3378,
+      "quant_s": 12.5
+    },
+    {
+      "name": "SP-Perm 1.5b: SW+GPTQ+HV-Viterbi",
+      "bpw": 1.5625,
+      "ppl": 141.975,
+      "delta_ppl_pct": 440.88,
+      "top1": 44.17,
+      "kl_med": 1.0564,
+      "quant_s": 12.7
+    }
+  ]
+}

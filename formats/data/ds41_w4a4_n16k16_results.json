@@ -1,0 +1,1117 @@
+{
+  "microbenchmarks": {
+    "w4_n16k16_1pass_ob": {
+      "b_pf_q4k_ref": 5503.065,
+      "b_pf_n16_128x128": 2628.611,
+      "b_pf_n16_64x128": 2547.018,
+      "b_pf_n16_128x64": 2770.923,
+      "b_ver_t6_q4k_ref": 172.296,
+      "b_ver_t6_n16_4w": 129.932,
+      "b_ver_t6_n16_8w": 142.033,
+      "b_dec_t1_q4k_ref": 108.406,
+      "b_dec_t1_n16_ks1": 143.717,
+      "b_dec_t1_n16_ks4": 107.498
+    },
+    "w4_hilo_ob": {
+      "b_pf_joint": 4877.54,
+      "b_pf_seq": 4638.493,
+      "b_quant_pf": 249.453,
+      "b_ver_t6": 138.906,
+      "b_dec_t1": 101.802
+    },
+    "q4k_n16k16_ob": {
+      "b_q4k_pf_1p": 5769.693,
+      "b_q4k_pf_hilo": 8566.285,
+      "b_q4k_ver_t6": 228.813,
+      "b_q4k_dec_t1": 152.886,
+      "b_q4k_quant_pf": 257.929
+    },
+    "moe_w4a4_b4": {
+      "b_moe_fp16": 14433.374,
+      "b_moe_w8a8": 13476.004,
+      "b_moe_w4a4": 10516.144,
+      "b_moe_w4hilo": 16284.234
+    },
+    "moe_w4a4_b2_384exp": {
+      "b_fp16_b2": 21468.946,
+      "b_w8_80_b2": 21256.587,
+      "b_w8_120_b2": 21320.089,
+      "b_w4_80_b2": 14803.26,
+      "b_w4_120_b2": 14604.653,
+      "b_w4_g256_b2": 15256.126
+    }
+  },
+  "live_551b_arms": {
+    "w4a4_dense": {
+      "pf": {
+        "arm": "w4a4_dense",
+        "results": [
+          {
+            "label": "2K",
+            "ptok": 2578,
+            "cached": 0,
+            "wall_s": 3.061,
+            "tok_s": 842.3
+          },
+          {
+            "label": "4K",
+            "ptok": 5294,
+            "cached": 0,
+            "wall_s": 4.74,
+            "tok_s": 1116.9
+          },
+          {
+            "label": "8K",
+            "ptok": 10726,
+            "cached": 0,
+            "wall_s": 8.678,
+            "tok_s": 1236.1
+          },
+          {
+            "label": "12K",
+            "ptok": 16158,
+            "cached": 0,
+            "wall_s": 12.979,
+            "tok_s": 1244.9
+          }
+        ]
+      },
+      "d5": {
+        "arm": "w4a4_dense_d5",
+        "mode": "d5",
+        "model_id": "Quat3rnion/deepseek-v41-flash",
+        "speed_runs": [
+          {
+            "prompt_tokens": 62,
+            "completion_tokens": 256,
+            "ttft_s": 0.346,
+            "gen_s": 8.912,
+            "wall_s": 9.257,
+            "decode_tok_s": 28.61,
+            "decode_ms_tok": 34.95,
+            "wall_tok_s": 27.65,
+            "prefill_tok_s": 179.4,
+            "label": "coding",
+            "preview": "We need answer code implementation. Need clean well-commented Python LRU cache doubly linked list + hash map O(1). Need decide API. Could implement class LRUCache with capacity, ge"
+          },
+          {
+            "prompt_tokens": 60,
+            "completion_tokens": 256,
+            "ttft_s": 0.333,
+            "gen_s": 8.21,
+            "wall_s": 8.543,
+            "decode_tok_s": 31.06,
+            "decode_ms_tok": 32.2,
+            "wall_tok_s": 29.96,
+            "prefill_tok_s": 180.0,
+            "label": "reasoning",
+            "preview": "We need answer. Need explain halting problem undecidable via diagonalization proof step by step, and discuss two practical implications for compiler static analysis. Need be accura"
+          },
+          {
+            "prompt_tokens": 63,
+            "completion_tokens": 256,
+            "ttft_s": 0.336,
+            "gen_s": 9.984,
+            "wall_s": 10.321,
+            "decode_tok_s": 25.54,
+            "decode_ms_tok": 39.15,
+            "wall_tok_s": 24.8,
+            "prefill_tok_s": 187.3,
+            "label": "prose",
+            "preview": "We need answer concise technical overview. Need cover MoE LLMs balance active parameter count, memory bandwidth, routing load balancing on unified-memory GPUs. Need likely discuss "
+          }
+        ],
+        "mean_decode_tok_s": 28.4,
+        "mean_decode_ms_tok": 35.43,
+        "mean_wall_tok_s": 27.47,
+        "prefill_run": {
+          "prompt_tokens": 1004,
+          "completion_tokens": 32,
+          "ttft_s": 1.106,
+          "gen_s": 0.86,
+          "wall_s": 1.966,
+          "decode_tok_s": 36.03,
+          "decode_ms_tok": 27.76,
+          "wall_tok_s": 16.27,
+          "prefill_tok_s": 907.8,
+          "answer": "The user has repeated the same paragraph many times, then asks to summarize the core hardware bottleneck in one crisp sentence. The content: autoregressive token generation on unified"
+        }
+      },
+      "d0": {
+        "arm": "w4a4_dense_d0",
+        "mode": "d0",
+        "model_id": "Quat3rnion/deepseek-v41-flash",
+        "speed_runs": [
+          {
+            "prompt_tokens": 62,
+            "completion_tokens": 128,
+            "ttft_s": 0.336,
+            "gen_s": 4.558,
+            "wall_s": 4.894,
+            "decode_tok_s": 27.86,
+            "decode_ms_tok": 35.89,
+            "wall_tok_s": 26.15,
+            "prefill_tok_s": 184.4,
+            "label": "coding",
+            "preview": "We need answer code implementation clean commented Python LRU cache doubly linked list + hash map O(1). Need likely provide class LRUCache with Node class, dict mapping keys to nod"
+          },
+          {
+            "prompt_tokens": 60,
+            "completion_tokens": 128,
+            "ttft_s": 0.334,
+            "gen_s": 4.495,
+            "wall_s": 4.829,
+            "decode_tok_s": 28.25,
+            "decode_ms_tok": 35.39,
+            "wall_tok_s": 26.51,
+            "prefill_tok_s": 179.5,
+            "label": "reasoning",
+            "preview": "We need answer. Need explain step by step halting problem undecidable diagonalization proof, and discuss two practical implications for compiler static analysis. Need be clear. Nee"
+          },
+          {
+            "prompt_tokens": 63,
+            "completion_tokens": 128,
+            "ttft_s": 0.332,
+            "gen_s": 4.479,
+            "wall_s": 4.811,
+            "decode_tok_s": 28.35,
+            "decode_ms_tok": 35.27,
+            "wall_tok_s": 26.6,
+            "prefill_tok_s": 189.8,
+            "label": "prose",
+            "preview": "We need answer concise technical overview. Need cover MoE LLMs balancing active parameter count, memory bandwidth, routing load balancing on unified-memory GPUs. Unified-memory GPU"
+          }
+        ],
+        "mean_decode_tok_s": 28.15,
+        "mean_decode_ms_tok": 35.52,
+        "mean_wall_tok_s": 26.42,
+        "prefill_run": {
+          "prompt_tokens": 1004,
+          "completion_tokens": 32,
+          "ttft_s": 1.871,
+          "gen_s": 1.102,
+          "wall_s": 2.973,
+          "decode_tok_s": 28.14,
+          "decode_ms_tok": 35.54,
+          "wall_tok_s": 10.76,
+          "prefill_tok_s": 536.5,
+          "answer": "The user has repeated the same paragraph many times, then asks to summarize the core hardware bottleneck in one crisp sentence. The content is about memory-bandwidth bound autore"
+        },
+        "quality_tasks": [
+          {
+            "id": "gsm8k_1",
+            "expected": "168",
+            "passed": true,
+            "content": "Step 1: Add the croissants made in the morning and afternoon: 48 + 36 = 84 croissants.\nStep 2: Divide by 6 to find the number of boxes packed: 84 \u00f7 6 = 14 boxes.\nStep 3: Subtract the 2 unsold boxes from the total boxes: 14 \u2212 2 = 12 boxes sold.\nStep 4: Multiply the number of sold boxes by the price per box: 12 \u00d7 $14 = $168.\n\nFINAL: 168",
+            "reasoning_tail": "\"They pack them into boxes of 6 and sell each box for $14. If 2 boxes are unsold, how much money did bakery make?\" Total boxes 14, unsold 2, sold 12, revenue 168. Step-by-step concise. End FINAL: 168."
+          },
+          {
+            "id": "gsm8k_2",
+            "expected": "4",
+            "passed": true,
+            "content": "Step-by-step:\n\n1. The first train travels at 60 mph for 2 hours before the faster train departs.\n   Distance covered by the first train during those 2 hours:\n   \\(60 \\times 2 = 120\\) miles.\n\n2. When the faster train departs, the gap between the trains is 120 miles.\n\n3. The faster train travels at 90 mph, while the first train travels at 60 mph.\n   Relative speed (how fast the gap closes):\n   \\(90 ",
+            "reasoning_tail": "eed 30 mph. Catch-up distance gap 120 miles / 30 mph = 4 hours after faster departs. Need step by step and final number. Could mention equations. End FINAL: 4. Ensure wording. Let's formulate concise."
+          },
+          {
+            "id": "gsm8k_3",
+            "expected": "152",
+            "passed": true,
+            "content": "Let the width be \\(w\\) cm. Then the length is \\(2w+3\\) cm.\n\nPerimeter equation:\n\\[\n2(w + (2w+3)) = 54\n\\]\n\\[\n2(3w+3)=54 \\Rightarrow 3w+3=27 \\Rightarrow 3w=24 \\Rightarrow w=8\n\\]\n\nSo width \\(=8\\) cm, and length \\(=2(8)+3=19\\) cm.\n\nArea:\n\\[\n8 \\times 19 = 152 \\text{ cm}^2\n\\]\n\nFINAL: 152",
+            "reasoning_tail": "width w, length l = 2w+3. Perimeter 2(l+w)=54 => l+w=27. Substitute 2w+3+w=27 =>3w+3=27 =>3w=24 =>w=8. l=19. Area=152. Need final format. Let's ensure wording. Could mention equations. End FINAL: 152."
+          },
+          {
+            "id": "logic_1",
+            "expected": "Mixed",
+            "passed": true,
+            "content": "Pick from the box labeled **Mixed**: since every label is wrong, it contains only apples or oranges, and the fruit you draw reveals which pure fruit box it is, allowing you to deduce the other two boxes.\n\nFINAL: Mixed",
+            "reasoning_tail": "k from the box labeled 'Mixed'; it cannot actually be mixed, so the fruit reveals whether it is apples-only or oranges-only, allowing deduction of the other two. FINAL: Mixed.\" Need no extra? concise."
+          },
+          {
+            "id": "code_1",
+            "expected": "41",
+            "passed": true,
+            "content": "41\nFINAL: 41",
+            "reasoning_tail": "number>. So answer likely \"41\\nFINAL: 41\". Ensure exact integer output of snippet means print output is 41. End with FINAL: <number>. Could say FINAL: 41. Need maybe no extra. Let's formulate concise."
+          },
+          {
+            "id": "science_1",
+            "expected": "4096",
+            "passed": false,
+            "content": "",
+            "reasoning_tail": "n levels? There are 4 levels per state? Let me recall.\n\nTCQ uses a trellis code with rate 1/2? Each input bit selects one of two quantization levels? There are 4 levels per state? Let me recall.\n\nTCQ:"
+          }
+        ],
+        "quality_score": "5/6"
+      },
+      "tf_logprobs_vs_ref_q4k": {
+        "n_steps": 80,
+        "delta_ppl_pct": 19.04,
+        "top1_pct": 72.5,
+        "top5_pct": 100.0,
+        "kl_med": 0.1334,
+        "kl_mean": 0.163,
+        "kl_p95": 0.4409
+      }
+    },
+    "w4a4_hilo": {
+      "pf": {
+        "arm": "w4a4_hilo",
+        "results": [
+          {
+            "label": "2K",
+            "ptok": 2578,
+            "cached": 0,
+            "wall_s": 4.352,
+            "tok_s": 592.3
+          },
+          {
+            "label": "4K",
+            "ptok": 5294,
+            "cached": 0,
+            "wall_s": 5.159,
+            "tok_s": 1026.2
+          },
+          {
+            "label": "8K",
+            "ptok": 10726,
+            "cached": 0,
+            "wall_s": 9.381,
+            "tok_s": 1143.4
+          },
+          {
+            "label": "12K",
+            "ptok": 16158,
+            "cached": 0,
+            "wall_s": 13.939,
+            "tok_s": 1159.2
+          }
+        ]
+      },
+      "d5": {
+        "arm": "w4a4_hilo_d5",
+        "mode": "d5",
+        "model_id": "Quat3rnion/deepseek-v41-flash",
+        "speed_runs": [
+          {
+            "prompt_tokens": 62,
+            "completion_tokens": 256,
+            "ttft_s": 0.366,
+            "gen_s": 7.324,
+            "wall_s": 7.689,
+            "decode_tok_s": 34.82,
+            "decode_ms_tok": 28.72,
+            "wall_tok_s": 33.29,
+            "prefill_tok_s": 169.5,
+            "label": "coding",
+            "preview": "We need answer code implementation. Need clean well-commented Python LRU cache doubly linked list hash map O(1). Need decide API. Could implement class LRUCache with capacity, get("
+          },
+          {
+            "prompt_tokens": 60,
+            "completion_tokens": 256,
+            "ttft_s": 0.356,
+            "gen_s": 9.629,
+            "wall_s": 9.985,
+            "decode_tok_s": 26.48,
+            "decode_ms_tok": 37.76,
+            "wall_tok_s": 25.64,
+            "prefill_tok_s": 168.7,
+            "label": "reasoning",
+            "preview": "We need answer. Need explain step by step diagonalization proof halting problem undecidable, clear. Then discuss two practical implications for compiler static analysis. Need likel"
+          },
+          {
+            "prompt_tokens": 63,
+            "completion_tokens": 256,
+            "ttft_s": 0.357,
+            "gen_s": 9.732,
+            "wall_s": 10.089,
+            "decode_tok_s": 26.2,
+            "decode_ms_tok": 38.16,
+            "wall_tok_s": 25.38,
+            "prefill_tok_s": 176.6,
+            "label": "prose",
+            "preview": "We need answer concise technical overview. Need cover MoE LLMs balancing active parameter count, memory bandwidth, routing load balancing on unified-memory GPUs. Unified-memory GPU"
+          }
+        ],
+        "mean_decode_tok_s": 29.17,
+        "mean_decode_ms_tok": 34.88,
+        "mean_wall_tok_s": 28.1,
+        "prefill_run": {
+          "prompt_tokens": 1004,
+          "completion_tokens": 32,
+          "ttft_s": 1.197,
+          "gen_s": 0.964,
+          "wall_s": 2.161,
+          "decode_tok_s": 32.15,
+          "decode_ms_tok": 31.11,
+          "wall_tok_s": 14.8,
+          "prefill_tok_s": 838.6,
+          "answer": "The user has repeated the same paragraph many times, then asks to summarize the core hardware bottleneck in one crisp sentence. The core bottleneck: autoregressive token generation on"
+        }
+      },
+      "d0": {
+        "arm": "w4a4_hilo_d0",
+        "mode": "d0",
+        "model_id": "Quat3rnion/deepseek-v41-flash",
+        "speed_runs": [
+          {
+            "prompt_tokens": 62,
+            "completion_tokens": 128,
+            "ttft_s": 0.352,
+            "gen_s": 4.539,
+            "wall_s": 4.89,
+            "decode_tok_s": 27.98,
+            "decode_ms_tok": 35.74,
+            "wall_tok_s": 26.17,
+            "prefill_tok_s": 176.4,
+            "label": "coding",
+            "preview": "We need answer code implementation. Need clean well-commented Python LRU cache doubly linked list hash map O(1). Need decide API. Could implement class LRUCache with capacity, get("
+          },
+          {
+            "prompt_tokens": 60,
+            "completion_tokens": 128,
+            "ttft_s": 0.35,
+            "gen_s": 4.59,
+            "wall_s": 4.94,
+            "decode_tok_s": 27.67,
+            "decode_ms_tok": 36.14,
+            "wall_tok_s": 25.91,
+            "prefill_tok_s": 171.3,
+            "label": "reasoning",
+            "preview": "We need answer. Need explain step by step diagonalization proof halting problem undecidable, clear. Then discuss two practical implications for compiler static analysis. Need likel"
+          },
+          {
+            "prompt_tokens": 63,
+            "completion_tokens": 128,
+            "ttft_s": 0.35,
+            "gen_s": 4.536,
+            "wall_s": 4.886,
+            "decode_tok_s": 28.0,
+            "decode_ms_tok": 35.72,
+            "wall_tok_s": 26.2,
+            "prefill_tok_s": 180.0,
+            "label": "prose",
+            "preview": "We need answer concise technical overview. Need cover MoE LLMs balance active parameter count, memory bandwidth, routing load balancing on unified-memory GPUs. Unified-memory GPUs "
+          }
+        ],
+        "mean_decode_tok_s": 27.88,
+        "mean_decode_ms_tok": 35.87,
+        "mean_wall_tok_s": 26.09,
+        "prefill_run": {
+          "prompt_tokens": 1004,
+          "completion_tokens": 32,
+          "ttft_s": 1.146,
+          "gen_s": 1.102,
+          "wall_s": 2.248,
+          "decode_tok_s": 28.12,
+          "decode_ms_tok": 35.56,
+          "wall_tok_s": 14.23,
+          "prefill_tok_s": 876.1,
+          "answer": "The user has repeated the same paragraph many times, then asks to summarize the core hardware bottleneck in one crisp sentence. The core bottleneck: autoregressive token generation on"
+        },
+        "quality_tasks": [
+          {
+            "id": "gsm8k_1",
+            "expected": "168",
+            "passed": true,
+            "content": "Step 1: Total croissants made = 48 + 36 = 84.\nStep 2: Number of boxes packed = 84 \u00f7 6 = 14 boxes.\nStep 3: Boxes sold = 14 \u2212 2 unsold = 12 boxes.\nStep 4: Money made = 12 \u00d7 $14 = $168.\n\nFINAL: 168",
+            "reasoning_tail": "ts afternoon 36 total 84. Pack boxes of 6 => 84/6=14 boxes. Sell each box $14. If 2 boxes unsold => sold 12 boxes. Revenue 12*14=168. Need answer. Ensure final format. Could mention steps. FINAL: 168."
+          },
+          {
+            "id": "gsm8k_2",
+            "expected": "4",
+            "passed": true,
+            "content": "Step 1: The first train travels for 2 hours before the faster train starts, covering \\(60 \\times 2 = 120\\) miles.\n\nStep 2: When the faster train departs, the distance gap between the trains is 120 miles.\n\nStep 3: The faster train closes the gap at a relative speed of \\(90 - 60 = 30\\) mph.\n\nStep 4: Catch-up time after the faster train departs is \\(120 \\div 30 = 4\\) hours.\n\nFINAL: 4",
+            "reasoning_tail": "0 / 30 = 4 hours. Need maybe wording \"hours after faster train departs\". Answer 4. Need step-by-step and end FINAL: <number>. Could mention equations. Ensure final exact format. Let's produce concise."
+          },
+          {
+            "id": "gsm8k_3",
+            "expected": "152",
+            "passed": true,
+            "content": "Let the width be \\(w\\) cm. Then the length is \\(2w+3\\) cm.\n\nPerimeter equation:\n\\[\n2(w + (2w+3)) = 54\n\\]\n\\[\n2(3w+3)=54 \\Rightarrow 3w+3=27\n\\]\n\\[\n3w=24 \\Rightarrow w=8\n\\]\n\nLength:\n\\[\n2(8)+3=19\\text{ cm}\n\\]\n\nArea:\n\\[\n8 \\times 19 = 152\\text{ cm}^2\n\\]\n\nFINAL: 152",
+            "reasoning_tail": " w, length l = 2w+3. Perimeter 2(l+w)=54 => l+w=27. Substitute 2w+3+w=27 =>3w+3=27 =>3w=24 =>w=8. l=19. Area=152. Need step by step and final. Ensure final format. Could mention equations. FINAL: 152."
+          },
+          {
+            "id": "logic_1",
+            "expected": "Mixed",
+            "passed": true,
+            "content": "",
+            "reasoning_tail": "xed, labeled Oranges Apples, labeled Mixed Oranges. Correct.\n\nSo pick labeled Mixed. Answer concise and end FINAL: Mixed? User says end with FINAL: <word>. Need likely word maybe \"Mixed\". We can say \""
+          },
+          {
+            "id": "code_1",
+            "expected": "41",
+            "passed": true,
+            "content": "41\nFINAL: 41",
+            "reasoning_tail": "; b=7+34=41 => (17,41)\nIter 5: old (17,41): a=41; b=17+82=99 => (41,99)\nReturn a=41. Print 41. Need exact integer output and end FINAL: 41. Ensure maybe snippet print(f(5)) outputs 41. Answer concise."
+          },
+          {
+            "id": "science_1",
+            "expected": "4096",
+            "passed": false,
+            "content": "",
+            "reasoning_tail": " Let me recall specifics.\n\nTCQ: For N-bit TCQ, quantizer has 2^(N+1) output levels, trellis has 2^(N?) states? Actually trellis code rate? TCQ uses rate 1/2 convolutional code? Let me recall specifics"
+          }
+        ],
+        "quality_score": "5/6"
+      },
+      "tf_logprobs_vs_ref_q4k": {
+        "n_steps": 80,
+        "delta_ppl_pct": 11.7,
+        "top1_pct": 77.5,
+        "top5_pct": 100.0,
+        "kl_med": 0.0756,
+        "kl_mean": 0.1172,
+        "kl_p95": 0.2817
+      }
+    },
+    "w4a4_mse_hilo": {
+      "d5": {
+        "arm": "w4a4_mse_hilo_d5",
+        "mode": "d5",
+        "model_id": "Quat3rnion/deepseek-v41-flash",
+        "speed_runs": [
+          {
+            "prompt_tokens": 62,
+            "completion_tokens": 256,
+            "ttft_s": 0.384,
+            "gen_s": 8.107,
+            "wall_s": 8.491,
+            "decode_tok_s": 31.45,
+            "decode_ms_tok": 31.79,
+            "wall_tok_s": 30.15,
+            "prefill_tok_s": 161.5,
+            "label": "coding",
+            "preview": "We need answer code implementation clean commented. Need likely provide Python class LRUCache. Need doubly linked list and hash map O(1). Need decide implementation details. Could "
+          },
+          {
+            "prompt_tokens": 60,
+            "completion_tokens": 256,
+            "ttft_s": 0.362,
+            "gen_s": 9.511,
+            "wall_s": 9.873,
+            "decode_tok_s": 26.81,
+            "decode_ms_tok": 37.3,
+            "wall_tok_s": 25.93,
+            "prefill_tok_s": 165.8,
+            "label": "reasoning",
+            "preview": "We need answer. Need explain step by step diagonalization proof halting problem undecidable, clear. Then discuss two practical implications for compiler static analysis. Need likel"
+          },
+          {
+            "prompt_tokens": 63,
+            "completion_tokens": 256,
+            "ttft_s": 0.359,
+            "gen_s": 8.566,
+            "wall_s": 8.925,
+            "decode_tok_s": 29.77,
+            "decode_ms_tok": 33.59,
+            "wall_tok_s": 28.68,
+            "prefill_tok_s": 175.4,
+            "label": "prose",
+            "preview": "We need answer concise technical overview. Need cover MoE LLMs balancing active parameter count, memory bandwidth, routing load balancing on unified-memory GPUs. Unified-memory GPU"
+          }
+        ],
+        "mean_decode_tok_s": 29.34,
+        "mean_decode_ms_tok": 34.23,
+        "mean_wall_tok_s": 28.25,
+        "prefill_run": {
+          "prompt_tokens": 1004,
+          "completion_tokens": 32,
+          "ttft_s": 1.234,
+          "gen_s": 0.881,
+          "wall_s": 2.115,
+          "decode_tok_s": 35.19,
+          "decode_ms_tok": 28.42,
+          "wall_tok_s": 15.13,
+          "prefill_tok_s": 813.9,
+          "answer": "The user has repeated the same paragraph many times, then asks to summarize the core hardware bottleneck in one crisp sentence. The core bottleneck: autoregressive token generation on"
+        }
+      },
+      "tf_logprobs_vs_ref_q4k": {
+        "n_steps": 80,
+        "delta_ppl_pct": 9.33,
+        "top1_pct": 81.25,
+        "top5_pct": 100.0,
+        "kl_med": 0.0809,
+        "kl_mean": 0.1104,
+        "kl_p95": 0.2914
+      }
+    },
+    "w4a4_hybrid_dense": {
+      "pf": {
+        "arm": "w4a4_hybrid_dense",
+        "results": [
+          {
+            "label": "2K",
+            "ptok": 2659,
+            "cached": 0,
+            "wall_s": 3.329,
+            "tok_s": 798.7
+          },
+          {
+            "label": "4K",
+            "ptok": 5459,
+            "cached": 0,
+            "wall_s": 4.796,
+            "tok_s": 1138.4
+          },
+          {
+            "label": "8K",
+            "ptok": 11059,
+            "cached": 0,
+            "wall_s": 9.023,
+            "tok_s": 1225.6
+          },
+          {
+            "label": "12K",
+            "ptok": 16659,
+            "cached": 0,
+            "wall_s": 13.648,
+            "tok_s": 1220.6
+          }
+        ]
+      },
+      "d5": {
+        "arm": "w4a4_hybrid_dense_d5",
+        "mode": "d5",
+        "model_id": "Quat3rnion/deepseek-v41-flash",
+        "speed_runs": [
+          {
+            "prompt_tokens": 62,
+            "completion_tokens": 256,
+            "ttft_s": 0.349,
+            "gen_s": 9.613,
+            "wall_s": 9.962,
+            "decode_tok_s": 26.53,
+            "decode_ms_tok": 37.7,
+            "wall_tok_s": 25.7,
+            "prefill_tok_s": 177.6,
+            "label": "coding",
+            "preview": "We need answer code implementation clean commented. Need likely provide Python class LRUCache. Need explain maybe code only? User asks write implementation. We should deliver code "
+          },
+          {
+            "prompt_tokens": 60,
+            "completion_tokens": 256,
+            "ttft_s": 0.337,
+            "gen_s": 9.076,
+            "wall_s": 9.413,
+            "decode_tok_s": 28.1,
+            "decode_ms_tok": 35.59,
+            "wall_tok_s": 27.2,
+            "prefill_tok_s": 178.3,
+            "label": "reasoning",
+            "preview": "We need answer. Need explain step by step halting problem undecidable diagonalization proof, practical implications compiler static analysis. Need be accurate. Need perhaps clarify"
+          },
+          {
+            "prompt_tokens": 63,
+            "completion_tokens": 256,
+            "ttft_s": 0.338,
+            "gen_s": 8.638,
+            "wall_s": 8.976,
+            "decode_tok_s": 29.52,
+            "decode_ms_tok": 33.87,
+            "wall_tok_s": 28.52,
+            "prefill_tok_s": 186.3,
+            "label": "prose",
+            "preview": "We need answer concise technical overview. Need cover MoE LLMs balancing active parameter count, memory bandwidth, routing load balancing on unified-memory GPUs. Need likely discus"
+          }
+        ],
+        "mean_decode_tok_s": 28.05,
+        "mean_decode_ms_tok": 35.72,
+        "mean_wall_tok_s": 27.14,
+        "prefill_run": {
+          "prompt_tokens": 1004,
+          "completion_tokens": 32,
+          "ttft_s": 1.119,
+          "gen_s": 0.868,
+          "wall_s": 1.987,
+          "decode_tok_s": 35.7,
+          "decode_ms_tok": 28.01,
+          "wall_tok_s": 16.1,
+          "prefill_tok_s": 897.1,
+          "answer": "The user has repeated the same paragraph many times, then asks to summarize the core hardware bottleneck in one crisp sentence. The core bottleneck: autoregressive token generation on"
+        }
+      },
+      "tf_logprobs_vs_ref_q4k": {
+        "n_steps": 80,
+        "delta_ppl_pct": 24.6,
+        "top1_pct": 75.0,
+        "top5_pct": 100.0,
+        "kl_med": 0.1843,
+        "kl_mean": 0.2191,
+        "kl_p95": 0.6052
+      }
+    },
+    "w4a4_no_qb": {
+      "pf": {
+        "arm": "w4a4_no_qb",
+        "results": [
+          {
+            "label": "2K",
+            "ptok": 2605,
+            "cached": 0,
+            "wall_s": 3.319,
+            "tok_s": 785.0
+          },
+          {
+            "label": "4K",
+            "ptok": 5349,
+            "cached": 0,
+            "wall_s": 4.856,
+            "tok_s": 1101.6
+          },
+          {
+            "label": "8K",
+            "ptok": 10837,
+            "cached": 0,
+            "wall_s": 9.165,
+            "tok_s": 1182.4
+          },
+          {
+            "label": "12K",
+            "ptok": 16325,
+            "cached": 0,
+            "wall_s": 13.257,
+            "tok_s": 1231.4
+          }
+        ]
+      },
+      "d5": {
+        "arm": "w4a4_no_qb_d5",
+        "mode": "d5",
+        "model_id": "Quat3rnion/deepseek-v41-flash",
+        "speed_runs": [
+          {
+            "prompt_tokens": 62,
+            "completion_tokens": 256,
+            "ttft_s": 0.352,
+            "gen_s": 8.081,
+            "wall_s": 8.433,
+            "decode_tok_s": 31.56,
+            "decode_ms_tok": 31.69,
+            "wall_tok_s": 30.36,
+            "prefill_tok_s": 176.0,
+            "label": "coding",
+            "preview": "We need answer code implementation clean commented. Need decide API. LRU cache using doubly linked list and hash map O(1). Python implementation. Need include class LRUCache maybe "
+          },
+          {
+            "prompt_tokens": 60,
+            "completion_tokens": 256,
+            "ttft_s": 0.35,
+            "gen_s": 9.359,
+            "wall_s": 9.709,
+            "decode_tok_s": 27.25,
+            "decode_ms_tok": 36.7,
+            "wall_tok_s": 26.37,
+            "prefill_tok_s": 171.5,
+            "label": "reasoning",
+            "preview": "We need answer. Need explain step by step diagonalization proof halting problem undecidable, and discuss two practical implications for compiler static analysis. Need be accurate. "
+          },
+          {
+            "prompt_tokens": 63,
+            "completion_tokens": 256,
+            "ttft_s": 0.339,
+            "gen_s": 9.182,
+            "wall_s": 9.521,
+            "decode_tok_s": 27.77,
+            "decode_ms_tok": 36.01,
+            "wall_tok_s": 26.89,
+            "prefill_tok_s": 185.7,
+            "label": "prose",
+            "preview": "We need answer concise technical overview. Need discuss MoE LLMs balancing active parameter count, memory bandwidth, routing load balancing on unified-memory GPUs. Unified-memory G"
+          }
+        ],
+        "mean_decode_tok_s": 28.86,
+        "mean_decode_ms_tok": 34.8,
+        "mean_wall_tok_s": 27.87,
+        "prefill_run": {
+          "prompt_tokens": 1004,
+          "completion_tokens": 32,
+          "ttft_s": 1.14,
+          "gen_s": 1.051,
+          "wall_s": 2.19,
+          "decode_tok_s": 29.5,
+          "decode_ms_tok": 33.9,
+          "wall_tok_s": 14.61,
+          "prefill_tok_s": 881.0,
+          "answer": "The user has repeated the same paragraph many times (about 10 times). They want a crisp one-sentence summary of the core hardware bottleneck described.\n\nCore bottleneck"
+        }
+      },
+      "tf_logprobs_vs_ref_q4k": {
+        "n_steps": 80,
+        "delta_ppl_pct": 23.48,
+        "top1_pct": 73.75,
+        "top5_pct": 97.5,
+        "kl_med": 0.1403,
+        "kl_mean": 0.1918,
+        "kl_p95": 0.4759
+      }
+    },
+    "w4a4_gu_only": {
+      "pf": {
+        "arm": "w4a4_gu_only",
+        "results": [
+          {
+            "label": "2K",
+            "ptok": 2605,
+            "cached": 0,
+            "wall_s": 2.919,
+            "tok_s": 892.6
+          },
+          {
+            "label": "4K",
+            "ptok": 5349,
+            "cached": 0,
+            "wall_s": 4.316,
+            "tok_s": 1239.3
+          },
+          {
+            "label": "8K",
+            "ptok": 10837,
+            "cached": 0,
+            "wall_s": 8.151,
+            "tok_s": 1329.5
+          },
+          {
+            "label": "12K",
+            "ptok": 16325,
+            "cached": 0,
+            "wall_s": 11.853,
+            "tok_s": 1377.2
+          }
+        ]
+      },
+      "d5": {
+        "arm": "w4a4_gu_only_d5",
+        "mode": "d5",
+        "model_id": "Quat3rnion/deepseek-v41-flash",
+        "speed_runs": [
+          {
+            "prompt_tokens": 62,
+            "completion_tokens": 256,
+            "ttft_s": 0.315,
+            "gen_s": 8.774,
+            "wall_s": 9.089,
+            "decode_tok_s": 29.06,
+            "decode_ms_tok": 34.41,
+            "wall_tok_s": 28.17,
+            "prefill_tok_s": 197.1,
+            "label": "coding",
+            "preview": "We need answer code implementation clean commented. Need decide API. LRU cache using doubly linked list and hash map O(1) get/put. Python implementation. Need include capacity, get"
+          },
+          {
+            "prompt_tokens": 60,
+            "completion_tokens": 256,
+            "ttft_s": 0.307,
+            "gen_s": 9.471,
+            "wall_s": 9.777,
+            "decode_tok_s": 26.93,
+            "decode_ms_tok": 37.14,
+            "wall_tok_s": 26.18,
+            "prefill_tok_s": 195.6,
+            "label": "reasoning",
+            "preview": "We need answer. Need explain step by step halting problem undecidable using clear diagonalization proof, discuss two practical implications for compiler static analysis. Need be ac"
+          },
+          {
+            "prompt_tokens": 63,
+            "completion_tokens": 256,
+            "ttft_s": 0.309,
+            "gen_s": 8.335,
+            "wall_s": 8.644,
+            "decode_tok_s": 30.59,
+            "decode_ms_tok": 32.69,
+            "wall_tok_s": 29.61,
+            "prefill_tok_s": 203.6,
+            "label": "prose",
+            "preview": "We need answer concise technical overview. Need cover MoE LLMs balancing active parameter count, memory bandwidth, routing load balancing on unified-memory GPUs. Need likely discus"
+          }
+        ],
+        "mean_decode_tok_s": 28.86,
+        "mean_decode_ms_tok": 34.75,
+        "mean_wall_tok_s": 27.99,
+        "prefill_run": {
+          "prompt_tokens": 1004,
+          "completion_tokens": 32,
+          "ttft_s": 1.014,
+          "gen_s": 0.852,
+          "wall_s": 1.866,
+          "decode_tok_s": 36.36,
+          "decode_ms_tok": 27.5,
+          "wall_tok_s": 17.15,
+          "prefill_tok_s": 990.5,
+          "answer": "The user has repeated the same paragraph many times, then asks to summarize the core hardware bottleneck in one crisp sentence. The core bottleneck: autoregressive token generation on"
+        }
+      },
+      "tf_logprobs_vs_ref_q4k": {
+        "n_steps": 80,
+        "delta_ppl_pct": 33.14,
+        "top1_pct": 71.25,
+        "top5_pct": 98.75,
+        "kl_med": 0.1732,
+        "kl_mean": 0.2584,
+        "kl_p95": 0.6175
+      }
+    },
+    "w4a4_moe_turbo": {
+      "pf": {
+        "arm": "w4a4_moe_turbo",
+        "results": [
+          {
+            "label": "2K",
+            "ptok": 2659,
+            "cached": 0,
+            "wall_s": 3.696,
+            "tok_s": 719.3
+          },
+          {
+            "label": "4K",
+            "ptok": 5459,
+            "cached": 0,
+            "wall_s": 4.023,
+            "tok_s": 1356.9
+          },
+          {
+            "label": "8K",
+            "ptok": 11059,
+            "cached": 0,
+            "wall_s": 7.424,
+            "tok_s": 1489.7
+          },
+          {
+            "label": "12K",
+            "ptok": 16659,
+            "cached": 0,
+            "wall_s": 11.418,
+            "tok_s": 1459.0
+          }
+        ]
+      },
+      "d5": {
+        "arm": "w4a4_moe_turbo_d5",
+        "mode": "d5",
+        "model_id": "Quat3rnion/deepseek-v41-flash",
+        "speed_runs": [
+          {
+            "prompt_tokens": 62,
+            "completion_tokens": 256,
+            "ttft_s": 0.293,
+            "gen_s": 7.772,
+            "wall_s": 8.065,
+            "decode_tok_s": 32.81,
+            "decode_ms_tok": 30.48,
+            "wall_tok_s": 31.74,
+            "prefill_tok_s": 211.5,
+            "label": "coding",
+            "preview": "We need answer code implementation. Need clean well-commented Python LRU cache doubly linked list + hash map O(1) get/put. Need decide API. Typical LeetCode LRUCache with capacity,"
+          },
+          {
+            "prompt_tokens": 60,
+            "completion_tokens": 256,
+            "ttft_s": 0.281,
+            "gen_s": 9.215,
+            "wall_s": 9.496,
+            "decode_tok_s": 27.67,
+            "decode_ms_tok": 36.14,
+            "wall_tok_s": 26.96,
+            "prefill_tok_s": 213.8,
+            "label": "reasoning",
+            "preview": "We need answer. Need explain halting problem undecidable via diagonalization proof step by step. Discuss two practical implications for compiler static analysis. Need be accurate. "
+          },
+          {
+            "prompt_tokens": 63,
+            "completion_tokens": 256,
+            "ttft_s": 0.28,
+            "gen_s": 8.201,
+            "wall_s": 8.481,
+            "decode_tok_s": 31.09,
+            "decode_ms_tok": 32.16,
+            "wall_tok_s": 30.19,
+            "prefill_tok_s": 225.3,
+            "label": "prose",
+            "preview": "We need answer concise technical overview. Need discuss MoE LLMs balancing active parameter count, memory bandwidth, routing load balancing on unified-memory GPUs. Need likely conc"
+          }
+        ],
+        "mean_decode_tok_s": 30.52,
+        "mean_decode_ms_tok": 32.93,
+        "mean_wall_tok_s": 29.63,
+        "prefill_run": {
+          "prompt_tokens": 1004,
+          "completion_tokens": 32,
+          "ttft_s": 0.939,
+          "gen_s": 1.006,
+          "wall_s": 1.945,
+          "decode_tok_s": 30.81,
+          "decode_ms_tok": 32.46,
+          "wall_tok_s": 16.45,
+          "prefill_tok_s": 1069.8,
+          "answer": "The user has repeated the same paragraph many times, then asks to summarize the core hardware bottleneck in one crisp sentence. The core bottleneck: autoregressive token generation on"
+        }
+      },
+      "d0": {
+        "arm": "w4a4_moe_turbo_d0",
+        "mode": "d0",
+        "model_id": "Quat3rnion/deepseek-v41-flash",
+        "speed_runs": [
+          {
+            "prompt_tokens": 62,
+            "completion_tokens": 128,
+            "ttft_s": 0.275,
+            "gen_s": 4.56,
+            "wall_s": 4.835,
+            "decode_tok_s": 27.85,
+            "decode_ms_tok": 35.91,
+            "wall_tok_s": 26.47,
+            "prefill_tok_s": 225.5,
+            "label": "coding",
+            "preview": "We need answer code implementation. Need clean well-commented Python LRU cache doubly linked list + hash map O(1) get/put. Need decide API. Typical LeetCode LRUCache with capacity,"
+          },
+          {
+            "prompt_tokens": 60,
+            "completion_tokens": 128,
+            "ttft_s": 0.272,
+            "gen_s": 4.532,
+            "wall_s": 4.805,
+            "decode_tok_s": 28.02,
+            "decode_ms_tok": 35.69,
+            "wall_tok_s": 26.64,
+            "prefill_tok_s": 220.3,
+            "label": "reasoning",
+            "preview": "We need answer. Need explain halting problem undecidable via diagonalization proof step by step. Discuss two practical implications for compiler static analysis. Need clarity. Need"
+          },
+          {
+            "prompt_tokens": 63,
+            "completion_tokens": 128,
+            "ttft_s": 0.273,
+            "gen_s": 4.591,
+            "wall_s": 4.864,
+            "decode_tok_s": 27.66,
+            "decode_ms_tok": 36.15,
+            "wall_tok_s": 26.32,
+            "prefill_tok_s": 231.1,
+            "label": "prose",
+            "preview": "We need answer concise technical overview. Need discuss MoE LLMs balancing active parameter count, memory bandwidth, routing load balancing on unified-memory GPUs. Need likely conc"
+          }
+        ],
+        "mean_decode_tok_s": 27.84,
+        "mean_decode_ms_tok": 35.92,
+        "mean_wall_tok_s": 26.48,
+        "prefill_run": {
+          "prompt_tokens": 1004,
+          "completion_tokens": 32,
+          "ttft_s": 1.019,
+          "gen_s": 1.099,
+          "wall_s": 2.118,
+          "decode_tok_s": 28.2,
+          "decode_ms_tok": 35.46,
+          "wall_tok_s": 15.11,
+          "prefill_tok_s": 985.6,
+          "answer": "The user has repeated the same paragraph many times, then asks to summarize the core hardware bottleneck in one crisp sentence. The core bottleneck: autoregressive token generation on"
+        },
+        "quality_tasks": [
+          {
+            "id": "gsm8k_1",
+            "expected": "168",
+            "passed": true,
+            "content": "Step 1: Total croissants made = 48 + 36 = 84.\nStep 2: Number of boxes packed = 84 \u00f7 6 = 14 boxes.\nStep 3: If 2 boxes are unsold, boxes sold = 14 \u2212 2 = 12 boxes.\nStep 4: Money made = 12 boxes \u00d7 $14 per box = $168.\n\nFINAL: 168",
+            "reasoning_tail": "14. If 2 boxes unsold, sold boxes =14-2=12. Revenue 12*14=$168. Need final number likely 168. Need show steps. Ensure wording. Could mention total croissants, boxes, unsold, sold, revenue. Final: 168."
+          },
+          {
+            "id": "gsm8k_2",
+            "expected": "4",
+            "passed": true,
+            "content": "Step 1: Determine the distance the first train covers before the faster train starts.\n- First train speed = 60 mph.\n- It travels for 2 hours before the faster train departs.\n- Distance = 60 \u00d7 2 = 120 miles.\n\nStep 2: Determine the relative speed between the trains.\n- Faster train speed = 90 mph.\n- First train speed = 60 mph.\n- Relative speed = 90 \u2212 60 = 30 mph.\n\nStep 3: Calculate the time needed fo",
+            "reasoning_tail": "-by-step and end FINAL: <number>. Could mention equations. Ensure final format exactly FINAL: 4 maybe number. User says end with 'FINAL: <number>'. Need likely \"FINAL: 4\". Let's produce concise steps."
+          },
+          {
+            "id": "gsm8k_3",
+            "expected": "152",
+            "passed": true,
+            "content": "Let the width be \\(w\\) cm. The length is \\(3\\) cm more than twice the width, so:\n\n\\[\nl = 2w + 3\n\\]\n\nThe perimeter formula is:\n\n\\[\nP = 2(l + w)\n\\]\n\nGiven \\(P = 54\\) cm:\n\n\\[\n2(l + w) = 54 \\implies l + w = 27\n\\]\n\nSubstitute \\(l = 2w + 3\\):\n\n\\[\n(2w + 3) + w = 27\n\\]\n\n\\[\n3w + 3 = 27\n\\]\n\n\\[\n3w = 24 \\implies w = 8\n\\]\n\nThen the length is:\n\n\\[\nl = 2(8) + 3 = 19\n\\]\n\nThe area is:\n\n\\[\nA = l \\times w = 19 \\time",
+            "reasoning_tail": "We need solve. Let width w, length l = 2w + 3. Perimeter 2(l+w)=54 => l+w=27. Substitute 2w+3+w=27 =>3w+3=27 =>3w=24 => w=8. l=19. Area=8*19=152. Need step by step and end FINAL: 152. Ensure wording."
+          },
+          {
+            "id": "logic_1",
+            "expected": "Mixed",
+            "passed": true,
+            "content": "Pick from the box labeled **Mixed**. FINAL: Mixed",
+            "reasoning_tail": "xed'. FINAL: Mixed\". Ensure final word exactly? They ask end with 'FINAL: <word>'. Maybe word should be \"Mixed\". Answer concise. Need no extra? \"Pick from the box labeled 'Mixed'. FINAL: Mixed\". Good."
+          },
+          {
+            "id": "code_1",
+            "expected": "41",
+            "passed": true,
+            "content": "The snippet prints `41`.\n\nFINAL: 41",
+            "reasoning_tail": "=17 => new a=17, new b=7+34=41.\niter5: old a=17,b=41 => new a=41, new b=17+82=99.\nreturn a=41. print 41. Need end FINAL: 41. Ensure exact integer output. Could mention snippet prints 41. Final format."
+          },
+          {
+            "id": "science_1",
+            "expected": "4096",
+            "passed": true,
+            "content": "",
+            "reasoning_tail": "bit depth. Trellis quantizer maps 4 weights per step using 5 bits per step. Total number trellis states (2^L). Maybe L = ? Number of trellis states determined by bits per step? In trellis quantization"
+          }
+        ],
+        "quality_score": "6/6"
+      },
+      "tf_logprobs_vs_ref_q4k": {
+        "n_steps": 80,
+        "delta_ppl_pct": 63.46,
+        "top1_pct": 67.5,
+        "top5_pct": 98.75,
+        "kl_med": 0.3466,
+        "kl_mean": 0.4357,
+        "kl_p95": 1.0128
+      }
+    },
+    "v2_qb_shexp": {
+      "config": "1st-gen FP8 W4-N16K16-MSE (19.61 dB) + W4A4-HiLo on attn_q_b + ffn_{gate,up,down}_shexp; Q4_K (22.9 dB) on attn_output_a/b",
+      "dense_gb": 3.955,
+      "pf": {
+        "2K": 894.3,
+        "4K": 1008.3,
+        "8K": 1117.1,
+        "12K": 1166.8
+      },
+      "d5": {
+        "coding": 32.44,
+        "reasoning": 25.81,
+        "prose": 27.98,
+        "mean_decode_tok_s": 28.74,
+        "prefill_1k_tok_s": 837.4
+      },
+      "tf_logprobs_vs_ref_q4k": {
+        "n_steps": 80,
+        "gt_ppl": 16.05,
+        "ref_gt_ppl": 16.364,
+        "delta_ppl_pct": -2.06,
+        "top1_pct": 88.75,
+        "top5_pct": 100.0,
+        "kl_med": 0.0284,
+        "kl_mean": 0.0407,
+        "kl_p95": 0.1279
+      }
+    }
+  },
+  "fp8_1gen_sensitivity_ablation": {
+    "ref_q4k": {"gt_ppl": 16.364, "delta_ppl_pct": 0.0, "top1_pct": 100.0, "kl_med": 0.0, "kl_mean": 0.0},
+    "fp8_1gen_only_shexp": {"gt_ppl": 16.345, "delta_ppl_pct": -1.93, "top1_pct": 83.75, "kl_med": 0.0156, "kl_mean": 0.0314},
+    "v2_qb_shexp": {"gt_ppl": 16.05, "delta_ppl_pct": -2.06, "top1_pct": 88.75, "kl_med": 0.0284, "kl_mean": 0.0407},
+    "v2_no_ob": {"gt_ppl": 18.103, "delta_ppl_pct": 4.95, "top1_pct": 82.5, "kl_med": 0.0856, "kl_mean": 0.116},
+    "v2_no_oa": {"gt_ppl": 18.802, "delta_ppl_pct": 5.84, "top1_pct": 83.75, "kl_med": 0.0563, "kl_mean": 0.0777},
+    "fp8_1gen_no_res": {"gt_ppl": 16.896, "delta_ppl_pct": 6.56, "top1_pct": 80.0, "kl_med": 0.0661, "kl_mean": 0.106},
+    "fp8_1gen_only_attn": {"gt_ppl": 19.194, "delta_ppl_pct": 11.97, "top1_pct": 80.0, "kl_med": 0.0885, "kl_mean": 0.1263},
+    "fp8_1gen_no_qb": {"gt_ppl": 19.66, "delta_ppl_pct": 17.21, "top1_pct": 78.75, "kl_med": 0.116, "kl_mean": 0.1488},
+    "fp8_1gen_all6": {"gt_ppl": 21.617, "delta_ppl_pct": 17.23, "top1_pct": 75.0, "kl_med": 0.1219, "kl_mean": 0.1652}
+  },
+  "hf_publication": {
+    "repo": "Quat3rnion/DeepSeek-V4.1-Flash-1214-SelfSynth-Halogen-Loom",
+    "commit_sha": "513032609101685571c42d0013234e27f24f2fd8",
+    "files_committed": 11,
+    "size_gb": 309.5
+  },
+  "bench_quaternion_phase1_halogen_026": {
+    "ds41-vq13": {"tools": 82, "hard": 84, "errors": 0, "tools_completion_pct": 98.6},
+    "ds41-selfsynth": {"tools": 90, "hard": 75, "errors": 0, "tools_completion_pct": 98.6},
+    "ds41-w4n16k16_v1": {"tools": 87, "hard": 84, "errors": 0, "tools_completion_pct": 98.6, "note": "archived v1 (3 greedy loops on TC-48/62/63)"},
+    "ds41-w4n16k16_v2": {"tools": 91, "hard": 84, "errors": 0, "tools_completion_pct": 98.6, "note": "live published v2_qb_shexp (0 loops)"}
+  }
+}
