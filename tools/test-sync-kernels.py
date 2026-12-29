@@ -953,6 +953,88 @@ class TestSyncKernels(unittest.TestCase):
             res_chk = run_sync("--check", str(root))
             self.assertEqual(res_chk.returncode, 0, res_chk.stderr + res_chk.stdout)
 
+    def test_init_rejects_traversal_and_symlink_program_id(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = make_fixture(Path(td))
+            outside = root / "outside"
+            outside.mkdir()
+            (root / "programs" / "tester" / "linkprog").symlink_to(outside)
+
+            before = snapshot_tree(root)
+            for bad_id in ("../outside", "tester/demo/sub", "onlyone", "tester/linkprog"):
+                res = run_sync("--init", bad_id, "linear/bf16", "--root", str(root))
+                self.assert_rejected_cleanly(res, root, before, "sync-kernels:", f"--init bad prog_id {bad_id}")
+
+    def test_check_rejects_missing_or_stale_synced_libraries(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = make_fixture(Path(td))
+            self.assertEqual(run_sync("--init", "tester/demo", "linear/bf16", "--root", str(root)).returncode, 0)
+            manifest_path = root / "programs" / "tester" / "demo" / "kernels.json"
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            manifest.pop("synced_libraries", None)
+            manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+
+            res = run_sync("--check", str(root))
+            self.assertNotEqual(res.returncode, 0)
+            self.assertIn("synced_libraries", res.stderr)
+
+            # Re-syncing restores synced_libraries and makes --check pass.
+            res_sync = run_sync("--sync", "tester/demo", "--root", str(root))
+            self.assertEqual(res_sync.returncode, 0, res_sync.stderr + res_sync.stdout)
+            res_ok = run_sync("--check", str(root))
+            self.assertEqual(res_ok.returncode, 0, res_ok.stderr + res_ok.stdout)
+
+    def test_registry_rejects_unsafe_or_symlink_license_file(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = make_fixture(Path(td))
+            outside_lic = root / "OUTSIDE-LICENSE"
+            outside_lic.write_text("MIT\n", encoding="utf-8")
+            reg_path = root / "kernels" / "registry.json"
+            reg = json.loads(reg_path.read_text(encoding="utf-8"))
+
+            # Non-kernels/ license_file must fail --check.
+            reg["modules"]["motif/rmsnorm"]["license_file"] = "OUTSIDE-LICENSE"
+            reg_path.write_text(json.dumps(reg, indent=2) + "\n", encoding="utf-8")
+            res1 = run_sync("--check", str(root))
+            self.assertNotEqual(res1.returncode, 0)
+            self.assertIn("license_file", res1.stderr)
+
+            # Symlink license_file under kernels/ must also fail --check.
+            sym_lic = root / "kernels" / "SYM-LICENSE"
+            sym_lic.symlink_to(outside_lic)
+            reg["modules"]["motif/rmsnorm"]["license_file"] = "kernels/SYM-LICENSE"
+            reg_path.write_text(json.dumps(reg, indent=2) + "\n", encoding="utf-8")
+            res2 = run_sync("--check", str(root))
+            self.assertNotEqual(res2.returncode, 0)
+            self.assertIn("license_file", res2.stderr)
+
+    def test_registry_rejects_invalid_preset_module(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = make_fixture(Path(td))
+            reg_path = root / "kernels" / "registry.json"
+            reg = json.loads(reg_path.read_text(encoding="utf-8"))
+            reg.setdefault("presets", {})["broken"] = {"description": "bad", "modules": ["does/not_exist"]}
+            reg_path.write_text(json.dumps(reg, indent=2) + "\n", encoding="utf-8")
+            res = run_sync("--check", str(root))
+            self.assertNotEqual(res.returncode, 0)
+            self.assertIn("presets.broken", res.stderr)
+
+    def test_sync_and_check_reject_symlink_metadata_files(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = make_fixture(Path(td))
+            self.assertEqual(run_sync("--init", "tester/demo", "linear/bf16", "--root", str(root)).returncode, 0)
+            prog = root / "programs" / "tester" / "demo"
+            target_card = root / "outside_model.json"
+            target_card.write_text((prog / "model.json").read_text(encoding="utf-8"), encoding="utf-8")
+            (prog / "model.json").unlink()
+            (prog / "model.json").symlink_to(target_card)
+
+            before = snapshot_tree(root)
+            res_sync = run_sync("--sync", "tester/demo", "--root", str(root))
+            self.assert_rejected_cleanly(res_sync, root, before, "model.json", "--sync symlink model.json")
+            res_chk = run_sync("--check", str(root))
+            self.assert_rejected_cleanly(res_chk, root, before, "model.json", "--check symlink model.json")
+
 
 if __name__ == "__main__":
     unittest.main()

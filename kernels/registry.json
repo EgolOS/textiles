@@ -300,7 +300,7 @@
       "status": "ready",
       "source": "kernels/linear/q4_k_wmma.loom",
       "dest": "motif/q4_k_wmma.loom",
-      "license": "Apache-2.0",
+      "license": "MIT",
       "targets": [
         "gfx11-generic:wave32",
         "gfx12-generic:wave32"
@@ -312,14 +312,22 @@
         "@linear.q4_k_wmma_m128",
         "@linear.q4_k_wmma_m256"
       ],
-      "summary": "Dual-target RDNA3 + RDNA4 GGUF Q4_K WMMA prefill GEMM (M=64, 128, 256 tile variants)."
+      "summary": "Dual-target RDNA3 + RDNA4 GGUF Q4_K WMMA prefill GEMM (M=64, 128, 256 tile variants).",
+      "license_file": "kernels/LOOM-SKILLS-LICENSE",
+      "license_dest": "LOOM-SKILLS-LICENSE",
+      "upstream": {
+        "repository": "https://github.com/loom-fun/loom-skills",
+        "revision": "115655e4c1b4433520d5fdc50bf75b4087c05418",
+        "license_path": "LICENSE",
+        "also_derived_from": "https://github.com/ROCm/hrx-loom-library (MIT)"
+      }
     },
     "linear/q6_k_wmma": {
       "family": "linear",
       "status": "ready",
       "source": "kernels/linear/q6_k_wmma.loom",
       "dest": "motif/q6_k_wmma.loom",
-      "license": "Apache-2.0",
+      "license": "MIT",
       "targets": [
         "gfx11-generic:wave32",
         "gfx12-generic:wave32"
@@ -330,7 +338,15 @@
         "@linear.q6_k_wmma_m128",
         "@linear.q6_k_wmma_m256"
       ],
-      "summary": "Dual-target RDNA3 + RDNA4 GGUF Q6_K WMMA prefill GEMM (M=64, 128, 256 tile variants)."
+      "summary": "Dual-target RDNA3 + RDNA4 GGUF Q6_K WMMA prefill GEMM (M=64, 128, 256 tile variants).",
+      "license_file": "kernels/LOOM-SKILLS-LICENSE",
+      "license_dest": "LOOM-SKILLS-LICENSE",
+      "upstream": {
+        "repository": "https://github.com/loom-fun/loom-skills",
+        "revision": "115655e4c1b4433520d5fdc50bf75b4087c05418",
+        "license_path": "LICENSE",
+        "also_derived_from": "https://github.com/ROCm/hrx-loom-library (MIT)"
+      }
     },
     "linear/lds12_ht5": {
       "family": "linear",
@@ -405,7 +421,7 @@
       "status": "ready",
       "source": "kernels/linear/q8_quant.loom",
       "dest": "motif/q8_quant.loom",
-      "license": "Apache-2.0",
+      "license": "MIT",
       "targets": [
         "device"
       ],
@@ -414,14 +430,21 @@
         "@quant.f32_to_q8_1",
         "@quant.row_scale_f16"
       ],
-      "summary": "Row-wise block-32 F32->Q8_1 activation quantizer (vector.dot4i) and power-of-two F16 WMMA row scaler."
+      "summary": "Row-wise block-32 F32->Q8_1 activation quantizer (vector.dot4i) and power-of-two F16 WMMA row scaler.",
+      "license_file": "kernels/LOOM-SKILLS-LICENSE",
+      "license_dest": "LOOM-SKILLS-LICENSE",
+      "upstream": {
+        "repository": "https://github.com/loom-fun/loom-skills",
+        "revision": "115655e4c1b4433520d5fdc50bf75b4087c05418",
+        "license_path": "LICENSE"
+      }
     },
     "norm_rope/xielu": {
       "family": "norm_rope",
       "status": "ready",
       "source": "kernels/norm_rope/xielu.loom",
       "dest": "motif/xielu.loom",
-      "license": "Apache-2.0",
+      "license": "MIT",
       "targets": [
         "device"
       ],
@@ -429,7 +452,14 @@
       "templates": [
         "@activation.xielu_f32"
       ],
-      "summary": "Vectorized in-place xIELU activation with Taylor expm1 near zero (llama.cpp ggml_xielu parity)."
+      "summary": "Vectorized in-place xIELU activation with Taylor expm1 near zero (llama.cpp ggml_xielu parity).",
+      "license_file": "kernels/LOOM-SKILLS-LICENSE",
+      "license_dest": "LOOM-SKILLS-LICENSE",
+      "upstream": {
+        "repository": "https://github.com/loom-fun/loom-skills",
+        "revision": "115655e4c1b4433520d5fdc50bf75b4087c05418",
+        "license_path": "LICENSE"
+      }
     },
     "norm_rope/wht": {
       "family": "norm_rope",
@@ -577,7 +607,7 @@
       "status": "ready",
       "source": "kernels/attention/gqa_flash2.loom",
       "dest": "motif/gqa_flash2.loom",
-      "license": "Apache-2.0",
+      "license": "MIT",
       "targets": [
         "amdgpu:gfx11-generic",
         "amdgpu:gfx12-generic"
@@ -588,14 +618,21 @@
         "@attention.gqa_flash2_deep_d128",
         "@attention.gqa_flash2_partial_d128"
       ],
-      "summary": "Dual-target RDNA3 (gfx11-generic) + RDNA4 (gfx12-generic) Paged-KV GQA FlashAttention-2 (D=128, full, deep 2x16, and partial tiles; gqa in {1,2,4,8})."
+      "summary": "Dual-target RDNA3 (gfx11-generic) + RDNA4 (gfx12-generic) Paged-KV GQA FlashAttention-2 (D=128, full, deep 2x16, and partial tiles; gqa in {1,2,4,8}).",
+      "license_file": "kernels/LOOM-SKILLS-LICENSE",
+      "license_dest": "LOOM-SKILLS-LICENSE",
+      "upstream": {
+        "repository": "https://github.com/loom-fun/loom-skills",
+        "revision": "115655e4c1b4433520d5fdc50bf75b4087c05418",
+        "license_path": "LICENSE"
+      }
     },
     "linear/q4_k_q8": {
       "family": "linear",
       "status": "ready",
       "source": "kernels/linear/q4_k_q8.loom",
       "dest": "motif/q4_k_q8.loom",
-      "license": "Apache-2.0",
+      "license": "MIT",
       "targets": [
         "device"
       ],
@@ -607,14 +644,22 @@
         "@linear.q4_k_q8_gemv_t8",
         "@linear.q4_k_q8_gemv_t16"
       ],
-      "summary": "Universal vector.dot4i<s8s8> GGUF Q4_K x Q8_1 decode/verify GEMV (t1, t4, t8, t16; arbitrary K/R/N with caller-allocated exact LDS)."
+      "summary": "Universal vector.dot4i<s8s8> GGUF Q4_K x Q8_1 decode/verify GEMV (t1, t4, t8, t16; arbitrary K/R/N with caller-allocated exact LDS).",
+      "license_file": "kernels/LOOM-SKILLS-LICENSE",
+      "license_dest": "LOOM-SKILLS-LICENSE",
+      "upstream": {
+        "repository": "https://github.com/loom-fun/loom-skills",
+        "revision": "115655e4c1b4433520d5fdc50bf75b4087c05418",
+        "license_path": "LICENSE",
+        "also_derived_from": "https://github.com/ROCm/hrx-loom-library (MIT)"
+      }
     },
     "linear/q6_k_q8": {
       "family": "linear",
       "status": "ready",
       "source": "kernels/linear/q6_k_q8.loom",
       "dest": "motif/q6_k_q8.loom",
-      "license": "Apache-2.0",
+      "license": "MIT",
       "targets": [
         "device"
       ],
@@ -629,14 +674,22 @@
         "@linear.q6_k_q8_head_t8",
         "@linear.q6_k_q8_head_t16"
       ],
-      "summary": "Universal vector.dot4i<s8s8> GGUF Q6_K x Q8_1 decode/verify GEMV and fused LM-head + per-128-chunk argmax (t1, t4, t8, t16)."
+      "summary": "Universal vector.dot4i<s8s8> GGUF Q6_K x Q8_1 decode/verify GEMV and fused LM-head + per-128-chunk argmax (t1, t4, t8, t16).",
+      "license_file": "kernels/LOOM-SKILLS-LICENSE",
+      "license_dest": "LOOM-SKILLS-LICENSE",
+      "upstream": {
+        "repository": "https://github.com/loom-fun/loom-skills",
+        "revision": "115655e4c1b4433520d5fdc50bf75b4087c05418",
+        "license_path": "LICENSE",
+        "also_derived_from": "https://github.com/ROCm/hrx-loom-library (MIT)"
+      }
     },
     "attention/gqa_splitk": {
       "family": "attention",
       "status": "ready",
       "source": "kernels/attention/gqa_splitk.loom",
       "dest": "motif/gqa_splitk.loom",
-      "license": "Apache-2.0",
+      "license": "MIT",
       "targets": [
         "device"
       ],
@@ -648,14 +701,21 @@
         "@attention.gqa_splitk_combine_d128",
         "@attention.gqa_splitk_combine_listed_d128"
       ],
-      "summary": "Paged-KV Split-K GQA decode (64-split gqa4/gqa8 + 16-split listed fallback) and online-softmax combine (D=128)."
+      "summary": "Paged-KV Split-K GQA decode (64-split gqa4/gqa8 + 16-split listed fallback) and online-softmax combine (D=128).",
+      "license_file": "kernels/LOOM-SKILLS-LICENSE",
+      "license_dest": "LOOM-SKILLS-LICENSE",
+      "upstream": {
+        "repository": "https://github.com/loom-fun/loom-skills",
+        "revision": "115655e4c1b4433520d5fdc50bf75b4087c05418",
+        "license_path": "LICENSE"
+      }
     },
     "norm_rope/qk_rope_store": {
       "family": "norm_rope",
       "status": "ready",
       "source": "kernels/norm_rope/qk_rope_store.loom",
       "dest": "motif/qk_rope_store.loom",
-      "license": "Apache-2.0",
+      "license": "MIT",
       "targets": [
         "device"
       ],
@@ -663,7 +723,14 @@
       "templates": [
         "@norm_rope.qk_rope_store_d128"
       ],
-      "summary": "Fused QK-RMSNorm + Llama-3/Apertus RoPE (D=128) + 16-position paged F16 KV cache store with optional live-token skip."
+      "summary": "Fused QK-RMSNorm + Llama-3/Apertus RoPE (D=128) + 16-position paged F16 KV cache store with optional live-token skip.",
+      "license_file": "kernels/LOOM-SKILLS-LICENSE",
+      "license_dest": "LOOM-SKILLS-LICENSE",
+      "upstream": {
+        "repository": "https://github.com/loom-fun/loom-skills",
+        "revision": "115655e4c1b4433520d5fdc50bf75b4087c05418",
+        "license_path": "LICENSE"
+      }
     }
   }
 }

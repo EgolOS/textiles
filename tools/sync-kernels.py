@@ -101,8 +101,15 @@ def load_registry(root: Path) -> tuple[dict, list[str]]:
         lic_file = meta.get("license_file")
         lic_dest = meta.get("license_dest")
         if lic_file is not None or lic_dest is not None:
-            if not is_safe_relpath(lic_file) or not (root / lic_file).is_file():
-                errors.append(f"{prefix}: license_file {lic_file!r} is missing or unsafe")
+            if (
+                not is_safe_relpath(lic_file)
+                or not lic_file.startswith("kernels/")
+                or not (root / lic_file).is_file()
+                or (root / lic_file).is_symlink()
+            ):
+                errors.append(
+                    f"{prefix}: license_file {lic_file!r} must be an existing non-symlink file under kernels/"
+                )
             if not is_safe_relpath(lic_dest):
                 errors.append(f"{prefix}: license_dest {lic_dest!r} is unsafe")
         elif lic != "Apache-2.0":
@@ -114,6 +121,25 @@ def load_registry(root: Path) -> tuple[dict, list[str]]:
             for r in reqs:
                 if r not in modules:
                     errors.append(f"{prefix}: unknown dependency {r!r}")
+
+    if "presets" in reg:
+        presets = reg["presets"]
+        if not isinstance(presets, dict):
+            errors.append("kernels/registry.json: presets must be an object")
+        else:
+            for pname, pmeta in presets.items():
+                if not isinstance(pmeta, dict):
+                    errors.append(f"kernels/registry.json[presets.{pname}]: entry must be an object")
+                    continue
+                pmods = pmeta.get("modules")
+                if not isinstance(pmods, list) or not pmods or any(not isinstance(m, str) for m in pmods):
+                    errors.append(
+                        f"kernels/registry.json[presets.{pname}]: modules must be a non-empty array of module ids"
+                    )
+                    continue
+                for m in pmods:
+                    if m not in modules:
+                        errors.append(f"kernels/registry.json[presets.{pname}]: unknown module {m!r}")
 
     # Detect dependency cycles
     visiting: set[str] = set()
@@ -406,6 +432,14 @@ def check_filesystem_and_layout_conflicts(
                 f"programs/{prog_id}: destination {target!r} for {label} is an existing directory"
             )
 
+    # On-disk type checks for package metadata files written during sync
+    for meta_name in ("kernels.json", "model.json"):
+        meta_fs = prog_dir / meta_name
+        if meta_fs.is_symlink():
+            errors.append(f"programs/{prog_id}/{meta_name}: must not be a symlink")
+        elif meta_fs.is_dir():
+            errors.append(f"programs/{prog_id}/{meta_name}: must be a regular file, not a directory")
+
     # On-disk type checks for proposed stale-file removals
     resolved_dest_set = {dest for _, dest in resolved_entries}
     for stale in sorted(set(prev_synced) - resolved_dest_set):
@@ -484,6 +518,13 @@ def check_program(root: Path, prog_id: str, manifest_path: Path, modules: dict) 
                 errors.append(
                     f"programs/{prog_id}/kernels.json: module {mid!r} requires {dep!r}, which is not listed"
                 )
+
+    expected_synced = [dest for _, dest in entries]
+    if prev_synced != expected_synced:
+        errors.append(
+            f"programs/{prog_id}/kernels.json: synced_libraries must match resolved module destinations "
+            f"(run tools/sync-kernels.py --sync)"
+        )
 
     dest_owners = {dest: mid for mid, dest in entries}
     lic_owners: dict[str, tuple[str, str]] = {}
@@ -844,10 +885,38 @@ def cmd_sync(root: Path, modules: dict, targets: list[str]) -> int:
     return cmd_check(root, modules, [])
 
 
+def is_valid_program_id(prog_id: object) -> bool:
+    """Return True iff prog_id is a canonical two-segment <author>/<program> path."""
+    return is_safe_relpath(prog_id) and isinstance(prog_id, str) and len(prog_id.split("/")) == 2
+
+
 def cmd_init(root: Path, modules: dict, prog_id: str, requested: list[str], program_key: str | None) -> int:
-    prog_dir = root / "programs" / prog_id
-    if not prog_dir.is_dir():
-        print(f"sync-kernels: program directory programs/{prog_id} does not exist", file=sys.stderr)
+    if not is_valid_program_id(prog_id):
+        print(
+            f"sync-kernels: invalid program id {prog_id!r} (expected canonical <author>/<program>)",
+            file=sys.stderr,
+        )
+        return 1
+    author, prog_name = prog_id.split("/")
+    programs_root = root / "programs"
+    author_dir = programs_root / author
+    prog_dir = author_dir / prog_name
+    if (
+        programs_root.is_symlink()
+        or author_dir.is_symlink()
+        or prog_dir.is_symlink()
+        or not prog_dir.is_dir()
+    ):
+        print(
+            f"sync-kernels: program directory programs/{prog_id} does not exist or traverses a symlink",
+            file=sys.stderr,
+        )
+        return 1
+    if prog_dir.resolve().parent.parent != programs_root.resolve():
+        print(
+            f"sync-kernels: program directory programs/{prog_id} escapes programs/",
+            file=sys.stderr,
+        )
         return 1
     unknown = [m for m in requested if m not in modules]
     if unknown:

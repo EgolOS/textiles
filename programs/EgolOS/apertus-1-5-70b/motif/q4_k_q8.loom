@@ -1,4 +1,6 @@
 // Universal vector.dot4i<s8s8> GGUF Q4_K x Q8_1 decode/verify GEMV kit.
+// Adapted from loom-fun/loom-skills (MIT) and ROCm/hrx-loom-library
+// motif/format/ggml/q4_k.loom (MIT, Copyright (c) 2026 AMD ROCm Software).
 //
 // Templates (caller allocates exact workgroup LDS %parts = cW * rows_per * T * 4 bytes):
 //   - @linear.q4_k_q8_gemv_t1  : single-token decode (T=1)

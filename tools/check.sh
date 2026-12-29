@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Checks every program folder against CONTRIBUTING.md. Needs bash and jq.
+# Checks every program folder against CONTRIBUTING.md. Needs bash, jq and python3.
 # Usage: bash tools/check.sh [repo root]   (default: the repo this script is in)
 set -u
 

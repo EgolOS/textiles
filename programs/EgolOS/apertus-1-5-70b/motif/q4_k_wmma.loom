@@ -1,4 +1,6 @@
 // Dual-target RDNA3 (gfx11-generic) + RDNA4 (gfx12-generic) GGUF Q4_K WMMA prefill GEMMs.
+// Adapted from loom-fun/loom-skills (MIT) and ROCm/hrx-loom-library
+// motif/format/ggml/q4_k.loom (MIT, Copyright (c) 2026 AMD ROCm Software).
 //
 // Coupled weight packer: kernels/packers/q4_k.py (q4k_encode_matrix).
 // Paired activation scaler: kernels/linear/q8_quant.loom (@quant.row_scale_f16).

@@ -5,5 +5,10 @@
     "runtime/recurrent_fork",
     "linear/q4_0",
     "runtime/ngram6"
+  ],
+  "synced_libraries": [
+    "motif/recurrent_fork.loom",
+    "motif/q4_0.loom",
+    "motif/ngram6.loom"
   ]
 }

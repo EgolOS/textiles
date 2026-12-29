@@ -1,4 +1,6 @@
 // Universal vector.dot4i<s8s8> GGUF Q6_K x Q8_1 decode/verify GEMV & LM-head kit.
+// Adapted from loom-fun/loom-skills (MIT) and ROCm/hrx-loom-library
+// motif/format/ggml/q6_k.loom (MIT, Copyright (c) 2026 AMD ROCm Software).
 //
 // Templates (caller allocates exact workgroup LDS %parts):
 //   GEMV (parts = cW * rows_per * T * 4 bytes):
