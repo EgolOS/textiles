@@ -16,6 +16,7 @@ import numpy as np
 
 from install import HALOGEN_02311_DIGEST, HALOGEN_0242_DIGEST, NEMO, ROOT, install, launch, weight_variants
 import nemochonk_dflash as draft
+import nemochonk_sampling as sampling
 
 
 SOURCE = ROOT / "programs" / NEMO
@@ -26,7 +27,22 @@ def check_package(tmp):
     variants = weight_variants(card)
     assert list(variants) == ["stock", "abliterated"]
     assert launch(NEMO, tmp)[-1].endswith(HALOGEN_0242_DIGEST)
-    assert launch(NEMO, tmp, dflash=True)[-1].endswith(HALOGEN_0242_DIGEST)
+    fast = launch(NEMO, tmp, dflash=True, slots=16)
+    assert fast[-1] == sampling.IMAGE and "HALOGEN_LOOM_SAMPLER=1" in fast
+    assert "HALOGEN_KV_SLOTS=16" in fast
+    assert f"{tmp / 'fast_sampling' / Path(sampling.TEMPLATE).name}:{sampling.TEMPLATE}:ro" in fast
+    assert not any(sampling.TEMPLATE in arg for arg in launch(NEMO, tmp))
+    for version in ("0.24.2", "0.26.99", "0.27.0-rc1", ""):
+        with patch("subprocess.check_output", return_value=version):
+            try:
+                sampling.check_version(sampling.IMAGE)
+            except ValueError as exc:
+                assert "requires Halogen >= 0.27.0" in str(exc)
+            else:
+                raise AssertionError(f"accepted unsupported Halogen {version}")
+    for version in ("0.27.0", "0.28.0", "1.0.0"):
+        with patch("subprocess.check_output", return_value=version):
+            sampling.check_version(sampling.IMAGE)
     cmd8 = launch(NEMO, tmp, slots=8)
     assert "HALOGEN_KV_SLOTS=8" in cmd8 and cmd8[-1].endswith(HALOGEN_0242_DIGEST)
     base = (SOURCE / "program/llm.loom").read_text()
@@ -53,6 +69,14 @@ def check_package(tmp):
                 raise AssertionError(f"accepted invalid {variant} settings")
         assert not (staged / "draft").exists()
     package = tmp / "stock"
+    with patch("subprocess.check_output", side_effect=[b"different template", "0.27.0"]):
+        try:
+            sampling.prepare(package)
+        except ValueError as exc:
+            assert "sampler template" in str(exc)
+        else:
+            raise AssertionError("accepted an unknown sampler template")
+    assert not (package / "fast_sampling").exists()
     text = (package / "program/llm.loom").read_text()
     assert text == (tmp / "abliterated/program/llm.loom").read_text()
     assert "// @dflash " not in text
@@ -182,6 +206,7 @@ def check_install(tmp):
         )
         with (
             patch("install.subprocess.run", side_effect=stage) as calls,
+            patch.object(sampling, "prepare") as sampler,
             patch.object(draft, "prepare", return_value=args.dflash_checkpoint) as prepare,
             patch.object(draft, "build", side_effect=build) as pack,
         ):
@@ -194,7 +219,8 @@ def check_install(tmp):
         download = calls.call_args.args[0]
         assert download[2] == pin["repository"] and download[-3] == pin["revision"]
         runner = (dst / "run.sh").read_text()
-        assert HALOGEN_0242_DIGEST in runner
+        assert sampler.call_count == 1
+        assert sampling.IMAGE in runner and sampling.TEMPLATE in runner
         assert f"HALOGEN_KV_SLOTS={slots or 4}" in runner
 
 

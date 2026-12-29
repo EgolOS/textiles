@@ -148,6 +148,9 @@ def launch(model, dest, cache_dir=None, *, dflash=False, slots=4):
         env += ["HALOGEN_CACHE_DIR=/cache", "HALOGEN_CACHE_DISK_GIB=64"]
     for setting in env:
         cmd.extend(["-e", setting])
+    if model == NEMO and dflash:
+        import nemochonk_sampling
+        return cmd + nemochonk_sampling.mounts(dest) + [nemochonk_sampling.IMAGE]
     return cmd + [image + tag]
 
 
@@ -193,6 +196,7 @@ def install(checkout, model, args, interactive=False):
         os.environ.setdefault("OMP_NUM_THREADS", "6")
         try:
             import nemochonk_dflash
+            import nemochonk_sampling
         except ImportError as exc:
             raise ValueError("Run this branch's tools/install.py with NumPy installed "
                              "(python3 -m pip install numpy)") from exc
@@ -232,6 +236,7 @@ def install(checkout, model, args, interactive=False):
         if any((package / path).exists() for path in paths):
             raise ValueError("Weights conflict with program files")
         if args.dflash:
+            nemochonk_sampling.prepare(package)
             checkpoint = nemochonk_dflash.prepare(package, card, origin, args.dflash_checkpoint)
         subprocess.run(["hf", "download", repo, *paths, "--revision", revision,
                         "--local-dir", package], check=True)
@@ -276,7 +281,7 @@ def main():
     parser.add_argument("--variant", help="prepared weight variant (e.g. stock, abliterated)")
     parser.add_argument("--weights", help="prepared User/Repo@SHA from the program README")
     parser.add_argument("--dflash", action="store_true",
-                        help="build adaptive DFlash2 drafts for stock or abliterated NemoChonk (requires NumPy)")
+                        help="build adaptive DFlash2 drafts for stock or abliterated NemoChonk (requires NumPy and Podman)")
     parser.add_argument("--dflash-checkpoint", type=Path, metavar="FILE",
                         help="use a local pinned DFlash2 model.safetensors instead of downloading it")
     parser.add_argument("--cache-dir", type=Path,
