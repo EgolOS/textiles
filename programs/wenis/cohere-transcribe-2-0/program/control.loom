@@ -1,0 +1,480 @@
+// Cohere Transcribe 2.0 request control program (Loom recognition v1 ABI).
+//
+// Per-request state buffer (2304 bytes, align 8):
+//   i64[0]  (off 0):   segment_id (0, 1, ...)
+//   i64[1]  (off 8):   chunk_begin_frame (inclusive input sample position)
+//   i64[2]  (off 16):  chunk_frames (valid samples selected for active chunk, <= 560000)
+//   i64[3]  (off 24):  chunk_is_eof (0 or 1: whether active chunk reaches EOF)
+//   i32[8]  (off 32):  phase (0 = encode_audio, 1 = decode_prefill, 2 = decode_step)
+//   i32[9]  (off 36):  lang_id (21 = auto/<|unklang|>, 62 = <|en|>, ...)
+//   i32[10] (off 40):  mode_id (221 = <|verbatim|>, 222 = <|clean|>)
+//   i32[11] (off 44):  gen_count (number of generated tokens stored so far, 0..506)
+//   i32[12] (off 48):  cur_pos (next decoder position, 6..511)
+//   i32[13] (off 52):  last_token (last generated token ID fed into Stage 2)
+//   i32[14] (off 56):  enc_len (encoder frame count returned by Stage 0)
+//   i32[15] (off 60):  reserved
+//   i32[16..527] (off 64..2112): generated token IDs (up to 512 i32s)
+//
+// Work header (64 bytes = 16xi32, placed at start of %work buffer; PCM follows at byte 256 for Stage 0):
+//   w[0] = row_index (0..3)
+//   w[1] = stage_id (0=encode, 1=prefill, 2=decode_step)
+//   w[2] = num_samples (Stage 0) / cur_pos (Stage 2)
+//   w[3] = mode_id (Stage 1) / cur_token (Stage 2)
+//   w[4] = lang_id (Stage 1)
+//   w[5] = enc_len (Stages 1 & 2)
+
+type.decl import("hal", "buffer") @HalBuffer
+
+func.decl import("input") @require(%condition: i32, %diagnostic: buffer)
+func.decl import("input") @decode(%tokens: buffer, %flags: i32, %capacity: i64) -> (buffer, i64)
+func.decl import("runner") @execute_5(%stage: i32, %work: ptr<@HalBuffer>, %request: ptr<@HalBuffer>, %conditioning: ptr<@HalBuffer>, %stream: ptr<@HalBuffer>, %output: ptr<@HalBuffer>) -> (i64)
+func.decl import("runner") @feedback(%slot: i32, %source: ptr<@HalBuffer>, %offset: i64, %length: i64) -> (i64)
+
+func.def @buf_eq(%a: buffer, %b: buffer) -> (i1) {
+  %al = buffer.length %a
+  %bl = buffer.length %b
+  %same = index.cmp eq, %al, %bl : offset
+  %eq = scf.if %same -> (i1) {
+    %z = index.constant 0 : offset
+    %cmp = buffer.compare %a[%z], %b[%z], %al
+    %z32 = scalar.constant 0 : i32
+    %m = scalar.cmpi eq, %cmp, %z32 : i32
+    scf.yield %m : i1
+  } else {
+    %f = scalar.constant false : i1
+    scf.yield %f : i1
+  }
+  func.return %eq : i1
+}
+
+func.def @buf_starts_with(%a: buffer, %prefix: buffer) -> (i1) {
+  %al = buffer.length %a
+  %pl = buffer.length %prefix
+  %ge = index.cmp uge, %al, %pl : offset
+  %ok = scf.if %ge -> (i1) {
+    %z = index.constant 0 : offset
+    %cmp = buffer.compare %a[%z], %prefix[%z], %pl
+    %z32 = scalar.constant 0 : i32
+    %m = scalar.cmpi eq, %cmp, %z32 : i32
+    scf.yield %m : i1
+  } else {
+    %f = scalar.constant false : i1
+    scf.yield %f : i1
+  }
+  func.return %ok : i1
+}
+
+// Map ISO-639-1 language string to Cohere Transcribe 2.0 special token ID (default 21 = <|unklang|> auto).
+func.def @resolve_lang_id(%lang: buffer) -> (i32) {
+  %id0 = scalar.constant 21 : i32
+  %s_en = buffer.constant utf8("en") : buffer
+  %s_ar = buffer.constant utf8("ar") : buffer
+  %s_de = buffer.constant utf8("de") : buffer
+  %s_el = buffer.constant utf8("el") : buffer
+  %s_es = buffer.constant utf8("es") : buffer
+  %s_fr = buffer.constant utf8("fr") : buffer
+  %s_it = buffer.constant utf8("it") : buffer
+  %s_ja = buffer.constant utf8("ja") : buffer
+  %s_ko = buffer.constant utf8("ko") : buffer
+  %s_nl = buffer.constant utf8("nl") : buffer
+  %s_pl = buffer.constant utf8("pl") : buffer
+  %s_pt = buffer.constant utf8("pt") : buffer
+  %s_vi = buffer.constant utf8("vi") : buffer
+  %s_zh = buffer.constant utf8("zh") : buffer
+
+  %c_en = scalar.constant 62 : i32
+  %c_ar = scalar.constant 28 : i32
+  %c_de = scalar.constant 76 : i32
+  %c_el = scalar.constant 77 : i32
+  %c_es = scalar.constant 169 : i32
+  %c_fr = scalar.constant 69 : i32
+  %c_it = scalar.constant 97 : i32
+  %c_ja = scalar.constant 98 : i32
+  %c_ko = scalar.constant 110 : i32
+  %c_nl = scalar.constant 60 : i32
+  %c_pl = scalar.constant 148 : i32
+  %c_pt = scalar.constant 149 : i32
+  %c_vi = scalar.constant 194 : i32
+  %c_zh = scalar.constant 50 : i32
+
+  %m_en = func.call @buf_eq(%lang, %s_en) : (buffer, buffer) -> (i1)
+  %r1 = scf.select %m_en, %c_en, %id0 : i32
+  %m_ar = func.call @buf_eq(%lang, %s_ar) : (buffer, buffer) -> (i1)
+  %r2 = scf.select %m_ar, %c_ar, %r1 : i32
+  %m_de = func.call @buf_eq(%lang, %s_de) : (buffer, buffer) -> (i1)
+  %r3 = scf.select %m_de, %c_de, %r2 : i32
+  %m_el = func.call @buf_eq(%lang, %s_el) : (buffer, buffer) -> (i1)
+  %r4 = scf.select %m_el, %c_el, %r3 : i32
+  %m_es = func.call @buf_eq(%lang, %s_es) : (buffer, buffer) -> (i1)
+  %r5 = scf.select %m_es, %c_es, %r4 : i32
+  %m_fr = func.call @buf_eq(%lang, %s_fr) : (buffer, buffer) -> (i1)
+  %r6 = scf.select %m_fr, %c_fr, %r5 : i32
+  %m_it = func.call @buf_eq(%lang, %s_it) : (buffer, buffer) -> (i1)
+  %r7 = scf.select %m_it, %c_it, %r6 : i32
+  %m_ja = func.call @buf_eq(%lang, %s_ja) : (buffer, buffer) -> (i1)
+  %r8 = scf.select %m_ja, %c_ja, %r7 : i32
+  %m_ko = func.call @buf_eq(%lang, %s_ko) : (buffer, buffer) -> (i1)
+  %r9 = scf.select %m_ko, %c_ko, %r8 : i32
+  %m_nl = func.call @buf_eq(%lang, %s_nl) : (buffer, buffer) -> (i1)
+  %r10 = scf.select %m_nl, %c_nl, %r9 : i32
+  %m_pl = func.call @buf_eq(%lang, %s_pl) : (buffer, buffer) -> (i1)
+  %r11 = scf.select %m_pl, %c_pl, %r10 : i32
+  %m_pt = func.call @buf_eq(%lang, %s_pt) : (buffer, buffer) -> (i1)
+  %r12 = scf.select %m_pt, %c_pt, %r11 : i32
+  %m_vi = func.call @buf_eq(%lang, %s_vi) : (buffer, buffer) -> (i1)
+  %r13 = scf.select %m_vi, %c_vi, %r12 : i32
+  %m_zh = func.call @buf_eq(%lang, %s_zh) : (buffer, buffer) -> (i1)
+  %r14 = scf.select %m_zh, %c_zh, %r13 : i32
+  func.return %r14 : i32
+}
+
+// Find quietest 1600-sample window in [480000, 560000) for >35s clips (matches CohereAsrFeatureExtractor).
+func.def @find_quiet_split(%pcm: buffer) -> (i64) {
+  %origin = index.constant 0 : offset
+  %samples = buffer.view %pcm[%origin] : buffer -> view<560000xf32>
+  %start_w = index.constant 300 : index   // 300 * 1600 = 480000 (30.0 s)
+  %end_w = index.constant 350 : index     // exclusive: covers w=300..349, [480000, 560000) ([30.0 s, 35.0 s))
+  %step1 = index.constant 1 : index
+  %win = index.constant 1600 : index
+  %c0 = index.constant 0 : index
+  %init_e = scalar.constant 1.0e30 : f32
+  %init_idx = scalar.constant 480000 : i64
+  %z_f32 = scalar.constant 0.0 : f32
+
+  %best_e, %best_idx = scf.for %w = [%start_w to %end_w step %step1](%min_e = %init_e : f32, %min_i = %init_idx : i64) -> (f32, i64) {
+    %base = index.mul %w, %win : index
+    %sum_sq = scf.for %k = [%c0 to %win step %step1](%acc = %z_f32 : f32) -> (f32) {
+      %pos = index.add %base, %k : index
+      %pos_b = index.assume %pos [ge(%pos, 0), lt(%pos, 560000)] : index
+      %s = view.load %samples[%pos_b] : view<560000xf32> -> f32
+      %sq = scalar.mulf %s, %s : f32
+      %nacc = scalar.addf %acc, %sq : f32
+      scf.yield %nacc : f32
+    }
+    %better = scalar.cmpf olt, %sum_sq, %min_e : f32
+    %base64 = index.cast %base : index to i64
+    %ne = scf.select %better, %sum_sq, %min_e : f32
+    %ni = scf.select %better, %base64, %min_i : i64
+    scf.yield %ne, %ni : f32, i64
+  }
+  func.return %best_idx : i64
+}
+
+func.def public @prepare_request(%model: buffer, %language: buffer, %prompt: buffer, %temperature: f32, %outputs: i32) -> (buffer, buffer) {
+  %origin = index.constant 0 : offset
+  %st_len = index.constant 2304 : offset
+  %rq_len = index.constant 256 : offset
+  %z32 = scalar.constant 0 : i32
+  %state = buffer.alloca<private> align(8) %st_len : buffer
+  %req_buf = buffer.alloca<private> align(16) %rq_len : buffer
+  buffer.fill %z32, %state[%origin], %st_len : i32
+  buffer.fill %z32, %req_buf[%origin], %rq_len : i32
+
+  // Resolve language token ID (empty -> 21 <|unklang|> auto-detect)
+  %lang_id = func.call @resolve_lang_id(%language) : (buffer) -> (i32)
+
+  // Prompt selects transcript mode: prefix "clean" -> 222 (<|clean|>), otherwise 221 (<|verbatim|>)
+  %s_clean = buffer.constant utf8("clean") : buffer
+  %is_clean = func.call @buf_starts_with(%prompt, %s_clean) : (buffer, buffer) -> (i1)
+  %c_clean = scalar.constant 222 : i32
+  %c_verb = scalar.constant 221 : i32
+  %mode_id = scf.select %is_clean, %c_clean, %c_verb : i32
+
+  %si = buffer.view %state[%origin] : buffer -> view<576xi32>
+  view.store %lang_id, %si[9] : i32, view<576xi32>
+  view.store %mode_id, %si[10] : i32, view<576xi32>
+
+  func.return %state, %req_buf : buffer, buffer
+}
+
+func.def public @prepare_work(%model: buffer, %state: buffer, %pcm: buffer, %position: i64, %eof: i32) -> (buffer, i64, i64) {
+  %origin = index.constant 0 : offset
+  %z32 = scalar.constant 0 : i32
+  %c0 = scalar.constant 0 : i64
+  %c1 = scalar.constant 1 : i64
+  %c2 = scalar.constant 2 : i64
+  %c4 = scalar.constant 4 : i64
+  %max_frames = scalar.constant 560000 : i64
+
+  %s64 = buffer.view %state[%origin] : buffer -> view<4xi64>
+  %s32 = buffer.view %state[%origin] : buffer -> view<576xi32>
+  %phase = view.load %s32[8] : view<576xi32> -> i32
+
+  %is_ph0 = scalar.cmpi eq, %phase, %z32 : i32
+  %work_buf, %units, %tag = scf.if %is_ph0 -> (buffer, i64, i64) {
+    // Phase 0: wait for EOF or full 35s window (560,000 frames)
+    %pcm_len = buffer.length %pcm
+    %pcm_bytes = index.cast %pcm_len : offset to i64
+    %frames = scalar.divui %pcm_bytes, %c4 : i64
+    %is_eof = scalar.cmpi ne, %eof, %z32 : i32
+    %is_full = scalar.cmpi uge, %frames, %max_frames : i64
+    %ready = scalar.ori %is_eof, %is_full : i1
+
+    %wb, %un = scf.if %ready -> (buffer, i64) {
+      // If full window without EOF, split at quietest point in [30s, 35s)
+      %not_eof = scalar.cmpi eq, %eof, %z32 : i32
+      %do_split = scalar.andi %is_full, %not_eof : i1
+      %chunk_fr = scf.if %do_split -> (i64) {
+        %sp = func.call @find_quiet_split(%pcm) : (buffer) -> (i64)
+        scf.yield %sp : i64
+      } else {
+        %clamped = scalar.cmpi ugt, %frames, %max_frames : i64
+        %cf = scf.select %clamped, %max_frames, %frames : i64
+        scf.yield %cf : i64
+      }
+      %reaches_end = scalar.cmpi eq, %chunk_fr, %frames : i64
+      %is_eof_chunk = scalar.andi %reaches_end, %is_eof : i1
+      %is_eof_64 = scalar.extui %is_eof_chunk : i1 to i64
+
+      view.store %position, %s64[1] : i64, view<4xi64>
+      view.store %chunk_fr, %s64[2] : i64, view<4xi64>
+      view.store %is_eof_64, %s64[3] : i64, view<4xi64>
+
+      // Pack 256-byte header + chunk_fr * 4 bytes of F32 PCM into work item
+      %copy_bytes64 = scalar.muli %chunk_fr, %c4 : i64
+      %copy_bytes_b = scalar.assume %copy_bytes64 [range(%copy_bytes64, 0, 2240000)] : i64
+      %copy_off = index.cast %copy_bytes_b : i64 to offset
+      %hdr_off = index.constant 256 : offset
+      %tot_off = index.add %hdr_off, %copy_off : offset
+      %w = buffer.alloca<private> align(16) %tot_off : buffer
+      buffer.fill %z32, %w[%origin], %hdr_off : i32
+      %wh = buffer.view %w[%origin] : buffer -> view<16xi32>
+      %n_i32 = scalar.trunci %chunk_fr : i64 to i32
+      view.store %z32, %wh[1] : i32, view<16xi32>       // stage = 0
+      view.store %n_i32, %wh[2] : i32, view<16xi32>     // num_samples
+      %has_bytes = index.cmp ugt, %copy_off, %origin : offset
+      scf.if %has_bytes {
+        buffer.copy %pcm[%origin], %w[%hdr_off], %copy_off
+      }
+      scf.yield %w, %c1 : buffer, i64
+    } else {
+      %empty_off = index.constant 64 : offset
+      %w = buffer.alloca<private> align(16) %empty_off : buffer
+      buffer.fill %z32, %w[%origin], %empty_off : i32
+      scf.yield %w, %c0 : buffer, i64
+    }
+    scf.yield %wb, %un, %c0 : buffer, i64, i64
+  } else {
+    // Phase 1 (prefill) or Phase 2 (decode step): tiny 64-byte work header
+    %hdr_off = index.constant 64 : offset
+    %w = buffer.alloca<private> align(16) %hdr_off : buffer
+    buffer.fill %z32, %w[%origin], %hdr_off : i32
+    %wh = buffer.view %w[%origin] : buffer -> view<16xi32>
+    %one32 = scalar.constant 1 : i32
+    %is_ph1 = scalar.cmpi eq, %phase, %one32 : i32
+    %lang_id = view.load %s32[9] : view<576xi32> -> i32
+    %mode_id = view.load %s32[10] : view<576xi32> -> i32
+    %cur_pos = view.load %s32[12] : view<576xi32> -> i32
+    %last_tok = view.load %s32[13] : view<576xi32> -> i32
+    %enc_len = view.load %s32[14] : view<576xi32> -> i32
+
+    view.store %phase, %wh[1] : i32, view<16xi32>
+    view.store %enc_len, %wh[5] : i32, view<16xi32>
+    scf.if %is_ph1 {
+      view.store %mode_id, %wh[3] : i32, view<16xi32>
+      view.store %lang_id, %wh[4] : i32, view<16xi32>
+    } else {
+      view.store %cur_pos, %wh[2] : i32, view<16xi32>
+      view.store %last_tok, %wh[3] : i32, view<16xi32>
+    }
+    %tg = scf.select %is_ph1, %c1, %c2 : i64
+    scf.yield %w, %c1, %tg : buffer, i64, i64
+  }
+  func.return %work_buf, %units, %tag : buffer, i64, i64
+}
+
+func.def public @prepare_batch(%model: buffer, %tags: buffer, %ranges: buffer, %packed: buffer) -> (buffer, buffer) {
+  %origin = index.constant 0 : offset
+  // batch_units = 1: single row record [row_index, offset, byte_length]
+  %rec = buffer.view %ranges[%origin] : buffer -> view<1x3xi64>
+  %row64 = view.load %rec[0, 0] : view<1x3xi64> -> i64
+  %len64 = view.load %rec[0, 2] : view<1x3xi64> -> i64
+  %len_b = scalar.assume %len64 [range(%len64, 64, 2240256)] : i64
+  %len_off = index.cast %len_b : i64 to offset
+
+  %payload = buffer.alloca<private> align(16) %len_off : buffer
+  buffer.copy %packed[%origin], %payload[%origin], %len_off
+
+  %row32 = scalar.trunci %row64 : i64 to i32
+  %ph = buffer.view %payload[%origin] : buffer -> view<16xi32>
+  view.store %row32, %ph[0] : i32, view<16xi32>
+
+  // Compact 64-byte plan copy (stage_id + row_index)
+  %plan_off = index.constant 64 : offset
+  %plan = buffer.alloca<private> align(16) %plan_off : buffer
+  buffer.copy %payload[%origin], %plan[%origin], %plan_off
+
+  func.return %payload, %plan : buffer, buffer
+}
+
+func.def public @generate(%plan: buffer, %work: ptr<@HalBuffer>, %requests: ptr<@HalBuffer>, %conditioning: ptr<@HalBuffer>, %streams: ptr<@HalBuffer>, %output: ptr<@HalBuffer>) {
+  %origin = index.constant 0 : offset
+  %pv = buffer.view %plan[%origin] : buffer -> view<16xi32>
+  %stage = view.load %pv[1] : view<16xi32> -> i32
+  %e = func.call @execute_5(%stage, %work, %requests, %conditioning, %streams, %output) : (i32, ptr<@HalBuffer>, ptr<@HalBuffer>, ptr<@HalBuffer>, ptr<@HalBuffer>, ptr<@HalBuffer>) -> (i64)
+  %slot0 = scalar.constant 0 : i32
+  %z64 = scalar.constant 0 : i64
+  %fb_len = scalar.constant 16 : i64
+  %fb = func.call @feedback(%slot0, %output, %z64, %fb_len) : (i32, ptr<@HalBuffer>, i64, i64) -> (i64)
+  func.return
+}
+
+// Write one finalized recognition v1 transcript event into %model (reusable 8256 B packet buffer).
+// Layout: U32 count(1) + U32 kind(0) + U32 payload_bytes(48 + text_bytes)
+//       + U64[segment, revision=1, begin, end]
+//       + U32[flags=1 (FINAL), text_bytes, speaker_bytes=0, word_count=0]
+//       + UTF-8 text bytes
+func.def @emit_transcript_packet(%pkt: buffer, %seg: i64, %begin_fr: i64, %end_fr: i64, %text: buffer, %text_len64: i64) -> (i64) {
+  %origin = index.constant 0 : offset
+  %tlen_b = scalar.assume %text_len64 [range(%text_len64, 0, 8192)] : i64
+  %tlen32 = scalar.trunci %tlen_b : i64 to i32
+  %tlen_off = index.cast %tlen_b : i64 to offset
+
+  %c0_32 = scalar.constant 0 : i32
+  %c1_32 = scalar.constant 1 : i32
+  %c48_32 = scalar.constant 48 : i32
+  %payload_bytes32 = scalar.addi %c48_32, %tlen32 : i32
+
+  %hdr0 = buffer.view %pkt[%origin] : buffer -> view<3xi32>
+  view.store %c1_32, %hdr0[0] : i32, view<3xi32>           // count = 1
+  view.store %c0_32, %hdr0[1] : i32, view<3xi32>           // kind = TRANSCRIPT (0)
+  view.store %payload_bytes32, %hdr0[2] : i32, view<3xi32> // payload_bytes
+
+  %off12 = index.constant 12 : offset
+  %hdr64 = buffer.view %pkt[%off12] : buffer -> view<4xi64>
+  %rev1 = scalar.constant 1 : i64
+  view.store %seg, %hdr64[0] : i64, view<4xi64>
+  view.store %rev1, %hdr64[1] : i64, view<4xi64>
+  view.store %begin_fr, %hdr64[2] : i64, view<4xi64>
+  view.store %end_fr, %hdr64[3] : i64, view<4xi64>
+
+  %off44 = index.constant 44 : offset
+  %hdr32 = buffer.view %pkt[%off44] : buffer -> view<4xi32>
+  view.store %c1_32, %hdr32[0] : i32, view<4xi32>  // flags = FINAL (1)
+  view.store %tlen32, %hdr32[1] : i32, view<4xi32> // text_bytes
+  view.store %c0_32, %hdr32[2] : i32, view<4xi32>  // speaker_bytes = 0
+  view.store %c0_32, %hdr32[3] : i32, view<4xi32>  // word_count = 0
+
+  %off60 = index.constant 60 : offset
+  %has_text = index.cmp ugt, %tlen_off, %origin : offset
+  scf.if %has_text {
+    buffer.copy %text[%origin], %pkt[%off60], %tlen_off
+  }
+
+  %c60_64 = scalar.constant 60 : i64
+  %total_bytes = scalar.addi %c60_64, %tlen_b : i64
+  func.return %total_bytes : i64
+}
+
+func.def public @complete(%model: buffer, %state: buffer, %plan: buffer, %ordinal: i64, %feedback: buffer) -> (i64, buffer, i64, i32) {
+  %origin = index.constant 0 : offset
+  %z32 = scalar.constant 0 : i32
+  %c1_32 = scalar.constant 1 : i32
+  %c2_32 = scalar.constant 2 : i32
+  %c6_32 = scalar.constant 6 : i32
+  %eos_id = scalar.constant 3 : i32
+  %max_gen = scalar.constant 506 : i32 // 6 prompt + 506 generated = 512 max_length
+  %z64 = scalar.constant 0 : i64
+  %c1_64 = scalar.constant 1 : i64
+
+  %s64 = buffer.view %state[%origin] : buffer -> view<4xi64>
+  %s32 = buffer.view %state[%origin] : buffer -> view<576xi32>
+  %fb = buffer.view %feedback[%origin] : buffer -> view<4xi32>
+
+  %phase = view.load %s32[8] : view<576xi32> -> i32
+  %is_ph0 = scalar.cmpi eq, %phase, %z32 : i32
+
+  %consumed, %pkt_bytes, %done = scf.if %is_ph0 -> (i64, i64, i32) {
+    // Stage 0 finished: fb[0] = enc_len, fb[1] = mel_len
+    %enc_len = view.load %fb[0] : view<4xi32> -> i32
+    view.store %enc_len, %s32[14] : i32, view<576xi32>
+    view.store %z32, %s32[11] : i32, view<576xi32>     // gen_count = 0
+    view.store %c6_32, %s32[12] : i32, view<576xi32>   // cur_pos = 6
+    view.store %c1_32, %s32[8] : i32, view<576xi32>    // next phase = 1 (prefill)
+    scf.yield %z64, %z64, %z32 : i64, i64, i32
+  } else {
+    // Stage 1 (prefill) or Stage 2 (decode step): fb[0] = next_token_id
+    %tok = view.load %fb[0] : view<4xi32> -> i32
+    %gen_cnt = view.load %s32[11] : view<576xi32> -> i32
+    %cur_pos = view.load %s32[12] : view<576xi32> -> i32
+
+    %is_eos = scalar.cmpi eq, %tok, %eos_id : i32
+    %hit_cap = scalar.cmpi sge, %gen_cnt, %max_gen : i32
+    %chunk_done = scalar.ori %is_eos, %hit_cap : i1
+
+    %c_out, %pb_out, %d_out = scf.if %chunk_done -> (i64, i64, i32) {
+      // Decode generated token IDs (state bytes [64 .. 64 + gen_cnt*4)) to UTF-8 text
+      %gen_cnt64 = scalar.extui %gen_cnt : i32 to i64
+      %gen_cnt_b = scalar.assume %gen_cnt64 [range(%gen_cnt64, 0, 506)] : i64
+      %c4_64 = scalar.constant 4 : i64
+      %id_bytes64 = scalar.muli %gen_cnt_b, %c4_64 : i64
+      %id_bytes_off = index.cast %id_bytes64 : i64 to offset
+      %ids_src_off = index.constant 64 : offset
+
+      %text_buf, %text_len = scf.if %hit_cap -> (buffer, i64) {
+        %id_buf = buffer.alloca<private> align(4) %id_bytes_off : buffer
+        buffer.copy %state[%ids_src_off], %id_buf[%origin], %id_bytes_off
+        %skip_special = scalar.constant 1 : i32
+        %cap = scalar.constant 8192 : i64
+        %tb, %tl = func.call @decode(%id_buf, %skip_special, %cap) : (buffer, i32, i64) -> (buffer, i64)
+        scf.yield %tb, %tl : buffer, i64
+      } else {
+        %has_toks = scalar.cmpi sgt, %gen_cnt, %z32 : i32
+        %tb2, %tl2 = scf.if %has_toks -> (buffer, i64) {
+          %id_buf = buffer.alloca<private> align(4) %id_bytes_off : buffer
+          buffer.copy %state[%ids_src_off], %id_buf[%origin], %id_bytes_off
+          %skip_special = scalar.constant 1 : i32
+          %cap = scalar.constant 8192 : i64
+          %tb, %tl = func.call @decode(%id_buf, %skip_special, %cap) : (buffer, i32, i64) -> (buffer, i64)
+          scf.yield %tb, %tl : buffer, i64
+        } else {
+          %empty = buffer.constant utf8("") : buffer
+          scf.yield %empty, %z64 : buffer, i64
+        }
+        scf.yield %tb2, %tl2 : buffer, i64
+      }
+
+      %seg = view.load %s64[0] : view<4xi64> -> i64
+      %begin_fr = view.load %s64[1] : view<4xi64> -> i64
+      %chunk_fr = view.load %s64[2] : view<4xi64> -> i64
+      %is_eof64 = view.load %s64[3] : view<4xi64> -> i64
+      %end_fr = scalar.addi %begin_fr, %chunk_fr : i64
+
+      %pkt_sz = func.call @emit_transcript_packet(%model, %seg, %begin_fr, %end_fr, %text_buf, %text_len) : (buffer, i64, i64, i64, buffer, i64) -> (i64)
+
+      // Advance segment_id & reset to Phase 0 for any subsequent chunk (>35s audio)
+      %next_seg = scalar.addi %seg, %c1_64 : i64
+      view.store %next_seg, %s64[0] : i64, view<4xi64>
+      view.store %z32, %s32[8] : i32, view<576xi32>
+      view.store %z32, %s32[11] : i32, view<576xi32>
+
+      %done32 = scalar.trunci %is_eof64 : i64 to i32
+      scf.yield %chunk_fr, %pkt_sz, %done32 : i64, i64, i32
+    } else {
+      // Store generated token and advance to next decode step (Phase 2)
+      // Note: gen_cnt in [0, 505] -> slot in [16, 521]
+      %slot_idx_raw = index.cast %gen_cnt : i32 to index
+      %c16_idx = index.constant 16 : index
+      %slot_idx = index.add %slot_idx_raw, %c16_idx : index
+      %slot_b = index.assume %slot_idx [ge(%slot_idx, 16), lt(%slot_idx, 528)] : index
+      view.store %tok, %s32[%slot_b] : i32, view<576xi32>
+
+      %next_cnt = scalar.addi %gen_cnt, %c1_32 : i32
+      %is_ph1 = scalar.cmpi eq, %phase, %c1_32 : i32
+      %next_pos = scf.if %is_ph1 -> (i32) {
+        // After prefill (6 tokens at 0..5), next step writes pos=6
+        scf.yield %c6_32 : i32
+      } else {
+        %p1 = scalar.addi %cur_pos, %c1_32 : i32
+        scf.yield %p1 : i32
+      }
+      view.store %next_cnt, %s32[11] : i32, view<576xi32>
+      view.store %next_pos, %s32[12] : i32, view<576xi32>
+      view.store %tok, %s32[13] : i32, view<576xi32>
+      view.store %c2_32, %s32[8] : i32, view<576xi32> // phase = 2 (decode_step)
+      scf.yield %z64, %z64, %z32 : i64, i64, i32
+    }
+    scf.yield %c_out, %pb_out, %d_out : i64, i64, i32
+  }
+  func.return %consumed, %model, %pkt_bytes, %done : i64, buffer, i64, i32
+}

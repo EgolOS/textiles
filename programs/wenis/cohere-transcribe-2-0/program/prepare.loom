@@ -1,0 +1,77 @@
+// Cohere Transcribe 2.0 cold preparation (Loom recognition v1 package).
+// Registers 3 device stages sharing one BF16 parameter scope ("model"):
+//   Stage 0 (@stage_encode_audio):    Featurizer + 2D Conv Subsampler + 48L Conformer + Bridge + 8L Cross-KV
+//   Stage 1 (@stage_decode_prefill):  6-token prompt prefill through 8L GQA decoder + tied LM head + argmax
+//   Stage 2 (@stage_decode_step):     1-token autoregressive decode step through 8L GQA decoder + tied LM head + argmax
+
+func.decl import("prepare") @stage(%root: buffer, %tag: i64) -> (i32)
+func.decl import("prepare") @source_scope(%scope: buffer) -> (i32)
+func.decl import("prepare") @parameter(%stage: i32, %binding: i32, %input: i32, %source: i32, %policy: buffer)
+
+func.def public @prepare(%directory: buffer, %options: buffer) -> (i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i32, buffer, buffer, buffer, buffer) {
+  %c0 = scalar.constant 0 : i32
+  %tag0 = scalar.constant 0 : i64
+  %tag1 = scalar.constant 1 : i64
+  %tag2 = scalar.constant 2 : i64
+
+  %model_scope = buffer.constant utf8("model") : buffer
+  %model_src = func.call @source_scope(%model_scope) : (buffer) -> (i32)
+  %policy = buffer.constant utf8("program/weights.loom") : buffer
+
+  // Stage 0: Audio featurizer + subsampler + 48L Conformer encoder + bridge + 8L cross-KV precompute
+  %root0 = buffer.constant utf8("stage_encode_audio") : buffer
+  %st0 = func.call @stage(%root0, %tag0) : (buffer, i64) -> (i32)
+  func.call @parameter(%st0, %c0, %c0, %model_src, %policy) : (i32, i32, i32, i32, buffer)
+
+  // Stage 1: 6-token decoder prompt prefill + first token argmax
+  %root1 = buffer.constant utf8("stage_decode_prefill") : buffer
+  %st1 = func.call @stage(%root1, %tag1) : (buffer, i64) -> (i32)
+  func.call @parameter(%st1, %c0, %c0, %model_src, %policy) : (i32, i32, i32, i32, buffer)
+
+  // Stage 2: 1-token autoregressive decode step + next token argmax
+  %root2 = buffer.constant utf8("stage_decode_step") : buffer
+  %st2 = func.call @stage(%root2, %tag2) : (buffer, i64) -> (i32)
+  func.call @parameter(%st2, %c0, %c0, %model_src, %policy) : (i32, i32, i32, i32, buffer)
+
+  // Recognition service v1 geometry (16 kHz mono F32LE):
+  //   rows = 4 resident slots, batch_units = 1
+  //   input_capacity = 256 B (per-row request root)
+  //   conditioning_capacity = 64 B
+  //   stream_capacity = 26,214,400 B (25.0 MiB/row: PCM + 8L cross-KV + 8L self-KV + RoPE + meta)
+  //   batch_input_capacity = 2,240,256 B (256 B header + 560,000 F32 PCM samples = 35.0 s)
+  //   output_capacity = 64 B, feedback_bytes = 64 B
+  //   input_frames = 560,000 (35.0 s window), frame_limit = 960,000 (60.0 s max upload)
+  //   event_bytes = 8,256 B (4 B count + 8 B envelope + 48 B header + up to 8,192 B UTF-8 text)
+  %rows = scalar.constant 4 : i64
+  %batch_units = scalar.constant 1 : i64
+  %req_stride = scalar.constant 256 : i64
+  %cond_bytes = scalar.constant 64 : i64
+  %stream_stride = scalar.constant 26214400 : i64
+  %batch_bytes = scalar.constant 2240256 : i64
+  %out_bytes = scalar.constant 64 : i64
+  %fb_bytes = scalar.constant 64 : i64
+  %input_frames = scalar.constant 560000 : i64
+  %frame_limit = scalar.constant 960000 : i64
+  %event_bytes = scalar.constant 8256 : i64
+  %sample_rate = scalar.constant 16000 : i64
+  %channels = scalar.constant 1 : i64
+  %event_count = scalar.constant 1 : i64
+  // LOOM_SERVE_RECOGNITION_OUTPUT_TRANSCRIPT = 1
+  %outputs = scalar.constant 1 : i32
+
+  %tok_name = buffer.constant utf8("text") : buffer
+  %model_name = buffer.constant utf8("cohere-transcribe-2.0") : buffer
+
+  // Reusable model-owned event packet buffer (8256 B)
+  %pkt_len = index.constant 8256 : offset
+  %pkt_buf = buffer.alloca<private> align(8) %pkt_len : buffer
+  %zero_off = index.constant 0 : offset
+  %zero32 = scalar.constant 0 : i32
+  buffer.fill %zero32, %pkt_buf[%zero_off], %pkt_len : i32
+
+  %cond_len = index.constant 64 : offset
+  %init_cond = buffer.alloca<private> align(16) %cond_len : buffer
+  buffer.fill %zero32, %init_cond[%zero_off], %cond_len : i32
+
+  func.return %rows, %batch_units, %req_stride, %cond_bytes, %stream_stride, %batch_bytes, %out_bytes, %fb_bytes, %input_frames, %frame_limit, %event_bytes, %sample_rate, %channels, %event_count, %outputs, %tok_name, %model_name, %pkt_buf, %init_cond : i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i32, buffer, buffer, buffer, buffer
+}
