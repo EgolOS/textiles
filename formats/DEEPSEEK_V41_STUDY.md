@@ -268,3 +268,34 @@ All 5 arms were run back-to-back on `ghcr.io/peonist-ai/halogen-flash-server:0.2
    - `w2_dp4` actually beat `w2_permnf4` on **median KL** (`0.0876` vs `0.0952`), confirming higher bulk fidelity, but had worse tail KL (`p95 = 0.3980` vs `0.2964`) and `ΔPPL` (`+16.42%` vs `+5.87%`) because `DualPerm-4` used `g = 128` scales spanning two WHT-64 blocks plus zero-init trellis startup transients (`t = 0, 1` restricted to 16/256 states) without Block-GPTQ or `HV-Viterbi`, whereas `PermNF4` used WHT-aligned `g = 64` scales with 2-iteration L2 scale refinement and zero startup transient.
 5. **Clear Production Recipe for DeepSeek-V4.1-Flash-1214 on `gfx1151`:**
    - **Best Overall Speed + Quality + RAM Recipe:** Keep stock `Q4_K` (or `0 B`-LDS `PermNF4` with RMSNorm-fused WHT + `128×128` prefill WMMA and Block-GPTQ) on the `4.2 GB` dense trunk, and deploy **`SelfSynth-V4 1.25b` (true 4D $\phi_4$)** + **`1.50b-V4`** on all 40 routed MoE layers (`-19.6 GB`, 100% RAM-resident zero-NVMe streaming in stock Halogen `0.25.0`, `28.96 tok/s` `d=0`) packed with offline **`HV-Viterbi`** (`+2.4–2.7 dB` expert output SNR, zero runtime cost).
+
+---
+
+## 8. Phase 5 — Native Hardware `W4A4` (`W4-N16K16`, `W4A4-HiLo`, & `W4A4 SelfSynth-V4` MoE Prefill) on `halogen-flash-server:0.26.0`
+
+To break past `gfx1151`'s `54.3 TF/s` FP16/BF16 WMMA hardware ceiling across prefill, speculative verify, and decode, we unlocked Loom 0.3.0's native RDNA 3.5 **`v_wmma_i32_16x16x16_iu4`** (`#encoding.i4` / `#encoding.u4`, `73.29 TOPS` raw peak) and **`v_dot8_i32_iu4`** (`vector.dot8i4<s4s4>`) paths and designed a unified **`W4-N16K16`** (`4.0625 bpw`, `0 B` weight LDS) format plus **`W4A4-HiLo`** (exact bijective base-15 dual-nibble emulated `W4A8` on native `W4A4` hardware) and **`W4A4 SelfSynth-V4` MoE prefill** (`8 KiB` LDS `i4` codebook, zero repacking of the 98.8 GB MoE shards). Full specification and derivations are in [`w4-n16k16.md`](w4-n16k16.md); raw JSON measurements are archived in [`data/ds41_w4a4_n16k16_results.json`](data/ds41_w4a4_n16k16_results.json).
+
+### 8.1 Exact-Shape `o_b` (`5120 × 8192`) & 384-Expert `2K` MoE Silicon Results (`gfx1151`)
+
+- **Dense `W4-N16K16` (`4.0625 bpw`, `-334.3 MB` across all 240 dense projs, `19.61 dB` MSE `[-8..+7]`):**
+  - **1-Pass `W4A4`:** `T=2048` prefill **`2,547.0 us` (`67.45 TOPS`, `2.16×` vs `Q4_K` `5,503.1 us`)**, `T=6` verify **`129.93 us` (`163.9 GB/s`, `1.33×` vs `Q4_K` `172.30 us`)**, `T=1` decode **`107.50 us` (`198.1 GB/s`, `1.01×` vs `Q4_K` `108.41 us`)**.
+  - **`W4A4-HiLo` (`q = 15·a_hi + a_lo ∈ [-112..+112]`, 48 dB A8 precision, same weight file, 0 extra weight DRAM traffic):** `T=2048` sequential-plane prefill **`4,638.5 us` (`37.04 TOPS` eff / `74.08 TOPS` raw INT4 WMMA, `1.19×` vs `Q4_K`)**, `T=6` verify **`138.91 us` (`153.3 GB/s`, `1.24×` vs `Q4_K`)**, `T=1` decode **`101.80 us` (`209.2 GB/s` — 97.3% DRAM peak!, `1.06×` vs `Q4_K`)**.
+  - **Negative Control (`Q4K-N16K16`, `G=32`, lossless `u4×s4`):** Folding `(ds, dm)` every 2 WMMAs instead of every 16 WMMAs dropped throughput to `29.78 / 20.06 TOPS` (`0.95× / 0.64×` `Q4_K`), proving **`G >= 256`** is required to saturate `v_wmma_i32_16x16x16_iu4` on `gfx1151`.
+- **Routed `SelfSynth-V4` MoE Prefill (`384` experts × `32` toks = `12,288` pairs, zero weight repacking):**
+  - `ng_sprig150_gu_w4a4` (`8 KiB` LDS `i4` codebook `20.69 dB`, `120×256`): **`14.605 ms` (`39.70 TOPS`, `1.47×` vs FP16 `21.469 ms`)**; with per-256-block activation scales (`ng_sprig150_gu_w4a4_g256`): **`15.256 ms` (`38.01 TOPS`, `1.41×` vs FP16)**.
+
+### 8.2 Live 551B 7-Arm Pareto Shootout (`halogen-flash-server:0.25.0 / 0.26.0`)
+
+| Arm | Halogen | Configuration | 8K / 12K Prefill (`tok/s`) | `d=5` Mean (`tok/s`) | Top-1 | Top-5 | KL mean | Live `ΔPPL` |
+|---|---|---|---:|---:|---:|---:|---:|---:|
+| *Ref:* `v52_dyn6_cal` | `0.25.0` | `Q4_K` dense + FP16 MoE | `1,146.6 / 1,132.5` | `27.60` | `100.0%` | `100.0%` | `0.0000` | `+0.00%` |
+| **`arm_w4a4_mse_hilo`** | **`0.26.0`** | **`W4-N16K16-MSE` (`19.61 dB`) + `W4A4-HiLo` all** | `~1,159` | **`29.34`** | **`81.2%`** | **`100.0%`** | **`0.1104`** | **`+9.33%`** |
+| `arm_w4a4_hilo` | `0.25.0` | `W4-N16K16` (`18.75 dB`) + `W4A4-HiLo` all | `1,143.4 / 1,159.2` | `29.17` | `77.5%` | `100.0%` | `0.1172` | `+11.70%` |
+| `arm_w4a4_dense` | `0.25.0` | `W4-N16K16` (`18.75 dB`) + 1-pass `W4A4` all | `1,236.1 / 1,244.9` | `28.40` | `72.5%` | `100.0%` | `0.1630` | `+19.04%` |
+| `arm_w4a4_no_qb` | `0.26.0` | 200 projs 1p+HiLo, `q_b` Q4_K | `1,182.4 / 1,231.4` | `28.86` | `73.8%` | `97.5%` | `0.1918` | `+23.48%` |
+| `arm_w4a4_hybrid_dense` | `0.26.0` | `W4-N16K16-MSE` 1p PF + HiLo V/D | `1,225.6 / 1,220.6` | `28.05` | `75.0%` | `100.0%` | `0.2191` | `+24.60%` |
+| `arm_w4a4_gu_only` | `0.26.0` | `W4-N16K16-MSE` 1p+HiLo + `W4A4` MoE `gu` | **`1,329.5 / 1,377.2`** | `28.86` | `71.2%` | `98.8%` | `0.2584` | `+33.14%` |
+| `arm_w4a4_moe_turbo` | `0.26.0` | `W4-N16K16-MSE` 1p+HiLo + `W4A4` MoE `gu+dn` | **`1,489.7 / 1,459.0`** | **`30.52`** | `67.5%` | `98.8%` | `0.4357` | `+63.46%` |
+
+- **Takeaway:** **`W4-N16K16-MSE` + `W4A4-HiLo`** (`arm_w4a4_mse_hilo`) is the clear quality-speed-density winner for native `W4A4` dense execution on `gfx1151` (`-334.3 MB`, **`29.34 tok/s`** `d=5` mean, **`100.0%`** Top-5, **`+9.33%`** 2nd-gen `ΔPPL`), while `W4A4 SelfSynth-V4` MoE prefill proves `1,489.7 tok/s` 8K prefill is reachable on a single 40-CU Strix Halo APU (and highlights why post-SwiGLU MoE down-projection requires Hadamard rotation or FP16/`W8A8` to avoid outlier-induced `ΔPPL`).
+
