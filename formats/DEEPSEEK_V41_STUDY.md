@@ -297,5 +297,20 @@ To break past `gfx1151`'s `54.3 TF/s` FP16/BF16 WMMA hardware ceiling across pre
 | `arm_w4a4_gu_only` | `0.26.0` | `W4-N16K16-MSE` 1p+HiLo + `W4A4` MoE `gu` | **`1,329.5 / 1,377.2`** | `28.86` | `71.2%` | `98.8%` | `0.2584` | `+33.14%` |
 | `arm_w4a4_moe_turbo` | `0.26.0` | `W4-N16K16-MSE` 1p+HiLo + `W4A4` MoE `gu+dn` | **`1,489.7 / 1,459.0`** | **`30.52`** | `67.5%` | `98.8%` | `0.4357` | `+63.46%` |
 
-- **Takeaway:** **`W4-N16K16-MSE` + `W4A4-HiLo`** (`arm_w4a4_mse_hilo`) is the clear quality-speed-density winner for native `W4A4` dense execution on `gfx1151` (`-334.3 MB`, **`29.34 tok/s`** `d=5` mean, **`100.0%`** Top-5, **`+9.33%`** 2nd-gen `ΔPPL`), while `W4A4 SelfSynth-V4` MoE prefill proves `1,489.7 tok/s` 8K prefill is reachable on a single 40-CU Strix Halo APU (and highlights why post-SwiGLU MoE down-projection requires Hadamard rotation or FP16/`W8A8` to avoid outlier-induced `ΔPPL`).
+- **Takeaway:** **`W4-N16K16-MSE` + `W4A4-HiLo`** (`arm_w4a4_mse_hilo`) proved native `W4A4` dense execution on `gfx1151` (`-334.3 MB`, **`29.34 tok/s`** `d=5` mean, **`100.0%`** Top-5, **`+9.33%`** 2nd-gen `ΔPPL`), while `W4A4 SelfSynth-V4` MoE prefill proved `1,489.7 tok/s` 8K prefill is reachable on a single 40-CU Strix Halo APU (and showed why post-SwiGLU MoE down-projection requires Hadamard rotation or FP16/`W8A8` to avoid outlier-induced `ΔPPL`).
+
+### 8.3 1st-Gen FP8 `W4-N16K16 v2` (`arm_w4a4_v2_qb_shexp`), HF Publication, & Live `bench.quaternion.sh` Scorecard
+
+- **Weights-Only Hugging Face Publication (`SelfSynth-V4` 40-Layer 100%-RAM-Resident):**
+  Published all 11 weights-only files (`309.5 GB`: `LICENSE`, `README.md`, `parameter/*.safetensors`) to [`Quat3rnion/DeepSeek-V4.1-Flash-1214-SelfSynth-Halogen-Loom`](https://huggingface.co/Quat3rnion/DeepSeek-V4.1-Flash-1214-SelfSynth-Halogen-Loom) at commit **`513032609101685571c42d0013234e27f24f2fd8`**.
+- **Root-Cause Elimination of `W4-N16K16` Greedy Tool-Calling Loops (`87 → 91` on `tools`):**
+  Running `tool-eval-bench` (`temperature = 0`, 69 scenarios) on v1 (`arm_w4a4_mse_hilo`) exposed 3 greedy `<think>` repetition loops (`TC-48`, `TC-62`, `TC-63`, `-6 pts`). Packing **1st-gen `W4-N16K16-MSE`** directly from the original 476 GB DeepSeek-V4.1 MXFP8 checkpoint (`19.61 dB` true SNR vs `17.95 dB` 2nd-gen) and running an 8-arm live projection-sensitivity ablation isolated `~0.12` KL to the un-normalized consecutive attention output pair `attn_output_a -> attn_output_b`, whereas **`attn_q_b` + `ffn_{gate,up,down}_shexp`** (**`arm_w4a4_v2_qb_shexp`**, `-170 MB` VRAM) achieved **`GT_PPL = 16.050`** (beating `Q4_K`'s `16.364`), **`ΔPPL = -2.06%`**, **`Top-1 = 88.8%`**, **`Top-5 = 100.0%`**, **`KL med = 0.0284 / mean = 0.0407`**, and **`1,166.8 tok/s`** 12K prefill (`894.3` 2K / `1,008.3` 4K / `1,117.1` 8K; `32.44` coding / `25.81` reas / `27.98` prose `d=5`).
+- **Live Validated `bench.quaternion.sh/deepseek-v41-flash` Phase 1 Scorecard (`ghcr.io/peonist-ai/halogen-flash-server:0.26.0`, `HALOGEN_KV_SLOTS=4`, `completion_rate >= 98.6%`, `0` errors):**
+
+| Arm | `tools` (69 scenarios, 98.6% comp) | `hard` (28 scenarios, 100% comp) | Notes |
+|---|---:|---:|---|
+| `ds41-vq13` (stock `sweetspot-loom` baseline) | `82` | **`84`** | Re-run cleanly on Halogen `0.26.0` (prior Dec 25 run had crashed at `10.1%`/`10.7%` completion) |
+| `ds41-selfsynth` (`SelfSynth-V4 · 100% RAM · DSpark`) | `90` (`+8`) | `75` | 100% RAM-resident (`-19.6 GB` MoE), `HF SHA 513032609101685571c42d0013234e27f24f2fd8` |
+| **`ds41-w4n16k16` v2 (`arm_w4a4_v2_qb_shexp`)** | **`91` (`+9`)** | **`84` (tied #1)** | Loop-free 1st-gen FP8 `W4-N16K16-MSE` + `W4A4-HiLo` on `q_b+shexp`, `Q4_K` on `o_a+o_b`, `-170 MB`, `1,166.8 tok/s` 12K PF |
+
 

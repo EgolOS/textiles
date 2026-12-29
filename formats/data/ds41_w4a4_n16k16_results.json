@@ -1061,6 +1061,57 @@
         "kl_mean": 0.4357,
         "kl_p95": 1.0128
       }
+    },
+    "v2_qb_shexp": {
+      "config": "1st-gen FP8 W4-N16K16-MSE (19.61 dB) + W4A4-HiLo on attn_q_b + ffn_{gate,up,down}_shexp; Q4_K (22.9 dB) on attn_output_a/b",
+      "dense_gb": 3.955,
+      "pf": {
+        "2K": 894.3,
+        "4K": 1008.3,
+        "8K": 1117.1,
+        "12K": 1166.8
+      },
+      "d5": {
+        "coding": 32.44,
+        "reasoning": 25.81,
+        "prose": 27.98,
+        "mean_decode_tok_s": 28.74,
+        "prefill_1k_tok_s": 837.4
+      },
+      "tf_logprobs_vs_ref_q4k": {
+        "n_steps": 80,
+        "gt_ppl": 16.05,
+        "ref_gt_ppl": 16.364,
+        "delta_ppl_pct": -2.06,
+        "top1_pct": 88.75,
+        "top5_pct": 100.0,
+        "kl_med": 0.0284,
+        "kl_mean": 0.0407,
+        "kl_p95": 0.1279
+      }
     }
+  },
+  "fp8_1gen_sensitivity_ablation": {
+    "ref_q4k": {"gt_ppl": 16.364, "delta_ppl_pct": 0.0, "top1_pct": 100.0, "kl_med": 0.0, "kl_mean": 0.0},
+    "fp8_1gen_only_shexp": {"gt_ppl": 16.345, "delta_ppl_pct": -1.93, "top1_pct": 83.75, "kl_med": 0.0156, "kl_mean": 0.0314},
+    "v2_qb_shexp": {"gt_ppl": 16.05, "delta_ppl_pct": -2.06, "top1_pct": 88.75, "kl_med": 0.0284, "kl_mean": 0.0407},
+    "v2_no_ob": {"gt_ppl": 18.103, "delta_ppl_pct": 4.95, "top1_pct": 82.5, "kl_med": 0.0856, "kl_mean": 0.116},
+    "v2_no_oa": {"gt_ppl": 18.802, "delta_ppl_pct": 5.84, "top1_pct": 83.75, "kl_med": 0.0563, "kl_mean": 0.0777},
+    "fp8_1gen_no_res": {"gt_ppl": 16.896, "delta_ppl_pct": 6.56, "top1_pct": 80.0, "kl_med": 0.0661, "kl_mean": 0.106},
+    "fp8_1gen_only_attn": {"gt_ppl": 19.194, "delta_ppl_pct": 11.97, "top1_pct": 80.0, "kl_med": 0.0885, "kl_mean": 0.1263},
+    "fp8_1gen_no_qb": {"gt_ppl": 19.66, "delta_ppl_pct": 17.21, "top1_pct": 78.75, "kl_med": 0.116, "kl_mean": 0.1488},
+    "fp8_1gen_all6": {"gt_ppl": 21.617, "delta_ppl_pct": 17.23, "top1_pct": 75.0, "kl_med": 0.1219, "kl_mean": 0.1652}
+  },
+  "hf_publication": {
+    "repo": "Quat3rnion/DeepSeek-V4.1-Flash-1214-SelfSynth-Halogen-Loom",
+    "commit_sha": "513032609101685571c42d0013234e27f24f2fd8",
+    "files_committed": 11,
+    "size_gb": 309.5
+  },
+  "bench_quaternion_phase1_halogen_026": {
+    "ds41-vq13": {"tools": 82, "hard": 84, "errors": 0, "tools_completion_pct": 98.6},
+    "ds41-selfsynth": {"tools": 90, "hard": 75, "errors": 0, "tools_completion_pct": 98.6},
+    "ds41-w4n16k16_v1": {"tools": 87, "hard": 84, "errors": 0, "tools_completion_pct": 98.6, "note": "archived v1 (3 greedy loops on TC-48/62/63)"},
+    "ds41-w4n16k16_v2": {"tools": 91, "hard": 84, "errors": 0, "tools_completion_pct": 98.6, "note": "live published v2_qb_shexp (0 loops)"}
   }
 }
