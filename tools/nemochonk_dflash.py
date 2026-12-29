@@ -15,8 +15,8 @@ REV = "9ab9d4aa5aa89e631f4f2e8b640e96e03943abd6"
 # Both conversions share the token embeddings and Q4 head. The 5-layer
 # draft uses the same feature layout with either set of target layers.
 TARGETS = {
-    "Quat3rnion/NemoChonk-Nano-95B-A7B-Preview-Halogen-Loom": "117671117a41ca96ee1f6361920d1b4fab40686e",
-    "Quat3rnion/NemoChonk-Nano-95B-A7B-Preview-abliterated-Halogen-Loom": "960ca4a1b13b6c41b8eca3408b437d2405812b0b",
+    "Quat3rnion/NemoChonk-Nano-95B-A7B-Preview-Halogen-Loom": "fe2c2ccf32ad2f8170a155b143a82b1413fe6916",
+    "Quat3rnion/NemoChonk-Nano-95B-A7B-Preview-abliterated-Halogen-Loom": "b46a5dc6b534fd152fa47fa77ea18521a2448460",
 }
 EMBED_SHA = "b3f42f3fb5c7bdb98093d5f9671498f423a0e6336fc6d79f918fae898e12ece3"
 DRAFT_SHA = "928390b772c95b052c76b27d497ac7e5ba568f4556c11dc439517a38f58bcf53"

@@ -142,15 +142,11 @@ _AQ_BIND = r'command\.parameter %\w+, "aq\.q4\.([^"]+)"'
 
 
 def q4_targets(llm_src):
-    """BF16 projections the program quantises to Q4 (dense target set).
-
-    These are the tensors bound as ``q4.<name>`` plus those bound as the
-    aligned ``aq.q4.<name>``, minus the MTP proposal projections (which live in
-    ``draftq``/``aq`` and are handled separately).
+    """BF16 projections bound directly as ``q4.<name>`` (the 64 tiny GDP
+    ``w_beta`` / ``w_decay`` projections stored in ``q4_tiny.safetensors``).
+    Large decode projections live in ``aq.safetensors`` via ``aq.q4.<name>``.
     """
-    q4 = set(re.findall(_Q4_BIND, llm_src))
-    aq = set(re.findall(_AQ_BIND, llm_src))
-    return {n for n in (q4 | aq) if not n.startswith("mtp")}
+    return {n for n in re.findall(_Q4_BIND, llm_src) if not n.startswith("mtp")}
 
 
 def n16_targets(llm_src):
@@ -181,11 +177,12 @@ def _require_bf16(ckpt, name):
 
 
 def _n16_source(ckpt, name, n, k):
-    """Yield the tiled BF16 bytes of one packed prefill projection."""
+    """Yield the W4-N16K16 (4.0625 bpw) bytes of one packed prefill projection."""
     _require_bf16(ckpt, name)
-    if n % 16 or k % 128:
-        raise ValueError(f"{name}: n16 tile needs n%16==0 and k%128==0, got {n}x{k}")
-    yield numeric.wtile_n16(b"".join(ckpt.read(name)), n, k)
+    if n % 16 or k % 256:
+        raise ValueError(f"{name}: W4-N16K16 needs n%16==0 and k%256==0, got {n}x{k}")
+    rotate = not name.endswith(".w2.weight")
+    yield numeric.pack_w4_n16k16(b"".join(ckpt.read(name)), n, k, rotate=rotate)
 
 
 def _q4_source(ckpt, name, n, k, bits):
@@ -239,31 +236,20 @@ def _aq_source(ckpt, name, n, k):
 
 
 def build_q4(ckpt, param_dir, llm_src, force=False):
-    groups = {"io.safetensors": []}
-    for start in range(0, 72, 6):
-        groups[f"layers_{start:02}.safetensors"] = []
+    """Pack the 64 directly-bound ``q4.*`` projections into ``q4_tiny.safetensors``."""
+    entries = []
     for name in sorted(q4_targets(llm_src)):
-        layer = _layer_of(name)
-        if layer is None:
-            groups["io.safetensors"].append(name)      # e.g. output.weight
-        else:
-            groups[f"layers_{(layer // 6) * 6:02}.safetensors"].append(name)
-    written = []
-    for trunk_name, names in groups.items():
-        entries = []
-        for name in names:
-            n, k = _require_bf16(ckpt, name)
-            entries.append((f"q4.{name}", "U8", (n, k // 32 * 18),
-                            partial(_q4_source, ckpt, name, n, k, 4)))
-        written.append(stio.write_file(param_dir / ("q4_" + trunk_name), entries, force))
-    return written
+        n, k = _require_bf16(ckpt, name)
+        entries.append((f"q4.{name}", "U8", (n, k // 32 * 18),
+                        partial(_q4_source, ckpt, name, n, k, 4)))
+    return [stio.write_file(param_dir / "q4_tiny.safetensors", entries, force)]
 
 
 def build_n16(ckpt, param_dir, llm_src, force=False):
     entries = []
     for name in sorted(n16_targets(llm_src)):
         n, k = _require_bf16(ckpt, name)
-        entries.append((f"n16.{name}", "BF16", (n // 16, k // 16, 16, 16),
+        entries.append((f"n16.{name}", "U8", (n * k * 65 // 128,),
                         partial(_n16_source, ckpt, name, n, k)))
     return [stio.write_file(param_dir / "n16.safetensors", entries, force)]
 

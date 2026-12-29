@@ -8,7 +8,7 @@
     "prepared": {
       "kind": "hf",
       "repository": "Quat3rnion/NemoChonk-Nano-95B-A7B-Preview-Halogen-Loom",
-      "revision": "117671117a41ca96ee1f6361920d1b4fab40686e"
+      "revision": "fe2c2ccf32ad2f8170a155b143a82b1413fe6916"
     },
     "checkpoint": {
       "kind": "hf",
@@ -18,7 +18,7 @@
     "prepared_abliterated": {
       "kind": "hf",
       "repository": "Quat3rnion/NemoChonk-Nano-95B-A7B-Preview-abliterated-Halogen-Loom",
-      "revision": "960ca4a1b13b6c41b8eca3408b437d2405812b0b"
+      "revision": "b46a5dc6b534fd152fa47fa77ea18521a2448460"
     },
     "checkpoint_abliterated": {
       "kind": "hf",
@@ -130,55 +130,7 @@
                   "format": "safetensors"
                 },
                 {
-                  "path": "parameter/q4_io.safetensors",
-                  "format": "safetensors"
-                },
-                {
-                  "path": "parameter/q4_layers_00.safetensors",
-                  "format": "safetensors"
-                },
-                {
-                  "path": "parameter/q4_layers_06.safetensors",
-                  "format": "safetensors"
-                },
-                {
-                  "path": "parameter/q4_layers_12.safetensors",
-                  "format": "safetensors"
-                },
-                {
-                  "path": "parameter/q4_layers_18.safetensors",
-                  "format": "safetensors"
-                },
-                {
-                  "path": "parameter/q4_layers_24.safetensors",
-                  "format": "safetensors"
-                },
-                {
-                  "path": "parameter/q4_layers_30.safetensors",
-                  "format": "safetensors"
-                },
-                {
-                  "path": "parameter/q4_layers_36.safetensors",
-                  "format": "safetensors"
-                },
-                {
-                  "path": "parameter/q4_layers_42.safetensors",
-                  "format": "safetensors"
-                },
-                {
-                  "path": "parameter/q4_layers_48.safetensors",
-                  "format": "safetensors"
-                },
-                {
-                  "path": "parameter/q4_layers_54.safetensors",
-                  "format": "safetensors"
-                },
-                {
-                  "path": "parameter/q4_layers_60.safetensors",
-                  "format": "safetensors"
-                },
-                {
-                  "path": "parameter/q4_layers_66.safetensors",
+                  "path": "parameter/q4_tiny.safetensors",
                   "format": "safetensors"
                 },
                 {
@@ -191,10 +143,6 @@
                 },
                 {
                   "path": "parameter/n16.safetensors",
-                  "format": "safetensors"
-                },
-                {
-                  "path": "parameter/draftq.safetensors",
                   "format": "safetensors"
                 },
                 {

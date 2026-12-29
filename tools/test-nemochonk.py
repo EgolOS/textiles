@@ -54,7 +54,7 @@ assert list(variants) == ["stock", "abliterated"]
 for variant, origin in variants.items():
     repo, revision, paths = weights(card, origin, None)
     assert ("-abliterated-" in repo) == (variant == "abliterated")
-    assert len(paths) == len(set(paths)) == 32 and "parameter/vision.safetensors" in paths
+    assert len(paths) == len(set(paths)) == 19 and "parameter/vision.safetensors" in paths
     with tempfile.TemporaryDirectory() as tmp:
         dest = Path(tmp) / variant
         subprocess.run([sys.executable, package / "variants/export.py", dest,

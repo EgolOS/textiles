@@ -19,7 +19,9 @@ PROJECTIONS = {
 
 
 def kernel(src, name):
-    start = src.index(f'kernel.def export("{name}")')
+    m = re.search(rf'kernel\.def (?:target\([^)]+\) )?export\("{re.escape(name)}"\)', src)
+    assert m, f"missing kernel {name}"
+    start = m.start()
     return src[start:src.index("\n}", src.index("} launch(", start))+2]
 
 
@@ -36,6 +38,13 @@ def check_tiles(k, columns):
         assert columns % (c["sw"]*c["bn"]) == 0
         assert c["span"]*c["bn"] == columns*c["rows"]
         assert c["gx"]*c["bm"]*c["bn"] == 4096*columns
+        assert "scf.if %active {" in k and "view.store" in k
+        return
+    if "encoding.i4" in k:
+        # W4-N16K16 exact split-4b W4A8 kernel (BM=64, BN=64, 4 waves, 64*48=3072 WGs)
+        c = constants(k)
+        assert c["nt"] == 128 and c["c64"] == 64
+        assert c["gx"] * 64 * 64 == 4096 * columns
         assert "scf.if %active {" in k and "view.store" in k
         return
     # Both schedules have the same launch grid. A short schedule only needs
@@ -60,7 +69,10 @@ def check_tiles(k, columns):
 def check_graph(src):
     for name, count in PROJECTIONS.items():
         for path in ("apf", "vpf", "left_apf", "right_apf"):
-            assert src.count(f"kernel.launch @{name}(%{path}_") == count, name
+            if name == "pp_linear_3072x12288_2048":
+                assert src.count(f"kernel.launch @{name}(%{path}_") + src.count(f"kernel.launch @{name}(%w8_{path}_") == count, name
+            else:
+                assert src.count(f"kernel.launch @{name}(%{path}_") == count, name
         n = int(name.split("_")[2].split("x")[0])
         k = kernel(src, name)
         check_tiles(k, n)
