@@ -1,0 +1,22 @@
+{
+  "cold_ring3": {
+    "bm_gu_vq13": 171.55,
+    "bm_gu_vq12": 157.98,
+    "bm_gu_sprig15_lds": 216.84,
+    "bm_gu_sprig125_lds": 152.18,
+    "bm_dn_vq13": 76.27,
+    "bm_dn_vq12": 59.34,
+    "bm_dn_sprig15_lds": 76.38,
+    "bm_dn_sprig125_lds": 53.61
+  },
+  "warm_ring1": {
+    "bm_gu_vq13": 125.6,
+    "bm_gu_vq12": 77.73,
+    "bm_gu_sprig15_lds": 160.32,
+    "bm_gu_sprig125_lds": 129.51,
+    "bm_dn_vq13": 55.83,
+    "bm_dn_vq12": 43.76,
+    "bm_dn_sprig15_lds": 71.75,
+    "bm_dn_sprig125_lds": 52.8
+  }
+}

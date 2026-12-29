@@ -1,0 +1,386 @@
+{
+  "round3_zero_lds": {
+    "gemv": [
+      {
+        "name": "v3_bf16_gemv",
+        "label": "Baseline BF16/FP16 (w128 Coalesced)",
+        "bpw": 16.0,
+        "mb": 134.22,
+        "cold_us": 857.06,
+        "cold_gbs": 156.6,
+        "warm_us": 883.77,
+        "vs_bf16": 1.0
+      },
+      {
+        "name": "v3_permnf4_gemv",
+        "label": "PermNF4 4.125b (0-Trellis 1-LUT)",
+        "bpw": 4.125,
+        "mb": 34.6,
+        "cold_us": 328.42,
+        "cold_gbs": 105.4,
+        "warm_us": 100.91,
+        "vs_bf16": 2.61
+      },
+      {
+        "name": "v3_bitforge_fp4_gemv",
+        "label": "BitForge-FP4 4.125b (0-Trellis 0-LUT)",
+        "bpw": 4.125,
+        "mb": 34.6,
+        "cold_us": 338.14,
+        "cold_gbs": 102.3,
+        "warm_us": 125.35,
+        "vs_bf16": 2.53
+      },
+      {
+        "name": "v3_dualperm_4b_gemv",
+        "label": "DualPerm-HiB 4.06b (2-LUT, 0B LDS)",
+        "bpw": 4.0625,
+        "mb": 34.08,
+        "cold_us": 501.93,
+        "cold_gbs": 67.9,
+        "warm_us": 468.23,
+        "vs_bf16": 1.71
+      },
+      {
+        "name": "v3_dualperm_3b_gemv",
+        "label": "DualPerm-HiB 3.06b (2-LUT, 0B LDS)",
+        "bpw": 3.0625,
+        "mb": 25.69,
+        "cold_us": 490.22,
+        "cold_gbs": 52.4,
+        "warm_us": 467.66,
+        "vs_bf16": 1.75
+      },
+      {
+        "name": "v3_dualperm_2b_gemv",
+        "label": "DualPerm-HiB 2.06b (2-LUT, 0B LDS)",
+        "bpw": 2.0625,
+        "mb": 17.3,
+        "cold_us": 424.52,
+        "cold_gbs": 40.8,
+        "warm_us": 392.13,
+        "vs_bf16": 2.02
+      },
+      {
+        "name": "v3_swar_2b_gemv",
+        "label": "SP-BitForge-SWAR 2.06b (0-LUT, 0-LDS)",
+        "bpw": 2.0625,
+        "mb": 17.3,
+        "cold_us": 265.61,
+        "cold_gbs": 65.1,
+        "warm_us": 219.64,
+        "vs_bf16": 3.23
+      },
+      {
+        "name": "v3_symperm4d_2b_gemv",
+        "label": "SymPerm4D 2.06b (0-Trellis 4D LUT)",
+        "bpw": 2.0625,
+        "mb": 17.3,
+        "cold_us": 178.88,
+        "cold_gbs": 96.7,
+        "warm_us": 49.58,
+        "vs_bf16": 4.79
+      },
+      {
+        "name": "v3_swar_1p5b_gemv",
+        "label": "SP-BitForge-SWAR 1.56b (0-LUT, 0-LDS)",
+        "bpw": 1.5625,
+        "mb": 13.11,
+        "cold_us": 225.74,
+        "cold_gbs": 58.1,
+        "warm_us": 201.56,
+        "vs_bf16": 3.8
+      },
+      {
+        "name": "v3_pt_1b_hib_gemv",
+        "label": "SP-PermTrellis-16 1.06b (1-LUT HiB)",
+        "bpw": 1.0625,
+        "mb": 8.91,
+        "cold_us": 247.85,
+        "cold_gbs": 36.0,
+        "warm_us": 200.14,
+        "vs_bf16": 3.46
+      },
+      {
+        "name": "v3_pt_1b_dot4_gemv",
+        "label": "SP-PermTrellis-16 1.06b (INT8 v_dot4i)",
+        "bpw": 1.0625,
+        "mb": 8.91,
+        "cold_us": 242.73,
+        "cold_gbs": 36.7,
+        "warm_us": 210.89,
+        "vs_bf16": 3.53
+      }
+    ],
+    "wmma16": [
+      {
+        "name": "v3_bf16_wmma16",
+        "label": "Baseline BF16/FP16 WMMA16 (Coalesced)",
+        "bpw": 16.0,
+        "cold_us": 759.32,
+        "cold_gbs": 176.8,
+        "tfs": 2.83,
+        "warm_us": 768.21,
+        "vs_bf16": 1.0
+      },
+      {
+        "name": "v3_permnf4_wmma16",
+        "label": "PermNF4 4.125b WMMA16 (1-LUT)",
+        "bpw": 4.125,
+        "cold_us": 258.09,
+        "cold_gbs": 134.1,
+        "tfs": 8.32,
+        "warm_us": 155.53,
+        "vs_bf16": 2.94
+      },
+      {
+        "name": "v3_bitforge_fp4_wmma16",
+        "label": "BitForge-FP4 4.125b WMMA16 (0-LUT)",
+        "bpw": 4.125,
+        "cold_us": 262.94,
+        "cold_gbs": 131.6,
+        "tfs": 8.17,
+        "warm_us": 261.74,
+        "vs_bf16": 2.89
+      },
+      {
+        "name": "v3_dualperm_4b_wmma16",
+        "label": "DualPerm-HiB 4.06b WMMA16 (2-LUT)",
+        "bpw": 4.0625,
+        "cold_us": 985.19,
+        "cold_gbs": 34.6,
+        "tfs": 2.18,
+        "warm_us": 985.14,
+        "vs_bf16": 0.77
+      },
+      {
+        "name": "v3_dualperm_2b_wmma16",
+        "label": "DualPerm-HiB 2.06b WMMA16 (2-LUT)",
+        "bpw": 2.0625,
+        "cold_us": 866.56,
+        "cold_gbs": 20.0,
+        "tfs": 2.48,
+        "warm_us": 860.69,
+        "vs_bf16": 0.88
+      },
+      {
+        "name": "v3_swar_2b_wmma16",
+        "label": "SP-BitForge-SWAR 2.06b WMMA16 (0-LUT)",
+        "bpw": 2.0625,
+        "cold_us": 468.75,
+        "cold_gbs": 36.9,
+        "tfs": 4.58,
+        "warm_us": 485.75,
+        "vs_bf16": 1.62
+      },
+      {
+        "name": "v3_pt_1b_hib_wmma16",
+        "label": "SP-PermTrellis-16 1.06b WMMA16 (1-LUT)",
+        "bpw": 1.0625,
+        "cold_us": 462.76,
+        "cold_gbs": 19.3,
+        "tfs": 4.64,
+        "warm_us": 441.48,
+        "vs_bf16": 1.64
+      }
+    ]
+  },
+  "round4_selfsynth_4r": {
+    "gemv": [
+      {
+        "name": "v4_bf16_4r_gemv",
+        "label": "Baseline BF16/FP16 (4r/wave 128b)",
+        "bpw": 16.0,
+        "mb": 134.22,
+        "cold_us": 1025.02,
+        "cold_gbs": 130.9,
+        "warm_us": 1029.52,
+        "vs_bf16": 1.0
+      },
+      {
+        "name": "v4_permnf4_4r_gemv",
+        "label": "PermNF4 4.125b (4r/wave 128b, 0B LDS)",
+        "bpw": 4.125,
+        "mb": 34.6,
+        "cold_us": 456.26,
+        "cold_gbs": 75.8,
+        "warm_us": 90.53,
+        "vs_bf16": 2.25
+      },
+      {
+        "name": "v4_bitforge_fp4_4r_gemv",
+        "label": "BitForge-FP4 4.125b (4r/wave, 0 LUT)",
+        "bpw": 4.125,
+        "mb": 34.6,
+        "cold_us": 484.24,
+        "cold_gbs": 71.5,
+        "warm_us": 146.01,
+        "vs_bf16": 2.12
+      },
+      {
+        "name": "v4_sslds_4b_gemv",
+        "label": "SelfSynth-LDS DualPerm 4.06b (8KB LDS!)",
+        "bpw": 4.0625,
+        "mb": 34.08,
+        "cold_us": 400.28,
+        "cold_gbs": 85.1,
+        "warm_us": 140.76,
+        "vs_bf16": 2.56
+      },
+      {
+        "name": "v4_sslds_3b_gemv",
+        "label": "SelfSynth-LDS DualPerm 3.06b (8KB LDS!)",
+        "bpw": 3.0625,
+        "mb": 25.69,
+        "cold_us": 228.63,
+        "cold_gbs": 112.4,
+        "warm_us": 124.42,
+        "vs_bf16": 4.48
+      },
+      {
+        "name": "v4_sslds_2b_gemv",
+        "label": "SelfSynth-LDS SWAR/DP 2.06b (16KB LDS!)",
+        "bpw": 2.0625,
+        "mb": 17.3,
+        "cold_us": 176.08,
+        "cold_gbs": 98.3,
+        "warm_us": 88.86,
+        "vs_bf16": 5.82
+      },
+      {
+        "name": "v4_zeromul_swar_2b_gemv",
+        "label": "ZeroMul-SWAR 2.06b (0-Mul, 0-LUT, 0-LDS)",
+        "bpw": 2.0625,
+        "mb": 17.3,
+        "cold_us": 318.67,
+        "cold_gbs": 54.3,
+        "warm_us": 275.08,
+        "vs_bf16": 3.22
+      },
+      {
+        "name": "v4_symperm4d_4r_gemv",
+        "label": "SymPerm4D 2.06b (4r/wave 128b, 0B LDS)",
+        "bpw": 2.0625,
+        "mb": 17.3,
+        "cold_us": 185.06,
+        "cold_gbs": 93.5,
+        "warm_us": 54.8,
+        "vs_bf16": 5.54
+      },
+      {
+        "name": "v4_sslds_1p5b_gemv",
+        "label": "SelfSynth-LDS 1.56b (16KB LDS, 0B disk)",
+        "bpw": 1.5625,
+        "mb": 13.11,
+        "cold_us": 116.99,
+        "cold_gbs": 112.0,
+        "warm_us": 74.63,
+        "vs_bf16": 8.76
+      },
+      {
+        "name": "v4_sslds_1p25b_gemv",
+        "label": "SelfSynth-LDS 1.31b (32KB LDS, V4 64b!)",
+        "bpw": 1.3125,
+        "mb": 11.01,
+        "cold_us": 76.86,
+        "cold_gbs": 143.3,
+        "warm_us": 71.35,
+        "vs_bf16": 13.34
+      }
+    ],
+    "wmma16": [
+      {
+        "name": "v4_sslds_4b_wmma16",
+        "label": "SelfSynth-LDS DualPerm 4.06b WMMA16 (8KB)",
+        "bpw": 4.0625,
+        "cold_us": 277.75,
+        "cold_gbs": 122.7,
+        "tfs": 7.73,
+        "warm_us": 265.66,
+        "vs_bf16": 2.73
+      },
+      {
+        "name": "v4_sslds_2b_wmma16",
+        "label": "SelfSynth-LDS 2.06b WMMA16 (16KB LDS!)",
+        "bpw": 2.0625,
+        "cold_us": 158.43,
+        "cold_gbs": 109.2,
+        "tfs": 13.55,
+        "warm_us": 143.21,
+        "vs_bf16": 4.79
+      },
+      {
+        "name": "v4_sslds_1p25b_wmma16",
+        "label": "SelfSynth-LDS 1.31b WMMA16 (32KB V4!)",
+        "bpw": 1.3125,
+        "cold_us": 148.5,
+        "cold_gbs": 74.1,
+        "tfs": 14.46,
+        "warm_us": 158.13,
+        "vs_bf16": 5.11
+      }
+    ]
+  },
+  "round4b_selfsynth_2r_and_wmma": {
+    "gemv_2r": [
+      {
+        "name": "v4b_sslds_4b_2r",
+        "label": "SelfSynth-LDS DualPerm 4.06b (2r, 8KB)",
+        "bpw": 4.0625,
+        "cold_us": 266.19,
+        "cold_gbs": 128.0,
+        "warm_us": 119.21,
+        "vs_bf16": 3.22
+      },
+      {
+        "name": "v4b_sslds_3b_2r",
+        "label": "SelfSynth-LDS DualPerm 3.06b (2r, 8KB)",
+        "bpw": 3.0625,
+        "cold_us": 181.61,
+        "cold_gbs": 141.5,
+        "warm_us": 136.51,
+        "vs_bf16": 4.72
+      },
+      {
+        "name": "v4b_sslds_2b_2r",
+        "label": "SelfSynth-LDS 2.06b (2r, 16KB)",
+        "bpw": 2.0625,
+        "cold_us": 160.65,
+        "cold_gbs": 107.7,
+        "warm_us": 135.31,
+        "vs_bf16": 5.34
+      },
+      {
+        "name": "v4b_sslds_1p5b_2r",
+        "label": "SelfSynth-LDS 1.56b (2r, 16KB)",
+        "bpw": 1.5625,
+        "cold_us": 134.77,
+        "cold_gbs": 97.3,
+        "warm_us": 132.06,
+        "vs_bf16": 6.36
+      }
+    ],
+    "wmma_extra": [
+      {
+        "name": "v4b_sslds_3b_wmma16",
+        "label": "SelfSynth-LDS DualPerm 3.06b WMMA16 (8KB)",
+        "bpw": 3.0625,
+        "cold_us": 258.7,
+        "cold_gbs": 99.3,
+        "tfs": 8.3,
+        "warm_us": 235.0,
+        "vs_bf16": 2.94
+      },
+      {
+        "name": "v4b_sslds_1p5b_wmma16",
+        "label": "SelfSynth-LDS 1.56b WMMA16 (16KB)",
+        "bpw": 1.5625,
+        "cold_us": 155.27,
+        "cold_gbs": 84.4,
+        "tfs": 13.83,
+        "warm_us": 142.43,
+        "vs_bf16": 4.89
+      }
+    ]
+  }
+}

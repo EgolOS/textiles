@@ -2,6 +2,31 @@
   "name": "NemoChonk",
   "hardware": ["AMD Strix Halo", "gfx1151"],
   "charts": {
+    "decode-c1": {
+      "title": "From 92.4 to 120.7 tokens per second",
+      "subtitle": "K-major zero-skip W2 lifted single-stream decode past 105. Q1K drafting reached 117, and DFlash2 reached 121.",
+      "metric": "Single-stream decode",
+      "unit": "tokens per second",
+      "milestones": [
+        {"value": 92.4, "date": "2026-12-22", "pr": 9, "author": "OffsiteGuru", "label": "Decode replay", "stage": "MTP + n-gram"},
+        {"value": 105.0, "date": "2026-12-23", "pr": 13, "author": "OffsiteGuru", "label": "K-major W2 + zero-skip", "stage": "MTP + n-gram"},
+        {"value": 106.9, "date": "2026-12-23", "pr": 15, "author": "OffsiteGuru", "label": "Parallel decode", "stage": "MTP + n-gram",
+         "also": [{"pr": 17, "author": "Quat3rnion", "label": "v4 Q4 + dedup (+2%)."}]},
+        {"value": 109.7, "date": "2026-12-24", "pr": 18, "author": "OffsiteGuru", "label": "Indirect MTP + v8c", "stage": "MTP + n-gram"},
+        {"value": 117.0, "date": "2026-12-25", "pr": 23, "author": "OffsiteGuru", "label": "Q1K head + 2-bit scales", "stage": "MTP + n-gram",
+         "also": [{"pr": 28, "author": "jaberrio", "label": "DFlash2 gained 3% at 70 W."}]},
+        {"value": 120.7, "date": "2026-12-26", "pr": 29, "author": "OffsiteGuru", "label": "Fast DFlash2 + Q1K", "stage": "DFlash2",
+         "also": [{"pr": 38, "author": "jaberrio", "label": "Adaptive DFlash2 +1.1% (70 W)."}]}
+      ],
+      "callouts": [
+        {"near": 9, "title": "Sparse MoE leap", "text": "K-major W2 and ReLU^2 zero-skip added 12.6 tokens/s (+13.6%).", "width": 430},
+        {"near": 29, "title": "DFlash2 + 2,048-col Q1K", "text": "Opt-in DFlash2 plus trunk optimizations pushed C1 past 120 tokens/s at 120 W.", "width": 370}
+      ],
+      "footer": [
+        "BetterBench 26.12.2.2 weighted single-stream decode on 120 W Strix Halo  •  MTP + n-gram through #23, DFlash2 at #29.",
+        "github.com/peonist-ai/textiles   /   #9 (92.4) from #13 base; #18 (109.7) from #23 base on Halogen 0.24.2; #38 hit 115.27 at 70 W"
+      ]
+    },
     "decode": {
       "title": "From 131 to 367 tokens per second",
       "subtitle": "Four sessions reached 180, eight reached 248, and sixteen sessions with hot-WMMA MoE W1 reached 367.",
@@ -26,8 +51,8 @@
       ]
     },
     "prefill": {
-      "title": "From 1,032 to 3,127 prefill tokens per second",
-      "subtitle": "WMMA brought the largest gain. Two 4K panels now overlap residual updates and projections.",
+      "title": "From 1,032 to 3,177 prefill tokens per second",
+      "subtitle": "WMMA, overlapped 8K panels, and W4-N16K16 dense prefill lifted long-context prefill to 3,177 tok/s while cutting 6.0 GiB GPU memory.",
       "metric": "Prefill at 32K",
       "unit": "tokens per second",
       "milestones": [
@@ -38,11 +63,12 @@
         {"value": 2593, "date": "2026-12-24", "pr": 18, "author": "OffsiteGuru", "label": "Fused GDP recurrence", "stage": "wmma"},
         {"value": 2607.7, "date": "2026-12-26", "pr": 29, "author": "OffsiteGuru", "label": "More prefill overlap", "stage": "wmma"},
         {"value": 2761.65, "date": "2026-12-27", "pr": 44, "author": "jaberrio", "label": "Two 4K panels", "stage": "8K chunks"},
-        {"value": 3126.58, "date": "2026-12-28", "pr": 46, "author": "jaberrio", "label": "Overlap panel projections", "stage": "8K chunks"}
+        {"value": 3126.58, "date": "2026-12-28", "pr": 46, "author": "jaberrio", "label": "Overlap panel projections", "stage": "8K chunks"},
+        {"value": 3177.07, "date": "2026-12-29", "pr": 63, "author": "Quat3rnion", "label": "W4-N16K16 dense prefill", "stage": "W4-N16K16 (100 W)"}
       ],
       "footer": [
-        "One uncached prompt of about 32K tokens. Benchmark methods vary across submissions.",
-        "github.com/peonist-ai/textiles   /   #44 and #46 used 8K chunks and DFlash2 on ZFlow at 70 W."
+        "One uncached prompt of about 32K-40K tokens. Benchmark methods vary across submissions.",
+        "github.com/peonist-ai/textiles   /   #44 & #46 at 70 W (ZFlow); #63 W4-N16K16 at 100 W (Framework Desktop, 40,255 tok, Halogen 0.26.0)"
       ]
     }
   }

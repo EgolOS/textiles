@@ -79,7 +79,7 @@ func.def public @llm_storage(%maximum: i64, %span_capacity: i64, %context: i64, 
   %padded_token_bytes = scalar.muli %token_slots, %slot_stride : i64
   %progress_offset = scalar.addi %slot_stride, %padded_token_bytes : i64
   %recurrent_offset = scalar.addi %progress_offset, %slot_stride : i64
-  %recurrent_bytes = scalar.constant 40108288 : i64
+  %recurrent_bytes = scalar.constant 40042496 : i64
   %recurrent_padded = scalar.addi %recurrent_bytes, %alignment_bias : i64
   %recurrent_pages = scalar.divui %recurrent_padded, %slot_stride : i64
   %recurrent_region = scalar.muli %recurrent_pages, %slot_stride : i64

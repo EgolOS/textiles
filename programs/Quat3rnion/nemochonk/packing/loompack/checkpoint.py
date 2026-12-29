@@ -25,13 +25,13 @@ from pathlib import Path
 
 from . import stio
 
-#: The four top-level tensors that go in ``io.safetensors``.  These are fixed
-#: by the model architecture (embedding, final norm, output head, and the
-#: wide-residual readout); they are the only non-``layers`` trunk tensors.
+#: The three top-level tensors that go in ``io.safetensors``.  These are fixed
+#: by the model architecture (embedding, final norm, and the wide-residual
+#: readout); unused BF16 ``output.weight`` is omitted because the program reads
+#: the aligned Q4 head from ``aq.safetensors``.
 IO_KEYS = (
     "tok_embeddings.weight",
     "norm.weight",
-    "output.weight",
     "wide_residual_readout.read_logit",
 )
 

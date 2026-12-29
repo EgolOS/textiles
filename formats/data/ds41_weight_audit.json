@@ -1,0 +1,375 @@
+{
+  "dense_summary": {
+    "Sweetspot Q4_K (4.50b)": {
+      "bpw": 4.5,
+      "mean_snr_db": 22.866,
+      "mean_cos": 0.99741,
+      "dense_plus_lmhead_gb": 4.191
+    },
+    "WHT+E8-Warp-4 (4.125b)": {
+      "bpw": 4.125,
+      "mean_snr_db": 21.166,
+      "mean_cos": 0.99618,
+      "dense_plus_lmhead_gb": 3.841
+    },
+    "Raw E8-Warp-4 (4.125b)": {
+      "bpw": 4.125,
+      "mean_snr_db": 20.944,
+      "mean_cos": 0.99595,
+      "dense_plus_lmhead_gb": 3.841
+    },
+    "WHT+1MAD-Warp 3b (3.06b)": {
+      "bpw": 3.062,
+      "mean_snr_db": 17.336,
+      "mean_cos": 0.99073,
+      "dense_plus_lmhead_gb": 2.851
+    },
+    "WHT+E8-Warp-3 (3.125b)": {
+      "bpw": 3.125,
+      "mean_snr_db": 15.519,
+      "mean_cos": 0.98587,
+      "dense_plus_lmhead_gb": 2.91
+    },
+    "Raw E8-Warp-3 (3.125b)": {
+      "bpw": 3.125,
+      "mean_snr_db": 15.33,
+      "mean_cos": 0.98518,
+      "dense_plus_lmhead_gb": 2.91
+    },
+    "WHT+SP-Poly5 2.5b (2.56b)": {
+      "bpw": 2.562,
+      "mean_snr_db": 14.149,
+      "mean_cos": 0.98061,
+      "dense_plus_lmhead_gb": 2.386
+    }
+  },
+  "dense_detail": {
+    "L0.attn.wq_a": {
+      "Sweetspot Q4_K (4.50b)": 22.918,
+      "WHT+E8-Warp-4 (4.125b)": 21.165,
+      "Raw E8-Warp-4 (4.125b)": 21.145,
+      "WHT+1MAD-Warp 3b (3.06b)": 17.343,
+      "WHT+E8-Warp-3 (3.125b)": 15.511,
+      "Raw E8-Warp-3 (3.125b)": 15.474,
+      "WHT+SP-Poly5 2.5b (2.56b)": 14.153
+    },
+    "L0.attn.wq_b": {
+      "Sweetspot Q4_K (4.50b)": 22.912,
+      "WHT+E8-Warp-4 (4.125b)": 21.167,
+      "Raw E8-Warp-4 (4.125b)": 21.146,
+      "WHT+1MAD-Warp 3b (3.06b)": 17.349,
+      "WHT+E8-Warp-3 (3.125b)": 15.521,
+      "Raw E8-Warp-3 (3.125b)": 15.474,
+      "WHT+SP-Poly5 2.5b (2.56b)": 14.167
+    },
+    "L0.attn.wkv": {
+      "Sweetspot Q4_K (4.50b)": 22.905,
+      "WHT+E8-Warp-4 (4.125b)": 21.168,
+      "Raw E8-Warp-4 (4.125b)": 21.038,
+      "WHT+1MAD-Warp 3b (3.06b)": 17.34,
+      "WHT+E8-Warp-3 (3.125b)": 15.509,
+      "Raw E8-Warp-3 (3.125b)": 15.43,
+      "WHT+SP-Poly5 2.5b (2.56b)": 14.152
+    },
+    "L0.attn.wo_a": {
+      "Sweetspot Q4_K (4.50b)": 22.895,
+      "WHT+E8-Warp-4 (4.125b)": 21.167,
+      "Raw E8-Warp-4 (4.125b)": 21.075,
+      "WHT+1MAD-Warp 3b (3.06b)": 17.333,
+      "WHT+E8-Warp-3 (3.125b)": 15.521,
+      "Raw E8-Warp-3 (3.125b)": 15.39,
+      "WHT+SP-Poly5 2.5b (2.56b)": 14.141
+    },
+    "L0.attn.wo_b": {
+      "Sweetspot Q4_K (4.50b)": 22.93,
+      "WHT+E8-Warp-4 (4.125b)": 21.165,
+      "Raw E8-Warp-4 (4.125b)": 21.163,
+      "WHT+1MAD-Warp 3b (3.06b)": 17.345,
+      "WHT+E8-Warp-3 (3.125b)": 15.511,
+      "Raw E8-Warp-3 (3.125b)": 15.492,
+      "WHT+SP-Poly5 2.5b (2.56b)": 14.156
+    },
+    "L0.ffn.shared_experts.w1": {
+      "Sweetspot Q4_K (4.50b)": 22.91,
+      "WHT+E8-Warp-4 (4.125b)": 21.167,
+      "Raw E8-Warp-4 (4.125b)": 21.078,
+      "WHT+1MAD-Warp 3b (3.06b)": 17.348,
+      "WHT+E8-Warp-3 (3.125b)": 15.514,
+      "Raw E8-Warp-3 (3.125b)": 15.439,
+      "WHT+SP-Poly5 2.5b (2.56b)": 14.161
+    },
+    "L0.ffn.shared_experts.w3": {
+      "Sweetspot Q4_K (4.50b)": 22.908,
+      "WHT+E8-Warp-4 (4.125b)": 21.164,
+      "Raw E8-Warp-4 (4.125b)": 21.072,
+      "WHT+1MAD-Warp 3b (3.06b)": 17.35,
+      "WHT+E8-Warp-3 (3.125b)": 15.519,
+      "Raw E8-Warp-3 (3.125b)": 15.448,
+      "WHT+SP-Poly5 2.5b (2.56b)": 14.166
+    },
+    "L0.ffn.shared_experts.w2": {
+      "Sweetspot Q4_K (4.50b)": 22.744,
+      "WHT+E8-Warp-4 (4.125b)": 21.171,
+      "Raw E8-Warp-4 (4.125b)": 20.843,
+      "WHT+1MAD-Warp 3b (3.06b)": 17.337,
+      "WHT+E8-Warp-3 (3.125b)": 15.522,
+      "Raw E8-Warp-3 (3.125b)": 15.156,
+      "WHT+SP-Poly5 2.5b (2.56b)": 14.151
+    },
+    "L14.attn.wq_a": {
+      "Sweetspot Q4_K (4.50b)": 22.92,
+      "WHT+E8-Warp-4 (4.125b)": 21.168,
+      "Raw E8-Warp-4 (4.125b)": 21.144,
+      "WHT+1MAD-Warp 3b (3.06b)": 17.343,
+      "WHT+E8-Warp-3 (3.125b)": 15.508,
+      "Raw E8-Warp-3 (3.125b)": 15.492,
+      "WHT+SP-Poly5 2.5b (2.56b)": 14.153
+    },
+    "L14.attn.wq_b": {
+      "Sweetspot Q4_K (4.50b)": 22.929,
+      "WHT+E8-Warp-4 (4.125b)": 21.163,
+      "Raw E8-Warp-4 (4.125b)": 21.156,
+      "WHT+1MAD-Warp 3b (3.06b)": 17.349,
+      "WHT+E8-Warp-3 (3.125b)": 15.514,
+      "Raw E8-Warp-3 (3.125b)": 15.501,
+      "WHT+SP-Poly5 2.5b (2.56b)": 14.164
+    },
+    "L14.attn.wkv": {
+      "Sweetspot Q4_K (4.50b)": 22.92,
+      "WHT+E8-Warp-4 (4.125b)": 21.166,
+      "Raw E8-Warp-4 (4.125b)": 21.141,
+      "WHT+1MAD-Warp 3b (3.06b)": 17.339,
+      "WHT+E8-Warp-3 (3.125b)": 15.502,
+      "Raw E8-Warp-3 (3.125b)": 15.494,
+      "WHT+SP-Poly5 2.5b (2.56b)": 14.154
+    },
+    "L14.attn.wo_a": {
+      "Sweetspot Q4_K (4.50b)": 22.866,
+      "WHT+E8-Warp-4 (4.125b)": 21.166,
+      "Raw E8-Warp-4 (4.125b)": 20.943,
+      "WHT+1MAD-Warp 3b (3.06b)": 17.298,
+      "WHT+E8-Warp-3 (3.125b)": 15.518,
+      "Raw E8-Warp-3 (3.125b)": 15.296,
+      "WHT+SP-Poly5 2.5b (2.56b)": 14.094
+    },
+    "L14.attn.wo_b": {
+      "Sweetspot Q4_K (4.50b)": 22.926,
+      "WHT+E8-Warp-4 (4.125b)": 21.163,
+      "Raw E8-Warp-4 (4.125b)": 21.157,
+      "WHT+1MAD-Warp 3b (3.06b)": 17.347,
+      "WHT+E8-Warp-3 (3.125b)": 15.51,
+      "Raw E8-Warp-3 (3.125b)": 15.506,
+      "WHT+SP-Poly5 2.5b (2.56b)": 14.159
+    },
+    "L14.ffn.shared_experts.w1": {
+      "Sweetspot Q4_K (4.50b)": 22.921,
+      "WHT+E8-Warp-4 (4.125b)": 21.169,
+      "Raw E8-Warp-4 (4.125b)": 20.994,
+      "WHT+1MAD-Warp 3b (3.06b)": 17.34,
+      "WHT+E8-Warp-3 (3.125b)": 15.514,
+      "Raw E8-Warp-3 (3.125b)": 15.405,
+      "WHT+SP-Poly5 2.5b (2.56b)": 14.163
+    },
+    "L14.ffn.shared_experts.w3": {
+      "Sweetspot Q4_K (4.50b)": 22.91,
+      "WHT+E8-Warp-4 (4.125b)": 21.162,
+      "Raw E8-Warp-4 (4.125b)": 20.854,
+      "WHT+1MAD-Warp 3b (3.06b)": 17.341,
+      "WHT+E8-Warp-3 (3.125b)": 15.516,
+      "Raw E8-Warp-3 (3.125b)": 15.341,
+      "WHT+SP-Poly5 2.5b (2.56b)": 14.159
+    },
+    "L14.ffn.shared_experts.w2": {
+      "Sweetspot Q4_K (4.50b)": 22.631,
+      "WHT+E8-Warp-4 (4.125b)": 21.17,
+      "Raw E8-Warp-4 (4.125b)": 20.345,
+      "WHT+1MAD-Warp 3b (3.06b)": 17.335,
+      "WHT+E8-Warp-3 (3.125b)": 15.526,
+      "Raw E8-Warp-3 (3.125b)": 14.773,
+      "WHT+SP-Poly5 2.5b (2.56b)": 14.151
+    },
+    "L39.attn.wq_a": {
+      "Sweetspot Q4_K (4.50b)": 22.902,
+      "WHT+E8-Warp-4 (4.125b)": 21.171,
+      "Raw E8-Warp-4 (4.125b)": 21.119,
+      "WHT+1MAD-Warp 3b (3.06b)": 17.346,
+      "WHT+E8-Warp-3 (3.125b)": 15.512,
+      "Raw E8-Warp-3 (3.125b)": 15.468,
+      "WHT+SP-Poly5 2.5b (2.56b)": 14.156
+    },
+    "L39.attn.wq_b": {
+      "Sweetspot Q4_K (4.50b)": 22.86,
+      "WHT+E8-Warp-4 (4.125b)": 21.163,
+      "Raw E8-Warp-4 (4.125b)": 21.082,
+      "WHT+1MAD-Warp 3b (3.06b)": 17.349,
+      "WHT+E8-Warp-3 (3.125b)": 15.518,
+      "Raw E8-Warp-3 (3.125b)": 15.381,
+      "WHT+SP-Poly5 2.5b (2.56b)": 14.164
+    },
+    "L39.attn.wkv": {
+      "Sweetspot Q4_K (4.50b)": 22.906,
+      "WHT+E8-Warp-4 (4.125b)": 21.166,
+      "Raw E8-Warp-4 (4.125b)": 21.098,
+      "WHT+1MAD-Warp 3b (3.06b)": 17.344,
+      "WHT+E8-Warp-3 (3.125b)": 15.513,
+      "Raw E8-Warp-3 (3.125b)": 15.434,
+      "WHT+SP-Poly5 2.5b (2.56b)": 14.154
+    },
+    "L39.attn.wo_a": {
+      "Sweetspot Q4_K (4.50b)": 22.754,
+      "WHT+E8-Warp-4 (4.125b)": 21.171,
+      "Raw E8-Warp-4 (4.125b)": 20.205,
+      "WHT+1MAD-Warp 3b (3.06b)": 17.293,
+      "WHT+E8-Warp-3 (3.125b)": 15.532,
+      "Raw E8-Warp-3 (3.125b)": 14.867,
+      "WHT+SP-Poly5 2.5b (2.56b)": 14.096
+    },
+    "L39.attn.wo_b": {
+      "Sweetspot Q4_K (4.50b)": 22.921,
+      "WHT+E8-Warp-4 (4.125b)": 21.164,
+      "Raw E8-Warp-4 (4.125b)": 21.142,
+      "WHT+1MAD-Warp 3b (3.06b)": 17.346,
+      "WHT+E8-Warp-3 (3.125b)": 15.51,
+      "Raw E8-Warp-3 (3.125b)": 15.501,
+      "WHT+SP-Poly5 2.5b (2.56b)": 14.156
+    },
+    "L39.ffn.shared_experts.w1": {
+      "Sweetspot Q4_K (4.50b)": 22.885,
+      "WHT+E8-Warp-4 (4.125b)": 21.167,
+      "Raw E8-Warp-4 (4.125b)": 21.025,
+      "WHT+1MAD-Warp 3b (3.06b)": 17.346,
+      "WHT+E8-Warp-3 (3.125b)": 15.516,
+      "Raw E8-Warp-3 (3.125b)": 15.39,
+      "WHT+SP-Poly5 2.5b (2.56b)": 14.164
+    },
+    "L39.ffn.shared_experts.w3": {
+      "Sweetspot Q4_K (4.50b)": 22.88,
+      "WHT+E8-Warp-4 (4.125b)": 21.167,
+      "Raw E8-Warp-4 (4.125b)": 20.967,
+      "WHT+1MAD-Warp 3b (3.06b)": 17.346,
+      "WHT+E8-Warp-3 (3.125b)": 15.522,
+      "Raw E8-Warp-3 (3.125b)": 15.366,
+      "WHT+SP-Poly5 2.5b (2.56b)": 14.166
+    },
+    "L39.ffn.shared_experts.w2": {
+      "Sweetspot Q4_K (4.50b)": 22.137,
+      "WHT+E8-Warp-4 (4.125b)": 21.178,
+      "Raw E8-Warp-4 (4.125b)": 18.428,
+      "WHT+1MAD-Warp 3b (3.06b)": 17.268,
+      "WHT+E8-Warp-3 (3.125b)": 15.586,
+      "Raw E8-Warp-3 (3.125b)": 13.433,
+      "WHT+SP-Poly5 2.5b (2.56b)": 14.126
+    },
+    "lm_head(16k)": {
+      "Sweetspot Q4_K (4.50b)": 22.9,
+      "WHT+E8-Warp-4 (4.125b)": 21.165,
+      "Raw E8-Warp-4 (4.125b)": 21.126,
+      "WHT+1MAD-Warp 3b (3.06b)": 17.347,
+      "WHT+E8-Warp-3 (3.125b)": 15.511,
+      "Raw E8-Warp-3 (3.125b)": 15.453,
+      "WHT+SP-Poly5 2.5b (2.56b)": 14.159
+    }
+  },
+  "moe_summary": {
+    "early_vq13": {
+      "Sweetspot Stock (VQ13/VQ12)": {
+        "bpw": 1.625,
+        "size_gb": 38.64,
+        "mean_snr_db": 6.701,
+        "mean_cos": 0.88925
+      },
+      "WHT+SP-Poly5 2.0b (g256)": {
+        "bpw": 2.031,
+        "size_gb": 48.3,
+        "mean_snr_db": 11.368,
+        "mean_cos": 0.96288
+      },
+      "WHT+SP-Poly5 1.5b (g256)": {
+        "bpw": 1.531,
+        "size_gb": 36.41,
+        "mean_snr_db": 8.617,
+        "mean_cos": 0.92874
+      },
+      "WHT+SP-Poly5 1.5b (row)": {
+        "bpw": 1.505,
+        "size_gb": 35.79,
+        "mean_snr_db": 8.49,
+        "mean_cos": 0.92651
+      },
+      "WHT+SP-Rat2 1.5b (row)": {
+        "bpw": 1.505,
+        "size_gb": 35.79,
+        "mean_snr_db": 8.509,
+        "mean_cos": 0.92684
+      },
+      "WHT+TriWarp 1.5b (row)": {
+        "bpw": 1.505,
+        "size_gb": 35.79,
+        "mean_snr_db": 8.344,
+        "mean_cos": 0.92389
+      },
+      "WHT+SP-Poly5 1.25b (g256)": {
+        "bpw": 1.281,
+        "size_gb": 30.46,
+        "mean_snr_db": 7.079,
+        "mean_cos": 0.89672
+      },
+      "WHT+SP-Poly5 1.25b (row)": {
+        "bpw": 1.255,
+        "size_gb": 29.85,
+        "mean_snr_db": 6.975,
+        "mean_cos": 0.89405
+      }
+    },
+    "late_vq12": {
+      "Sweetspot Stock (VQ13/VQ12)": {
+        "bpw": 1.5,
+        "size_gb": 66.25,
+        "mean_snr_db": 6.74,
+        "mean_cos": 0.88919
+      },
+      "WHT+SP-Poly5 2.0b (g256)": {
+        "bpw": 2.031,
+        "size_gb": 89.7,
+        "mean_snr_db": 11.368,
+        "mean_cos": 0.96289
+      },
+      "WHT+SP-Poly5 1.5b (g256)": {
+        "bpw": 1.531,
+        "size_gb": 67.62,
+        "mean_snr_db": 8.617,
+        "mean_cos": 0.92874
+      },
+      "WHT+SP-Poly5 1.5b (row)": {
+        "bpw": 1.505,
+        "size_gb": 66.47,
+        "mean_snr_db": 8.491,
+        "mean_cos": 0.92652
+      },
+      "WHT+SP-Rat2 1.5b (row)": {
+        "bpw": 1.505,
+        "size_gb": 66.47,
+        "mean_snr_db": 8.509,
+        "mean_cos": 0.92685
+      },
+      "WHT+TriWarp 1.5b (row)": {
+        "bpw": 1.505,
+        "size_gb": 66.47,
+        "mean_snr_db": 8.344,
+        "mean_cos": 0.9239
+      },
+      "WHT+SP-Poly5 1.25b (g256)": {
+        "bpw": 1.281,
+        "size_gb": 56.58,
+        "mean_snr_db": 7.079,
+        "mean_cos": 0.89672
+      },
+      "WHT+SP-Poly5 1.25b (row)": {
+        "bpw": 1.255,
+        "size_gb": 55.43,
+        "mean_snr_db": 6.975,
+        "mean_cos": 0.89405
+      }
+    }
+  }
+}

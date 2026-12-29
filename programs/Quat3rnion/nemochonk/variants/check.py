@@ -14,7 +14,7 @@ except ModuleNotFoundError:
 
 
 ROOT = Path(__file__).resolve().parents[1]
-MEASURED = "fca955422f5088917c757354ece3022d544c47c581d97cce26703b59fb29208f"
+MEASURED = "fae55987d875d63c13b8b2de6d443df7b10f9dd525e2445a50d9fb7d9e0a5379"
 
 
 def _selected_files(card_text: str, parsed: dict) -> list[str]:
@@ -60,7 +60,7 @@ class PackageTests(unittest.TestCase):
             self.assertEqual(exec_cfg["session_cache_capacity"], 0)
             weights = [p for p in selected if p.startswith("parameter/")]
             self.assertEqual(weights.count("parameter/vision.safetensors"), 1)
-            self.assertEqual(len(weights), 32)  # 31 text shards and Pixtral
+            self.assertEqual(len(weights), 19)  # 18 text shards and Pixtral
             self.assertNotIn("parameter/ppw2.safetensors", weights)
             for p in selected:
                 if p not in weights:

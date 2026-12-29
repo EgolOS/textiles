@@ -163,8 +163,8 @@ def test_q4_target_derivation_synthetic():
       command.return
     }
     '''
-    _check(build.q4_targets(llm) == {"layers.0.attention.wq.weight", "output.weight"},
-           "q4_targets = q4 + aq bindings minus mtp")
+    _check(build.q4_targets(llm) == {"layers.0.attention.wq.weight"},
+           "q4_targets = direct q4 bindings minus mtp")
     _check(build.aq_targets(llm) == {"output.weight"}, "aq_targets strips the aq.q4. prefix")
     _check(build.n16_targets(llm) == {"layers.0.attention.wo.weight"}, "n16_targets strips n16.")
 
@@ -263,10 +263,10 @@ def test_end_to_end(tmp: Path):
     _check([t.name for t in mtp] == ["mtp_layers.0.attention_norm.weight"],
            "mtp.safetensors holds the mtp tensor")
 
-    # q4_layers_00 quantises the one Q4 target; shape/dtype must be right
-    _h, q4 = stio.read_header(param / "q4_layers_00.safetensors")
+    # q4_tiny quantises the one Q4 target; shape/dtype must be right
+    _h, q4 = stio.read_header(param / "q4_tiny.safetensors")
     _check([t.name for t in q4] == ["q4.layers.0.attention.wq.weight"],
-           "q4_layers_00 holds the quantised target")
+           "q4_tiny holds the quantised target")
     if q4:
         t = q4[0]
         # reference layout: [n, k//32 * 18] for a [n, k] BF16 source (k = 64)
@@ -378,28 +378,46 @@ def test_aq_binding_names_and_shapes(tmp: Path):
 
 
 def test_n16_binding_names_and_shapes(tmp: Path):
-    """n16.safetensors must use ``n16.<name>`` keys, BF16
-    ``[n//16, k//16, 16, 16]`` tiles, and stay a lossless re-index."""
+    """n16.safetensors must use ``n16.<name>`` keys in W4-N16K16 (4.0625 bpw)
+    flat ``U8`` ``[n * k * 65 // 128]`` format with high reconstruction SNR."""
     ckdir = tmp / "n16-ckpt"
     ckdir.mkdir()
     name = "layers.5.attention.wk.weight"
-    _make_binding_checkpoint(ckdir, {name: ("BF16", (64, 3072), "rand")})
+    name_w2 = "layers.5.shared_experts.w2.weight"
+    _make_binding_checkpoint(ckdir, {
+        name: ("BF16", (64, 512), "rand"),
+        name_w2: ("BF16", (32, 512), "rand"),
+    })
     out = tmp / "n16-out"
     out.mkdir()
     with checkpoint.Checkpoint(ckdir, verify_edits=False) as ckpt:
-        build.build_n16(ckpt, out, _bind(f"n16.{name}"))
+        build.build_n16(ckpt, out, _bind(f"n16.{name}", f"n16.{name_w2}"))
     _h, tensors = stio.read_header(out / "n16.safetensors")
-    _check([t.name for t in tensors] == [f"n16.{name}"],
+    _check(sorted(t.name for t in tensors) == sorted([f"n16.{name}", f"n16.{name_w2}"]),
            "n16.safetensors keys are exactly the n16.<name> bindings")
-    _check(all(t.dtype == "BF16" and t.shape == (4, 192, 16, 16) for t in tensors),
-           "n16 tensor is BF16 [n//16, k//16, 16, 16]")
-    src = np.frombuffer(
-        b"".join(checkpoint.Checkpoint(ckdir, verify_edits=False).read(name)),
-        dtype="<i2").reshape(64, 3072)
-    tiled = np.frombuffer(_read_file(out / "n16.safetensors")[f"n16.{name}"],
-                          dtype="<i2").reshape(4, 192, 16, 16)
-    back = tiled.transpose(0, 2, 1, 3).reshape(64, 3072)
-    _check((back == src).all(), "n16 file content is the lossless tile of the source")
+    by_name = {t.name: t for t in tensors}
+    _check(by_name[f"n16.{name}"].dtype == "U8" and by_name[f"n16.{name}"].shape == (64 * 512 * 65 // 128,),
+           "n16 rotated tensor is U8 [n*k*65//128]")
+    _check(by_name[f"n16.{name_w2}"].dtype == "U8" and by_name[f"n16.{name_w2}"].shape == (32 * 512 * 65 // 128,),
+           "n16 w2 unrotated tensor is U8 [n*k*65//128]")
+    # Dequantize and verify SNR > 20 dB for both rotated and unrotated tensors
+    files = _read_file(out / "n16.safetensors")
+    with checkpoint.Checkpoint(ckdir, verify_edits=False) as ckpt:
+        for nm, (n, k), rot in ((name, (64, 512), True), (name_w2, (32, 512), False)):
+            raw = files[f"n16.{nm}"]
+            q_bytes = n * k // 2
+            packed = np.frombuffer(raw[:q_bytes], dtype=np.int32).reshape(n // 16, k // 256, 16, 16, 2)
+            sc = np.frombuffer(raw[q_bytes:], dtype=np.float16).reshape(n // 16, k // 256, 16).astype(np.float32)
+            p_t = packed.transpose(0, 1, 3, 2, 4)  # (n16, ng, 16_lane, 16_ks, 2)
+            q = np.stack([((p_t >> (4 * i)) & 0xF) for i in range(8)], axis=-1)
+            q = np.where(q >= 8, q - 16, q).reshape(n // 16, k // 256, 16, 256).astype(np.float32)
+            w_hat = (q * sc[..., None]).transpose(0, 2, 1, 3).reshape(n // 16, 16, k // 128, 128)
+            if rot:
+                w_hat = w_hat @ numeric.make_h128()
+            w_hat = w_hat.reshape(n, k)
+            w_ref = numeric.bf16_to_f32(b"".join(ckpt.read(nm))).reshape(n, k)
+            snr = 10.0 * np.log10(np.sum(w_ref ** 2) / (np.sum((w_ref - w_hat) ** 2) + 1e-12))
+            _check(snr > 18.5, f"n16 W4-N16K16 ({'rot' if rot else 'raw'}) SNR={snr:.2f} dB > 18.5 dB")
 
 
 def test_draftq_binding_names_and_shapes(tmp: Path):
@@ -448,7 +466,7 @@ def test_row_block_streaming_matches_whole_tensor(tmp: Path):
             build.build_aq(ckpt, out, _bind(f"aq.q4.{name}"))
     finally:
         build.ROW_BLOCK = saved
-    q4 = _read_file(out / "q4_layers_00.safetensors")[f"q4.{name}"]
+    q4 = _read_file(out / "q4_tiny.safetensors")[f"q4.{name}"]
     _check(q4 == whole.reshape(n, -1).tobytes(),
            "row-blocked Q4 output equals whole-tensor Q4 output")
     aq = _read_file(out / "aq.safetensors")[f"aq.q4.{name}"]

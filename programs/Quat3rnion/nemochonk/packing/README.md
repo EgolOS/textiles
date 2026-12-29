@@ -1,4 +1,4 @@
-# Prepare the 32 local parameter files
+# Prepare the 19 local parameter files
 
 Use the stock or abliterated source revision in `model.json`. Do not mix shards from different checkpoints.
 It needs Python 3.11 or later and NumPy. It does not use the network, PyTorch or a GPU.
@@ -25,13 +25,12 @@ refuse to replace existing files.
 
 | Group | Output | Operation |
 | --- | --- | --- |
-| `trunk` | `io` and 12 `layers_*` files | Copy tensors, group each layer's 512 experts in numeric order, and pack MXFP4 `w1`/`w2` weights and scales in-place into coalesced `[ntiles, kblocks, 128, elem]` order. |
+| `trunk` | `io` and 12 `layers_*` files | Copy tensors (omitting unused BF16 `output.weight` from `io`), group each layer's 512 experts in numeric order, and pack MXFP4 `w1`/`w2` weights and scales in-place into coalesced `[ntiles, kblocks, 128, elem]` order. |
 | `index` | `index` | Copy the sparse attention indexer weights. |
 | `mtp` | `mtp` | Copy draft weights, group experts, and pack MXFP4 `w1`/`w2` weights and scales in-place. |
-| `q4` | `q4_io` and 12 `q4_layers_*` files | Quantize selected BF16 matrices to Q4_0 in blocks of 32. |
-| `n16` | `n16` | Tile BF16 projections without changing their values. |
-| `draftq` | `draftq` | Quantize the draft query, attention output and shared-expert output projections. |
-| `aq` | `aq` | Generate aligned Q4_0 codes and scales from the same source matrices. |
+| `q4` | `q4_tiny` | Quantize the 64 directly bound GDP `w_beta`/`w_decay` BF16 matrices to Q4_0 in blocks of 32. |
+| `n16` | `n16` | Quantize the 240 dense trunk prefill projections into W4-N16K16 (`4.0625 bpw`, Sylvester `H_128` + 5-point MSE clipping). |
+| `aq` | `aq` | Generate aligned Q4_0 codes and scales for decode, verification, MTP draft projections, and the 262K LM head. |
 | `vision` | `vision` | Copy the 276 BF16 Pixtral tensors, including the patch merger and language adapter. Check each byte count against the encoder. |
 
 All output files have the `.safetensors` extension. The converter processes
@@ -44,8 +43,8 @@ example, `--only aq` rebuilds the aligned file from the checkpoint, without
 reading `q4_*`. `--force` replaces existing output files in the selected
 groups. `--no-verify-edits` disables the edit checksum check.
 
-For an existing 31-file coalesced conversion, export the updated program to
-a new folder and copy the 31 parameter files to its `parameter/` directory.
+For an existing 18-file text conversion, copy the updated program to
+a new folder and copy the 18 text parameter files to its `parameter/` directory.
 Run `python3 prep.py --only vision --checkpoint "$CHECKPOINT" --package "$PACKAGE"`
 to add `vision.safetensors` without repacking the text weights.
 

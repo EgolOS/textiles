@@ -1,0 +1,1589 @@
+{
+  "round1_9families": [
+    {
+      "name": "ConvTCQ-1D 1b (S=16, FP16, per-row)",
+      "payload_bpw": 1.0,
+      "eff_bpw": 1.002,
+      "snr_db": 4.955,
+      "shannon_db": 6.033,
+      "gap_db": 1.077,
+      "extra": "bitpar=OK, 0B LDS"
+    },
+    {
+      "name": "ConvTCQ-1D 1b (S=64, FP16, per-row)",
+      "payload_bpw": 1.0,
+      "eff_bpw": 1.002,
+      "snr_db": 5.161,
+      "shannon_db": 6.033,
+      "gap_db": 0.871,
+      "extra": "bitpar=OK, 0B LDS"
+    },
+    {
+      "name": "ConvTCQ-1D 1b (S=64, 1-LUT HiByte)",
+      "payload_bpw": 1.0,
+      "eff_bpw": 1.002,
+      "snr_db": 5.142,
+      "shannon_db": 6.033,
+      "gap_db": 0.89,
+      "extra": "1 v_perm_b32/8w!"
+    },
+    {
+      "name": "ConvTCQ-1D 1b (S=64, FP16, g128)",
+      "payload_bpw": 1.0,
+      "eff_bpw": 1.0625,
+      "snr_db": 5.18,
+      "shannon_db": 6.397,
+      "gap_db": 1.217,
+      "extra": "g128 E4M3"
+    },
+    {
+      "name": "ConvTCQ-1D 1b (S=256, FP16, per-row)",
+      "payload_bpw": 1.0,
+      "eff_bpw": 1.002,
+      "snr_db": 5.319,
+      "shannon_db": 6.033,
+      "gap_db": 0.714,
+      "extra": "bitpar=OK, 0B LDS"
+    },
+    {
+      "name": "ConvTCQ-1D 2b (S=16, FP16, per-row)",
+      "payload_bpw": 2.0,
+      "eff_bpw": 2.002,
+      "snr_db": 10.398,
+      "shannon_db": 12.053,
+      "gap_db": 1.655,
+      "extra": "bitpar=OK, 0B LDS"
+    },
+    {
+      "name": "ConvTCQ-1D 2b (S=64, FP16, per-row)",
+      "payload_bpw": 2.0,
+      "eff_bpw": 2.002,
+      "snr_db": 10.595,
+      "shannon_db": 12.053,
+      "gap_db": 1.458,
+      "extra": "bitpar=OK, 0B LDS"
+    },
+    {
+      "name": "ConvTCQ-1D 2b (S=64, 1-LUT HiByte)",
+      "payload_bpw": 2.0,
+      "eff_bpw": 2.002,
+      "snr_db": 10.575,
+      "shannon_db": 12.053,
+      "gap_db": 1.478,
+      "extra": "1 v_perm_b32/8w!"
+    },
+    {
+      "name": "ConvTCQ-1D 2b (S=64, FP16, g128)",
+      "payload_bpw": 2.0,
+      "eff_bpw": 2.0625,
+      "snr_db": 10.635,
+      "shannon_db": 12.417,
+      "gap_db": 1.782,
+      "extra": "g128 E4M3"
+    },
+    {
+      "name": "ConvTCQ-1D 2b (S=256, FP16, per-row)",
+      "payload_bpw": 2.0,
+      "eff_bpw": 2.002,
+      "snr_db": 10.745,
+      "shannon_db": 12.053,
+      "gap_db": 1.309,
+      "extra": "bitpar=OK, 0B LDS"
+    },
+    {
+      "name": "ConvTCQ-1D 3b (S=16, FP16, per-row)",
+      "payload_bpw": 3.0,
+      "eff_bpw": 3.002,
+      "snr_db": 15.775,
+      "shannon_db": 18.074,
+      "gap_db": 2.299,
+      "extra": "bitpar=OK, 0B LDS"
+    },
+    {
+      "name": "ConvTCQ-1D 3b (S=64, FP16, per-row)",
+      "payload_bpw": 3.0,
+      "eff_bpw": 3.002,
+      "snr_db": 15.938,
+      "shannon_db": 18.074,
+      "gap_db": 2.136,
+      "extra": "bitpar=OK, 0B LDS"
+    },
+    {
+      "name": "ConvTCQ-1D 3b (S=64, 1-LUT HiByte)",
+      "payload_bpw": 3.0,
+      "eff_bpw": 3.002,
+      "snr_db": 15.392,
+      "shannon_db": 18.074,
+      "gap_db": 2.681,
+      "extra": "1 v_perm_b32/8w!"
+    },
+    {
+      "name": "ConvTCQ-1D 3b (S=64, FP16, g128)",
+      "payload_bpw": 3.0,
+      "eff_bpw": 3.0625,
+      "snr_db": 15.988,
+      "shannon_db": 18.438,
+      "gap_db": 2.45,
+      "extra": "g128 E4M3"
+    },
+    {
+      "name": "ConvTCQ-1D 3b (S=256, FP16, per-row)",
+      "payload_bpw": 3.0,
+      "eff_bpw": 3.002,
+      "snr_db": 15.959,
+      "shannon_db": 18.074,
+      "gap_db": 2.115,
+      "extra": "bitpar=OK, 0B LDS"
+    },
+    {
+      "name": "ConvTCQ-1D 4b (S=16, FP16, per-row)",
+      "payload_bpw": 4.0,
+      "eff_bpw": 4.002,
+      "snr_db": 20.702,
+      "shannon_db": 24.094,
+      "gap_db": 3.392,
+      "extra": "bitpar=OK, 0B LDS"
+    },
+    {
+      "name": "ConvTCQ-1D 4b (S=64, FP16, per-row)",
+      "payload_bpw": 4.0,
+      "eff_bpw": 4.002,
+      "snr_db": 20.806,
+      "shannon_db": 24.094,
+      "gap_db": 3.288,
+      "extra": "bitpar=OK, 0B LDS"
+    },
+    {
+      "name": "ConvTCQ-1D 4b (S=64, 1-LUT HiByte)",
+      "payload_bpw": 4.0,
+      "eff_bpw": 4.002,
+      "snr_db": 20.576,
+      "shannon_db": 24.094,
+      "gap_db": 3.518,
+      "extra": "1 v_perm_b32/8w!"
+    },
+    {
+      "name": "ConvTCQ-1D 4b (S=64, FP16, g128)",
+      "payload_bpw": 4.0,
+      "eff_bpw": 4.0625,
+      "snr_db": 20.903,
+      "shannon_db": 24.459,
+      "gap_db": 3.556,
+      "extra": "g128 E4M3"
+    },
+    {
+      "name": "ConvTCQ-1D 4b (S=256, FP16, per-row)",
+      "payload_bpw": 4.0,
+      "eff_bpw": 4.002,
+      "snr_db": 20.756,
+      "shannon_db": 24.094,
+      "gap_db": 3.339,
+      "extra": "bitpar=OK, 0B LDS"
+    },
+    {
+      "name": "ConvTCQ-2D 1.5b (S=16, 16-pt FP16)",
+      "payload_bpw": 1.5,
+      "eff_bpw": 1.502,
+      "snr_db": 7.752,
+      "shannon_db": 9.043,
+      "gap_db": 1.291,
+      "extra": "16-pt LUT, 0B LDS"
+    },
+    {
+      "name": "ConvTCQ-2D 2.5b (S=16, 64-sym FP16)",
+      "payload_bpw": 2.5,
+      "eff_bpw": 2.502,
+      "snr_db": 13.252,
+      "shannon_db": 15.064,
+      "gap_db": 1.811,
+      "extra": "16-pos LUT+sgn, 0B LDS"
+    },
+    {
+      "name": "ConvTCQ-2D 1.5b (S=64, 16-pt FP16)",
+      "payload_bpw": 1.5,
+      "eff_bpw": 1.502,
+      "snr_db": 7.814,
+      "shannon_db": 9.043,
+      "gap_db": 1.229,
+      "extra": "16-pt LUT, 0B LDS"
+    },
+    {
+      "name": "ConvTCQ-2D 1.5b (S=64, g128 E4M3)",
+      "payload_bpw": 1.5,
+      "eff_bpw": 1.5625,
+      "snr_db": 7.85,
+      "shannon_db": 9.407,
+      "gap_db": 1.557,
+      "extra": "g128 E4M3"
+    },
+    {
+      "name": "ConvTCQ-2D 2.5b (S=64, 64-sym FP16)",
+      "payload_bpw": 2.5,
+      "eff_bpw": 2.502,
+      "snr_db": 13.293,
+      "shannon_db": 15.064,
+      "gap_db": 1.771,
+      "extra": "16-pos LUT+sgn, 0B LDS"
+    },
+    {
+      "name": "ConvTCQ-2D 2.5b (S=64, g128 E4M3)",
+      "payload_bpw": 2.5,
+      "eff_bpw": 2.5625,
+      "snr_db": 13.334,
+      "shannon_db": 15.428,
+      "gap_db": 2.093,
+      "extra": "g128 E4M3"
+    },
+    {
+      "name": "ConvTCQ-2D 1.5b (S=256, 16-pt FP16)",
+      "payload_bpw": 1.5,
+      "eff_bpw": 1.502,
+      "snr_db": 7.829,
+      "shannon_db": 9.043,
+      "gap_db": 1.213,
+      "extra": "16-pt LUT, 0B LDS"
+    },
+    {
+      "name": "ConvTCQ-2D 2.5b (S=256, 64-sym FP16)",
+      "payload_bpw": 2.5,
+      "eff_bpw": 2.502,
+      "snr_db": 13.182,
+      "shannon_db": 15.064,
+      "gap_db": 1.882,
+      "extra": "16-pos LUT+sgn, 0B LDS"
+    },
+    {
+      "name": "ConvTCQ-4D 1.00b (S=64, FP16)",
+      "payload_bpw": 1.0,
+      "eff_bpw": 1.002,
+      "snr_db": 4.886,
+      "shannon_db": 6.033,
+      "gap_db": 1.146,
+      "extra": "reg LUT, 0B LDS"
+    },
+    {
+      "name": "ConvTCQ-4D 1.25b (S=64, FP16)",
+      "payload_bpw": 1.25,
+      "eff_bpw": 1.252,
+      "snr_db": 6.319,
+      "shannon_db": 7.538,
+      "gap_db": 1.218,
+      "extra": "reg LUT, 0B LDS"
+    },
+    {
+      "name": "ConvTCQ-4D 1.25b_s4 (S=64, FP16)",
+      "payload_bpw": 1.25,
+      "eff_bpw": 1.252,
+      "snr_db": 5.701,
+      "shannon_db": 7.538,
+      "gap_db": 1.837,
+      "extra": "reg LUT, 0B LDS"
+    },
+    {
+      "name": "ConvTCQ-4D 1.50b (S=64, FP16)",
+      "payload_bpw": 1.5,
+      "eff_bpw": 1.502,
+      "snr_db": 7.67,
+      "shannon_db": 9.043,
+      "gap_db": 1.373,
+      "extra": "reg LUT, 0B LDS"
+    },
+    {
+      "name": "ConvTCQ-4D 1.50b_s8 (S=64, FP16)",
+      "payload_bpw": 1.5,
+      "eff_bpw": 1.502,
+      "snr_db": 7.398,
+      "shannon_db": 9.043,
+      "gap_db": 1.645,
+      "extra": "reg LUT, 0B LDS"
+    },
+    {
+      "name": "SymPerm4D-2.0b (16 shapes+4sgn, per-row)",
+      "payload_bpw": 2.0,
+      "eff_bpw": 2.002,
+      "snr_db": 9.905,
+      "shannon_db": 12.053,
+      "gap_db": 2.148,
+      "extra": "0 trellis, 0B LDS"
+    },
+    {
+      "name": "SymPerm2D-3.0b (16 shapes+2sgn, per-row)",
+      "payload_bpw": 3.0,
+      "eff_bpw": 3.002,
+      "snr_db": 15.127,
+      "shannon_db": 18.074,
+      "gap_db": 2.947,
+      "extra": "0 trellis, 0B LDS"
+    },
+    {
+      "name": "PermNF4-4.0b (16 Lloyd-Max FP16, per-row)",
+      "payload_bpw": 4.0,
+      "eff_bpw": 4.002,
+      "snr_db": 19.676,
+      "shannon_db": 24.094,
+      "gap_db": 4.418,
+      "extra": "0 trellis, 0B LDS"
+    },
+    {
+      "name": "PermNF3-3.0b (8 Lloyd-Max FP16, per-row)",
+      "payload_bpw": 3.0,
+      "eff_bpw": 3.002,
+      "snr_db": 14.613,
+      "shannon_db": 18.074,
+      "gap_db": 3.461,
+      "extra": "0 trellis, 0B LDS"
+    },
+    {
+      "name": "BitForge-FP3 (base=0x3100, sh=9)",
+      "payload_bpw": 3.0,
+      "eff_bpw": 3.002,
+      "snr_db": 14.426,
+      "shannon_db": 18.074,
+      "gap_db": 3.648,
+      "extra": "bias=0.1212, 1.5 op/w"
+    },
+    {
+      "name": "BitForge-FP4 (base=0x3800, sh=8)",
+      "payload_bpw": 4.0,
+      "eff_bpw": 4.002,
+      "snr_db": 19.631,
+      "shannon_db": 24.094,
+      "gap_db": 4.463,
+      "extra": "bias=0.4287, 1.5 op/w"
+    },
+    {
+      "name": "VoroD4-Rad 2.0b (M=4, per-row)",
+      "payload_bpw": 2.0,
+      "eff_bpw": 2.002,
+      "snr_db": 9.551,
+      "shannon_db": 12.053,
+      "gap_db": 2.502,
+      "extra": "g=0.06, 0B LDS"
+    },
+    {
+      "name": "VoroD4-Rad 3.0b (M=8, per-row)",
+      "payload_bpw": 3.0,
+      "eff_bpw": 3.002,
+      "snr_db": 15.031,
+      "shannon_db": 18.074,
+      "gap_db": 3.043,
+      "extra": "g=0.04, 0B LDS"
+    },
+    {
+      "name": "VoroD4-Rad 4.0b (M=16, per-row)",
+      "payload_bpw": 4.0,
+      "eff_bpw": 4.002,
+      "snr_db": 20.71,
+      "shannon_db": 24.094,
+      "gap_db": 3.385,
+      "extra": "g=0.06, 0B LDS"
+    },
+    {
+      "name": "VoroE8-Rad 2.0b (M=4, per-row)",
+      "payload_bpw": 2.0,
+      "eff_bpw": 2.002,
+      "snr_db": 10.109,
+      "shannon_db": 12.053,
+      "gap_db": 1.944,
+      "extra": "g=0.02, 0B LDS"
+    },
+    {
+      "name": "VoroE8-Rad 3.0b (M=8, per-row)",
+      "payload_bpw": 3.0,
+      "eff_bpw": 3.002,
+      "snr_db": 15.71,
+      "shannon_db": 18.074,
+      "gap_db": 2.364,
+      "extra": "g=0.04, 0B LDS"
+    },
+    {
+      "name": "VoroE8-Rad 4.0b (M=16, per-row)",
+      "payload_bpw": 4.0,
+      "eff_bpw": 4.002,
+      "snr_db": 21.436,
+      "shannon_db": 24.094,
+      "gap_db": 2.659,
+      "extra": "g=0.06, 0B LDS"
+    },
+    {
+      "name": "VoroBW16-Rad 2.0b (M=4, per-row)",
+      "payload_bpw": 2.0,
+      "eff_bpw": 2.002,
+      "snr_db": 10.515,
+      "shannon_db": 12.053,
+      "gap_db": 1.538,
+      "extra": "g=0.00, 0B LDS"
+    },
+    {
+      "name": "VoroBW16-Rad 3.0b (M=8, per-row)",
+      "payload_bpw": 3.0,
+      "eff_bpw": 3.002,
+      "snr_db": 16.102,
+      "shannon_db": 18.074,
+      "gap_db": 1.972,
+      "extra": "g=0.00, 0B LDS"
+    },
+    {
+      "name": "Gosset-1b (256 E8+axis, 4KB LDS)",
+      "payload_bpw": 1.0,
+      "eff_bpw": 1.002,
+      "snr_db": 4.96,
+      "shannon_db": 6.033,
+      "gap_db": 1.072,
+      "extra": "1 byte/8w, 0 trellis"
+    },
+    {
+      "name": "DualGosset-2b (2x256 E8, 4KB LDS)",
+      "payload_bpw": 2.0,
+      "eff_bpw": 2.002,
+      "snr_db": 9.876,
+      "shannon_db": 12.053,
+      "gap_db": 2.177,
+      "extra": "2 bytes/8w, 4KB LDS"
+    },
+    {
+      "name": "UniAVQ-8D 1.25b (64+16)",
+      "payload_bpw": 1.25,
+      "eff_bpw": 1.252,
+      "snr_db": 6.052,
+      "shannon_db": 7.538,
+      "gap_db": 1.485,
+      "extra": "1.25KB LDS, 0 trellis"
+    },
+    {
+      "name": "UniAVQ-8D 1.50b (64+64)",
+      "payload_bpw": 1.5,
+      "eff_bpw": 1.502,
+      "snr_db": 7.44,
+      "shannon_db": 9.043,
+      "gap_db": 1.603,
+      "extra": "2.0KB LDS, 0 trellis"
+    },
+    {
+      "name": "UniAVQ-8D 2.00b (256+256)",
+      "payload_bpw": 2.0,
+      "eff_bpw": 2.002,
+      "snr_db": 10.22,
+      "shannon_db": 12.053,
+      "gap_db": 1.833,
+      "extra": "8.0KB LDS, 0 trellis"
+    },
+    {
+      "name": "UniAVQ-8D 2.50b (256+256+16)",
+      "payload_bpw": 2.5,
+      "eff_bpw": 2.502,
+      "snr_db": 12.85,
+      "shannon_db": 15.064,
+      "gap_db": 2.213,
+      "extra": "8.25KB LDS, 0 trellis"
+    },
+    {
+      "name": "UniAVQ-8D 3.00b (256+256+256)",
+      "payload_bpw": 3.0,
+      "eff_bpw": 3.002,
+      "snr_db": 15.64,
+      "shannon_db": 18.074,
+      "gap_db": 2.434,
+      "extra": "12.0KB LDS, 0 trellis"
+    },
+    {
+      "name": "HadSum-1.5b (1 + 0.5 WHT64 planes)",
+      "payload_bpw": 1.5,
+      "eff_bpw": 1.502,
+      "snr_db": 6.885,
+      "shannon_db": 9.043,
+      "gap_db": 2.158,
+      "extra": "alphas=[0.833, 0.646]"
+    },
+    {
+      "name": "HadSum-2.0b (2 WHT64 1-bit planes)",
+      "payload_bpw": 2.0,
+      "eff_bpw": 2.002,
+      "snr_db": 9.292,
+      "shannon_db": 12.053,
+      "gap_db": 2.761,
+      "extra": "alphas=[0.822, 0.511]"
+    },
+    {
+      "name": "HadSum-2.5b (2 + 0.5 WHT64 planes)",
+      "payload_bpw": 2.5,
+      "eff_bpw": 2.502,
+      "snr_db": 11.418,
+      "shannon_db": 15.064,
+      "gap_db": 3.646,
+      "extra": "alphas=[0.807, 0.507, 0.387]"
+    },
+    {
+      "name": "HadSum-3.0b (3 WHT64 1-bit planes)",
+      "payload_bpw": 3.0,
+      "eff_bpw": 3.002,
+      "snr_db": 13.583,
+      "shannon_db": 18.074,
+      "gap_db": 4.49,
+      "extra": "alphas=[0.805, 0.497, 0.306]"
+    },
+    {
+      "name": "Butterfly-Perm8 2.0b (2 stages)",
+      "payload_bpw": 2.0,
+      "eff_bpw": 2.002,
+      "snr_db": 4.242,
+      "shannon_db": 12.053,
+      "gap_db": 7.811,
+      "extra": "256 uniq perms, 0 LUT"
+    },
+    {
+      "name": "Butterfly-Perm8 2.5b (3 stages)",
+      "payload_bpw": 2.5,
+      "eff_bpw": 2.502,
+      "snr_db": 8.462,
+      "shannon_db": 15.064,
+      "gap_db": 6.602,
+      "extra": "4096 uniq perms, 0 LUT"
+    }
+  ],
+  "round2_permtrellis_bitforge": [
+    {
+      "name": "PermTrellis-32 1.00b (L12 V4, FP16) [per-row]",
+      "payload_bpw": 1.0,
+      "eff_bpw": 1.002,
+      "snr_db": 5.293,
+      "shannon_db": 6.033,
+      "gap_db": 0.739,
+      "extra": "0B LDS, alpha=0.926"
+    },
+    {
+      "name": "PermTrellis-32 1.00b (L12 V4, INT8 dot4) [per-row]",
+      "payload_bpw": 1.0,
+      "eff_bpw": 1.002,
+      "snr_db": 5.291,
+      "shannon_db": 6.033,
+      "gap_db": 0.742,
+      "extra": "0B LDS, alpha=0.925"
+    },
+    {
+      "name": "PermTrellis-16 1.00b (L12 V4, 1-LUT HiB) [per-row]",
+      "payload_bpw": 1.0,
+      "eff_bpw": 1.002,
+      "snr_db": 5.328,
+      "shannon_db": 6.033,
+      "gap_db": 0.705,
+      "extra": "0B LDS, alpha=0.942"
+    },
+    {
+      "name": "PermTrellis-32 1.25b (L12 V4, FP16) [per-row]",
+      "payload_bpw": 1.25,
+      "eff_bpw": 1.252,
+      "snr_db": 6.727,
+      "shannon_db": 7.538,
+      "gap_db": 0.811,
+      "extra": "0B LDS, alpha=0.969"
+    },
+    {
+      "name": "PermTrellis-32 1.25b (L12 V4, FP16) [g128]",
+      "payload_bpw": 1.25,
+      "eff_bpw": 1.3125,
+      "snr_db": 6.744,
+      "shannon_db": 7.902,
+      "gap_db": 1.158,
+      "extra": "g128 E4M3, 0B LDS"
+    },
+    {
+      "name": "PermTrellis-32 1.25b (L13 V4, FP16) [per-row]",
+      "payload_bpw": 1.25,
+      "eff_bpw": 1.252,
+      "snr_db": 6.791,
+      "shannon_db": 7.538,
+      "gap_db": 0.747,
+      "extra": "0B LDS, alpha=0.970"
+    },
+    {
+      "name": "PermTrellis-32 1.25b (L12 V4, INT8 dot4) [per-row]",
+      "payload_bpw": 1.25,
+      "eff_bpw": 1.252,
+      "snr_db": 6.725,
+      "shannon_db": 7.538,
+      "gap_db": 0.812,
+      "extra": "0B LDS, alpha=0.968"
+    },
+    {
+      "name": "PermTrellis-16 1.25b (L12 V4, 1-LUT HiB) [per-row]",
+      "payload_bpw": 1.25,
+      "eff_bpw": 1.252,
+      "snr_db": 6.72,
+      "shannon_db": 7.538,
+      "gap_db": 0.818,
+      "extra": "0B LDS, alpha=0.975"
+    },
+    {
+      "name": "PermTrellis-32 1.50b (L12 V2, FP16) [per-row]",
+      "payload_bpw": 1.5,
+      "eff_bpw": 1.502,
+      "snr_db": 8.154,
+      "shannon_db": 9.043,
+      "gap_db": 0.889,
+      "extra": "0B LDS, alpha=0.986"
+    },
+    {
+      "name": "PermTrellis-32 1.50b (L12 V2, FP16) [g128]",
+      "payload_bpw": 1.5,
+      "eff_bpw": 1.5625,
+      "snr_db": 8.176,
+      "shannon_db": 9.407,
+      "gap_db": 1.232,
+      "extra": "g128 E4M3, 0B LDS"
+    },
+    {
+      "name": "PermTrellis-32 1.50b (L13 V2, FP16) [per-row]",
+      "payload_bpw": 1.5,
+      "eff_bpw": 1.502,
+      "snr_db": 8.226,
+      "shannon_db": 9.043,
+      "gap_db": 0.817,
+      "extra": "0B LDS, alpha=0.989"
+    },
+    {
+      "name": "PermTrellis-32 1.50b (L12 V4, FP16) [per-row]",
+      "payload_bpw": 1.5,
+      "eff_bpw": 1.502,
+      "snr_db": 8.11,
+      "shannon_db": 9.043,
+      "gap_db": 0.933,
+      "extra": "0B LDS, alpha=0.988"
+    },
+    {
+      "name": "PermTrellis-16 1.50b (L12 V2, 1-LUT HiB) [per-row]",
+      "payload_bpw": 1.5,
+      "eff_bpw": 1.502,
+      "snr_db": 8.129,
+      "shannon_db": 9.043,
+      "gap_db": 0.914,
+      "extra": "0B LDS, alpha=0.995"
+    },
+    {
+      "name": "PermTrellis-32 2.00b (L12 V2, FP16) [per-row]",
+      "payload_bpw": 2.0,
+      "eff_bpw": 2.002,
+      "snr_db": 10.944,
+      "shannon_db": 12.053,
+      "gap_db": 1.11,
+      "extra": "0B LDS, alpha=1.005"
+    },
+    {
+      "name": "PermTrellis-32 2.00b (L12 V2, FP16) [g128]",
+      "payload_bpw": 2.0,
+      "eff_bpw": 2.0625,
+      "snr_db": 10.973,
+      "shannon_db": 12.417,
+      "gap_db": 1.444,
+      "extra": "g128 E4M3, 0B LDS"
+    },
+    {
+      "name": "PermTrellis-32 2.00b (L13 V2, FP16) [per-row]",
+      "payload_bpw": 2.0,
+      "eff_bpw": 2.002,
+      "snr_db": 11.03,
+      "shannon_db": 12.053,
+      "gap_db": 1.024,
+      "extra": "0B LDS, alpha=1.007"
+    },
+    {
+      "name": "PermTrellis-32 2.00b (L12 V2, INT8 dot4) [per-row]",
+      "payload_bpw": 2.0,
+      "eff_bpw": 2.002,
+      "snr_db": 10.943,
+      "shannon_db": 12.053,
+      "gap_db": 1.111,
+      "extra": "0B LDS, alpha=1.005"
+    },
+    {
+      "name": "PermTrellis-16 2.00b (L12 V2, 1-LUT HiB) [per-row]",
+      "payload_bpw": 2.0,
+      "eff_bpw": 2.002,
+      "snr_db": 10.824,
+      "shannon_db": 12.053,
+      "gap_db": 1.229,
+      "extra": "0B LDS, alpha=1.011"
+    },
+    {
+      "name": "PermTrellis-32 2.00b (L12 V1, FP16) [per-row]",
+      "payload_bpw": 2.0,
+      "eff_bpw": 2.002,
+      "snr_db": 10.875,
+      "shannon_db": 12.053,
+      "gap_db": 1.178,
+      "extra": "0B LDS, alpha=1.002"
+    },
+    {
+      "name": "PermTrellis-32 2.50b (L12 V2, FP16) [per-row]",
+      "payload_bpw": 2.5,
+      "eff_bpw": 2.502,
+      "snr_db": 13.575,
+      "shannon_db": 15.064,
+      "gap_db": 1.489,
+      "extra": "0B LDS, alpha=1.017"
+    },
+    {
+      "name": "PermTrellis-32 2.50b (L12 V2, FP16) [g128]",
+      "payload_bpw": 2.5,
+      "eff_bpw": 2.5625,
+      "snr_db": 13.611,
+      "shannon_db": 15.428,
+      "gap_db": 1.817,
+      "extra": "g128 E4M3, 0B LDS"
+    },
+    {
+      "name": "PermTrellis-32 2.50b (L13 V2, FP16) [per-row]",
+      "payload_bpw": 2.5,
+      "eff_bpw": 2.502,
+      "snr_db": 13.704,
+      "shannon_db": 15.064,
+      "gap_db": 1.36,
+      "extra": "0B LDS, alpha=1.017"
+    },
+    {
+      "name": "PermTrellis-32 3.00b (L12 V1, FP16) [per-row]",
+      "payload_bpw": 3.0,
+      "eff_bpw": 3.002,
+      "snr_db": 15.969,
+      "shannon_db": 18.074,
+      "gap_db": 2.105,
+      "extra": "0B LDS, alpha=1.017"
+    },
+    {
+      "name": "PermTrellis-32 3.00b (L12 V1, FP16) [g128]",
+      "payload_bpw": 3.0,
+      "eff_bpw": 3.0625,
+      "snr_db": 16.043,
+      "shannon_db": 18.438,
+      "gap_db": 2.395,
+      "extra": "g128 E4M3, 0B LDS"
+    },
+    {
+      "name": "PermTrellis-32 3.00b (L13 V1, FP16) [per-row]",
+      "payload_bpw": 3.0,
+      "eff_bpw": 3.002,
+      "snr_db": 16.06,
+      "shannon_db": 18.074,
+      "gap_db": 2.014,
+      "extra": "0B LDS, alpha=1.017"
+    },
+    {
+      "name": "PermTrellis-32 3.00b (L12 V1, INT8 dot4) [per-row]",
+      "payload_bpw": 3.0,
+      "eff_bpw": 3.002,
+      "snr_db": 15.974,
+      "shannon_db": 18.074,
+      "gap_db": 2.1,
+      "extra": "0B LDS, alpha=1.018"
+    },
+    {
+      "name": "PermTrellis-32 4.00b (L12 V1, FP16) [per-row]",
+      "payload_bpw": 4.0,
+      "eff_bpw": 4.002,
+      "snr_db": 19.391,
+      "shannon_db": 24.094,
+      "gap_db": 4.704,
+      "extra": "0B LDS, alpha=1.021"
+    },
+    {
+      "name": "PermTrellis-32 4.00b (L12 V1, FP16) [g128]",
+      "payload_bpw": 4.0,
+      "eff_bpw": 4.0625,
+      "snr_db": 19.542,
+      "shannon_db": 24.459,
+      "gap_db": 4.916,
+      "extra": "g128 E4M3, 0B LDS"
+    },
+    {
+      "name": "PermTrellis-32 4.00b (L13 V1, FP16) [per-row]",
+      "payload_bpw": 4.0,
+      "eff_bpw": 4.002,
+      "snr_db": 19.448,
+      "shannon_db": 24.094,
+      "gap_db": 4.647,
+      "extra": "0B LDS, alpha=1.022"
+    },
+    {
+      "name": "BitForge-Trellis 1.25b (L12 V4) [per-row]",
+      "payload_bpw": 1.25,
+      "eff_bpw": 1.252,
+      "snr_db": 6.719,
+      "shannon_db": 7.538,
+      "gap_db": 0.819,
+      "extra": "0 LUT, 0B LDS, 2.5 op/w"
+    },
+    {
+      "name": "BitForge-Trellis 1.50b (L12 V2) [per-row]",
+      "payload_bpw": 1.5,
+      "eff_bpw": 1.502,
+      "snr_db": 8.108,
+      "shannon_db": 9.043,
+      "gap_db": 0.934,
+      "extra": "0 LUT, 0B LDS, 2.5 op/w"
+    },
+    {
+      "name": "BitForge-Trellis 2.00b (L12 V2) [per-row]",
+      "payload_bpw": 2.0,
+      "eff_bpw": 2.002,
+      "snr_db": 10.81,
+      "shannon_db": 12.053,
+      "gap_db": 1.244,
+      "extra": "0 LUT, 0B LDS, 2.5 op/w"
+    },
+    {
+      "name": "BitForge-Trellis 2.50b (L12 V2) [per-row]",
+      "payload_bpw": 2.5,
+      "eff_bpw": 2.502,
+      "snr_db": 13.346,
+      "shannon_db": 15.064,
+      "gap_db": 1.718,
+      "extra": "0 LUT, 0B LDS, 2.5 op/w"
+    },
+    {
+      "name": "BitForge-Trellis 3.00b (L12 V1) [per-row]",
+      "payload_bpw": 3.0,
+      "eff_bpw": 3.002,
+      "snr_db": 15.579,
+      "shannon_db": 18.074,
+      "gap_db": 2.495,
+      "extra": "0 LUT, 0B LDS, 2.5 op/w"
+    },
+    {
+      "name": "BitForge-Trellis 4.00b (L12 V1) [per-row]",
+      "payload_bpw": 4.0,
+      "eff_bpw": 4.002,
+      "snr_db": 18.853,
+      "shannon_db": 24.094,
+      "gap_db": 5.241,
+      "extra": "0 LUT, 0B LDS, 2.5 op/w"
+    },
+    {
+      "name": "ConvTCQ-1D-Fix 2b (S=64, FP16, per-row)",
+      "payload_bpw": 2.0,
+      "eff_bpw": 2.002,
+      "snr_db": 10.576,
+      "shannon_db": 12.053,
+      "gap_db": 1.478,
+      "extra": "max_lv=1.93"
+    },
+    {
+      "name": "ConvTCQ-1D-Fix 3b (S=64, FP16, per-row)",
+      "payload_bpw": 3.0,
+      "eff_bpw": 3.002,
+      "snr_db": 15.519,
+      "shannon_db": 18.074,
+      "gap_db": 2.555,
+      "extra": "max_lv=2.80"
+    },
+    {
+      "name": "ConvTCQ-1D-Fix 4b (S=64, FP16, per-row)",
+      "payload_bpw": 4.0,
+      "eff_bpw": 4.002,
+      "snr_db": 18.454,
+      "shannon_db": 24.094,
+      "gap_db": 5.641,
+      "extra": "max_lv=4.85"
+    },
+    {
+      "name": "VoroE8-Rad 1.5b (half-int S, per-row)",
+      "payload_bpw": 1.5,
+      "eff_bpw": 1.502,
+      "snr_db": 7.278,
+      "shannon_db": 9.043,
+      "gap_db": 1.765,
+      "extra": "g=0.00, 0 trellis"
+    },
+    {
+      "name": "VoroE8-Rad 2.5b (half-int S, per-row)",
+      "payload_bpw": 2.5,
+      "eff_bpw": 2.502,
+      "snr_db": 12.885,
+      "shannon_db": 15.064,
+      "gap_db": 2.178,
+      "extra": "g=0.04, 0 trellis"
+    },
+    {
+      "name": "VoroE8-Rad 3.5b (half-int S, per-row)",
+      "payload_bpw": 3.5,
+      "eff_bpw": 3.502,
+      "snr_db": 18.548,
+      "shannon_db": 21.084,
+      "gap_db": 2.536,
+      "extra": "g=0.04, 0 trellis"
+    },
+    {
+      "name": "VoroBW16-Rad 4.0b (M=16, per-row)",
+      "payload_bpw": 4.0,
+      "eff_bpw": 4.002,
+      "snr_db": 21.883,
+      "shannon_db": 24.094,
+      "gap_db": 2.211,
+      "extra": "g=0.02, 0 trellis"
+    }
+  ],
+  "round3_stratified_sp": [
+    {
+      "name": "SP-PermTrellis-32 1.00b (L12 V4, FP16)",
+      "payload_bpw": 1.0,
+      "eff_bpw": 1.002,
+      "snr_db": 5.849,
+      "shannon_db": 6.033,
+      "gap_db": 0.183,
+      "extra": "0B LDS, fp16"
+    },
+    {
+      "name": "SP-PermTrellis-16 1.00b (L12 V4, 1-LUT HiB)",
+      "payload_bpw": 1.0,
+      "eff_bpw": 1.002,
+      "snr_db": 5.845,
+      "shannon_db": 6.033,
+      "gap_db": 0.187,
+      "extra": "0B LDS, hibyte"
+    },
+    {
+      "name": "SP-PermTrellis-32 1.25b (L12 V4, FP16)",
+      "payload_bpw": 1.25,
+      "eff_bpw": 1.252,
+      "snr_db": 7.178,
+      "shannon_db": 7.538,
+      "gap_db": 0.36,
+      "extra": "0B LDS, fp16"
+    },
+    {
+      "name": "SP-PermTrellis-32 1.25b (L13 V4, FP16)",
+      "payload_bpw": 1.25,
+      "eff_bpw": 1.252,
+      "snr_db": 7.289,
+      "shannon_db": 7.538,
+      "gap_db": 0.249,
+      "extra": "0B LDS, fp16"
+    },
+    {
+      "name": "SP-PermTrellis-32 1.25b (L12 V4, INT8 dot4)",
+      "payload_bpw": 1.25,
+      "eff_bpw": 1.252,
+      "snr_db": 7.177,
+      "shannon_db": 7.538,
+      "gap_db": 0.36,
+      "extra": "0B LDS, int8"
+    },
+    {
+      "name": "SP-PermTrellis-32 1.50b (L12 V2, FP16)",
+      "payload_bpw": 1.5,
+      "eff_bpw": 1.502,
+      "snr_db": 8.754,
+      "shannon_db": 9.043,
+      "gap_db": 0.289,
+      "extra": "0B LDS, fp16"
+    },
+    {
+      "name": "SP-PermTrellis-32 1.50b (L13 V2, FP16)",
+      "payload_bpw": 1.5,
+      "eff_bpw": 1.502,
+      "snr_db": 8.866,
+      "shannon_db": 9.043,
+      "gap_db": 0.177,
+      "extra": "0B LDS, fp16"
+    },
+    {
+      "name": "SP-PermTrellis-32 1.50b (L13 V2, g128)",
+      "payload_bpw": 1.5,
+      "eff_bpw": 1.5625,
+      "snr_db": 8.893,
+      "shannon_db": 9.407,
+      "gap_db": 0.515,
+      "extra": "0B LDS, fp16"
+    },
+    {
+      "name": "SP-PermTrellis-16 1.50b (L12 V2, 1-LUT HiB)",
+      "payload_bpw": 1.5,
+      "eff_bpw": 1.502,
+      "snr_db": 8.72,
+      "shannon_db": 9.043,
+      "gap_db": 0.323,
+      "extra": "0B LDS, hibyte"
+    },
+    {
+      "name": "SP-PermTrellis-32 2.00b (L12 V2, FP16)",
+      "payload_bpw": 2.0,
+      "eff_bpw": 2.002,
+      "snr_db": 11.507,
+      "shannon_db": 12.053,
+      "gap_db": 0.546,
+      "extra": "0B LDS, fp16"
+    },
+    {
+      "name": "SP-PermTrellis-32 2.00b (L13 V2, FP16)",
+      "payload_bpw": 2.0,
+      "eff_bpw": 2.002,
+      "snr_db": 11.623,
+      "shannon_db": 12.053,
+      "gap_db": 0.43,
+      "extra": "0B LDS, fp16"
+    },
+    {
+      "name": "SP-PermTrellis-32 2.00b (L13 V2, g128)",
+      "payload_bpw": 2.0,
+      "eff_bpw": 2.0625,
+      "snr_db": 11.653,
+      "shannon_db": 12.417,
+      "gap_db": 0.765,
+      "extra": "0B LDS, fp16"
+    },
+    {
+      "name": "SP-PermTrellis-32 2.00b (L12 V2, INT8 dot4)",
+      "payload_bpw": 2.0,
+      "eff_bpw": 2.002,
+      "snr_db": 11.504,
+      "shannon_db": 12.053,
+      "gap_db": 0.549,
+      "extra": "0B LDS, int8"
+    },
+    {
+      "name": "SP-PermTrellis-16 2.00b (L12 V2, 1-LUT HiB)",
+      "payload_bpw": 2.0,
+      "eff_bpw": 2.002,
+      "snr_db": 11.333,
+      "shannon_db": 12.053,
+      "gap_db": 0.72,
+      "extra": "0B LDS, hibyte"
+    },
+    {
+      "name": "SP-PermTrellis-32 2.50b (L12 V2, FP16)",
+      "payload_bpw": 2.5,
+      "eff_bpw": 2.502,
+      "snr_db": 14.102,
+      "shannon_db": 15.064,
+      "gap_db": 0.961,
+      "extra": "0B LDS, fp16"
+    },
+    {
+      "name": "SP-PermTrellis-32 2.50b (L13 V2, FP16)",
+      "payload_bpw": 2.5,
+      "eff_bpw": 2.502,
+      "snr_db": 14.226,
+      "shannon_db": 15.064,
+      "gap_db": 0.838,
+      "extra": "0B LDS, fp16"
+    },
+    {
+      "name": "SP-PermTrellis-32 2.50b (L13 V2, g128)",
+      "payload_bpw": 2.5,
+      "eff_bpw": 2.5625,
+      "snr_db": 14.231,
+      "shannon_db": 15.428,
+      "gap_db": 1.197,
+      "extra": "0B LDS, fp16"
+    },
+    {
+      "name": "SP-PermTrellis-32 3.00b (L12 V1, FP16)",
+      "payload_bpw": 3.0,
+      "eff_bpw": 3.002,
+      "snr_db": 15.373,
+      "shannon_db": 18.074,
+      "gap_db": 2.7,
+      "extra": "0B LDS, fp16"
+    },
+    {
+      "name": "SP-PermTrellis-32 3.00b (L13 V1, FP16)",
+      "payload_bpw": 3.0,
+      "eff_bpw": 3.002,
+      "snr_db": 15.673,
+      "shannon_db": 18.074,
+      "gap_db": 2.401,
+      "extra": "0B LDS, fp16"
+    },
+    {
+      "name": "SP-PermTrellis-32 3.00b (L13 V1, g128)",
+      "payload_bpw": 3.0,
+      "eff_bpw": 3.0625,
+      "snr_db": 15.673,
+      "shannon_db": 18.438,
+      "gap_db": 2.765,
+      "extra": "0B LDS, fp16"
+    },
+    {
+      "name": "SP-PermTrellis-32 3.00b (L12 V1, INT8 dot4)",
+      "payload_bpw": 3.0,
+      "eff_bpw": 3.002,
+      "snr_db": 15.369,
+      "shannon_db": 18.074,
+      "gap_db": 2.705,
+      "extra": "0B LDS, int8"
+    },
+    {
+      "name": "SP-PermTrellis-64 3.00b (L13 V1, FP16)",
+      "payload_bpw": 3.0,
+      "eff_bpw": 3.002,
+      "snr_db": 15.924,
+      "shannon_db": 18.074,
+      "gap_db": 2.149,
+      "extra": "0B LDS, fp16"
+    },
+    {
+      "name": "SP-PermTrellis-64 4.00b (L12 V1, FP16)",
+      "payload_bpw": 4.0,
+      "eff_bpw": 4.002,
+      "snr_db": 19.91,
+      "shannon_db": 24.094,
+      "gap_db": 4.184,
+      "extra": "0B LDS, fp16"
+    },
+    {
+      "name": "SP-PermTrellis-64 4.00b (L13 V1, FP16)",
+      "payload_bpw": 4.0,
+      "eff_bpw": 4.002,
+      "snr_db": 20.472,
+      "shannon_db": 24.094,
+      "gap_db": 3.623,
+      "extra": "0B LDS, fp16"
+    },
+    {
+      "name": "SP-PermTrellis-128 4.00b (L13 V1, FP16)",
+      "payload_bpw": 4.0,
+      "eff_bpw": 4.002,
+      "snr_db": 20.947,
+      "shannon_db": 24.094,
+      "gap_db": 3.147,
+      "extra": "0B LDS, fp16"
+    },
+    {
+      "name": "SP-BitForge-Pow2 1.25b (L12 V4)",
+      "payload_bpw": 1.25,
+      "eff_bpw": 1.252,
+      "snr_db": 7.148,
+      "shannon_db": 7.538,
+      "gap_db": 0.39,
+      "extra": "0 LUT, 0B LDS, base=0x3200+4096"
+    },
+    {
+      "name": "SP-BitForge-Pow2 1.50b (L12 V2)",
+      "payload_bpw": 1.5,
+      "eff_bpw": 1.502,
+      "snr_db": 8.692,
+      "shannon_db": 9.043,
+      "gap_db": 0.351,
+      "extra": "0 LUT, 0B LDS, base=0x3200+4096"
+    },
+    {
+      "name": "SP-BitForge-Pow2 1.50b (L13 V2)",
+      "payload_bpw": 1.5,
+      "eff_bpw": 1.502,
+      "snr_db": 8.816,
+      "shannon_db": 9.043,
+      "gap_db": 0.227,
+      "extra": "0 LUT, 0B LDS, base=0x3200+4096"
+    },
+    {
+      "name": "SP-BitForge-Pow2 2.00b (L12 V2)",
+      "payload_bpw": 2.0,
+      "eff_bpw": 2.002,
+      "snr_db": 11.418,
+      "shannon_db": 12.053,
+      "gap_db": 0.635,
+      "extra": "0 LUT, 0B LDS, base=0x3200+4096"
+    },
+    {
+      "name": "SP-BitForge-Pow2 2.00b (L13 V2)",
+      "payload_bpw": 2.0,
+      "eff_bpw": 2.002,
+      "snr_db": 11.559,
+      "shannon_db": 12.053,
+      "gap_db": 0.494,
+      "extra": "0 LUT, 0B LDS, base=0x3200+4096"
+    },
+    {
+      "name": "SP-BitForge-Pow2 2.50b (L12 V2)",
+      "payload_bpw": 2.5,
+      "eff_bpw": 2.502,
+      "snr_db": 14.034,
+      "shannon_db": 15.064,
+      "gap_db": 1.029,
+      "extra": "0 LUT, 0B LDS, base=0x3200+4096"
+    },
+    {
+      "name": "SP-BitForge-Pow2 2.50b (L13 V2)",
+      "payload_bpw": 2.5,
+      "eff_bpw": 2.502,
+      "snr_db": 14.161,
+      "shannon_db": 15.064,
+      "gap_db": 0.902,
+      "extra": "0 LUT, 0B LDS, base=0x3200+4096"
+    },
+    {
+      "name": "SP-BitForge-Pow2 3.00b (L12 V1)",
+      "payload_bpw": 3.0,
+      "eff_bpw": 3.002,
+      "snr_db": 15.205,
+      "shannon_db": 18.074,
+      "gap_db": 2.869,
+      "extra": "0 LUT, 0B LDS, base=0x3200+4096"
+    },
+    {
+      "name": "SP-BitForge-Pow2 3.00b (L13 V1)",
+      "payload_bpw": 3.0,
+      "eff_bpw": 3.002,
+      "snr_db": 15.54,
+      "shannon_db": 18.074,
+      "gap_db": 2.534,
+      "extra": "0 LUT, 0B LDS, base=0x3200+4096"
+    },
+    {
+      "name": "SP-BitForge-Pow2 4.00b (L12 V1)",
+      "payload_bpw": 4.0,
+      "eff_bpw": 4.002,
+      "snr_db": 19.098,
+      "shannon_db": 24.094,
+      "gap_db": 4.996,
+      "extra": "0 LUT, 0B LDS, base=0x3200+4096"
+    },
+    {
+      "name": "SP-BitForge-Pow2 4.00b (L13 V1)",
+      "payload_bpw": 4.0,
+      "eff_bpw": 4.002,
+      "snr_db": 19.53,
+      "shannon_db": 24.094,
+      "gap_db": 4.564,
+      "extra": "0 LUT, 0B LDS, base=0x3200+4096"
+    },
+    {
+      "name": "SP-BitForge-Pow2 4.00b (L13 V1, g128)",
+      "payload_bpw": 4.0,
+      "eff_bpw": 4.0625,
+      "snr_db": 19.545,
+      "shannon_db": 24.459,
+      "gap_db": 4.914,
+      "extra": "0 LUT, 0B LDS, base=0x3200+4096"
+    },
+    {
+      "name": "SP-BitForge-Opt  1.50b (L13 V2)",
+      "payload_bpw": 1.5,
+      "eff_bpw": 1.502,
+      "snr_db": 8.821,
+      "shannon_db": 9.043,
+      "gap_db": 0.222,
+      "extra": "0 LUT, 0B LDS, base=0x3000+3584"
+    },
+    {
+      "name": "SP-BitForge-Opt  2.00b (L13 V2)",
+      "payload_bpw": 2.0,
+      "eff_bpw": 2.002,
+      "snr_db": 11.563,
+      "shannon_db": 12.053,
+      "gap_db": 0.491,
+      "extra": "0 LUT, 0B LDS, base=0x3000+3584"
+    },
+    {
+      "name": "SP-BitForge-Opt  2.50b (L13 V2)",
+      "payload_bpw": 2.5,
+      "eff_bpw": 2.502,
+      "snr_db": 14.143,
+      "shannon_db": 15.064,
+      "gap_db": 0.92,
+      "extra": "0 LUT, 0B LDS, base=0x3000+3584"
+    },
+    {
+      "name": "SP-BitForge-Opt  3.00b (L13 V1)",
+      "payload_bpw": 3.0,
+      "eff_bpw": 3.002,
+      "snr_db": 15.557,
+      "shannon_db": 18.074,
+      "gap_db": 2.517,
+      "extra": "0 LUT, 0B LDS, base=0x3000+3584"
+    },
+    {
+      "name": "SP-BitForge-Opt  4.00b (L13 V1)",
+      "payload_bpw": 4.0,
+      "eff_bpw": 4.002,
+      "snr_db": 19.412,
+      "shannon_db": 24.094,
+      "gap_db": 4.682,
+      "extra": "0 LUT, 0B LDS, base=0x3000+3584"
+    },
+    {
+      "name": "SP-BitForge-Opt  4.00b (L13 V1, g128)",
+      "payload_bpw": 4.0,
+      "eff_bpw": 4.0625,
+      "snr_db": 19.402,
+      "shannon_db": 24.459,
+      "gap_db": 5.057,
+      "extra": "0 LUT, 0B LDS, base=0x3000+3584"
+    }
+  ],
+  "round4_em_and_5oct": [
+    {
+      "name": "SP-PermTrellis-EM32 1.00b (L12 V4, FP16)",
+      "eff_bpw": 1.002,
+      "snr_db": 5.846,
+      "gap_db": 0.187,
+      "extra": "max_lv=1.79, 0B LDS"
+    },
+    {
+      "name": "SP-PermTrellis-EM32 1.25b (L13 V4, FP16)",
+      "eff_bpw": 1.252,
+      "snr_db": 7.283,
+      "gap_db": 0.255,
+      "extra": "max_lv=1.98, 0B LDS"
+    },
+    {
+      "name": "SP-PermTrellis-EM32 1.50b (L13 V2, FP16)",
+      "eff_bpw": 1.502,
+      "snr_db": 8.864,
+      "gap_db": 0.179,
+      "extra": "max_lv=2.11, 0B LDS"
+    },
+    {
+      "name": "SP-PermTrellis-EM32 2.00b (L13 V2, FP16)",
+      "eff_bpw": 2.002,
+      "snr_db": 11.633,
+      "gap_db": 0.421,
+      "extra": "max_lv=2.23, 0B LDS"
+    },
+    {
+      "name": "SP-PermTrellis-EM32 2.00b (L12 V2, INT8)",
+      "eff_bpw": 2.002,
+      "snr_db": 11.517,
+      "gap_db": 0.536,
+      "extra": "max_lv=2.23, 0B LDS"
+    },
+    {
+      "name": "SP-PermTrellis-EM32 2.50b (L13 V2, FP16)",
+      "eff_bpw": 2.502,
+      "snr_db": 14.253,
+      "gap_db": 0.811,
+      "extra": "max_lv=2.30, 0B LDS"
+    },
+    {
+      "name": "SP-PermTrellis-EM32 3.00b (L13 V2, FP16)",
+      "eff_bpw": 3.002,
+      "snr_db": 16.636,
+      "gap_db": 1.438,
+      "extra": "max_lv=2.36, 0B LDS"
+    },
+    {
+      "name": "SP-PermTrellis-EM32 3.00b (L13 V1, Strat)",
+      "eff_bpw": 3.002,
+      "snr_db": 15.876,
+      "gap_db": 2.198,
+      "extra": "max_lv=2.33, 0B LDS"
+    },
+    {
+      "name": "SP-PermTrellis-EM32 3.00b (L13 V1, Unstrat)",
+      "eff_bpw": 3.002,
+      "snr_db": 16.723,
+      "gap_db": 1.351,
+      "extra": "max_lv=2.35, 0B LDS"
+    },
+    {
+      "name": "SP-PermTrellis-EM32 3.00b (L12 V1, INT8)",
+      "eff_bpw": 3.002,
+      "snr_db": 15.598,
+      "gap_db": 2.475,
+      "extra": "max_lv=2.35, 0B LDS"
+    },
+    {
+      "name": "SP-PermTrellis-EM64 3.00b (L13 V1, Strat)",
+      "eff_bpw": 3.002,
+      "snr_db": 16.136,
+      "gap_db": 1.937,
+      "extra": "max_lv=2.51, 0B LDS"
+    },
+    {
+      "name": "SP-PermTrellis-EM32 4.00b (L13 V1, Strat)",
+      "eff_bpw": 4.002,
+      "snr_db": 19.462,
+      "gap_db": 4.633,
+      "extra": "max_lv=2.34, 0B LDS"
+    },
+    {
+      "name": "SP-PermTrellis-EM64 4.00b (L13 V1, Strat)",
+      "eff_bpw": 4.002,
+      "snr_db": 20.355,
+      "gap_db": 3.74,
+      "extra": "max_lv=2.50, 0B LDS"
+    },
+    {
+      "name": "SP-PermTrellis-EM64 4.00b (L13 V1, Unstrat)",
+      "eff_bpw": 4.002,
+      "snr_db": 20.929,
+      "gap_db": 3.165,
+      "extra": "max_lv=2.47, 0B LDS"
+    },
+    {
+      "name": "SP-BitForge-4oct-0sub 2.00b (L13 V2)",
+      "eff_bpw": 2.002,
+      "snr_db": 11.551,
+      "gap_db": 0.503,
+      "extra": "0 LUT, 0B LDS"
+    },
+    {
+      "name": "SP-BitForge-4oct-0sub 3.00b (L13 V2)",
+      "eff_bpw": 3.002,
+      "snr_db": 16.551,
+      "gap_db": 1.523,
+      "extra": "0 LUT, 0B LDS"
+    },
+    {
+      "name": "SP-BitForge-4oct-0sub 3.00b (L13 V1)",
+      "eff_bpw": 3.002,
+      "snr_db": 15.52,
+      "gap_db": 2.554,
+      "extra": "0 LUT, 0B LDS"
+    },
+    {
+      "name": "SP-BitForge-4oct-0sub 4.00b (L13 V1)",
+      "eff_bpw": 4.002,
+      "snr_db": 19.48,
+      "gap_db": 4.615,
+      "extra": "0 LUT, 0B LDS"
+    },
+    {
+      "name": "SP-BitForge-5oct-0sub 2.00b (L13 V2)",
+      "eff_bpw": 2.002,
+      "snr_db": 11.227,
+      "gap_db": 0.826,
+      "extra": "0 LUT, 0B LDS"
+    },
+    {
+      "name": "SP-BitForge-5oct-0sub 3.00b (L13 V2)",
+      "eff_bpw": 3.002,
+      "snr_db": 16.516,
+      "gap_db": 1.558,
+      "extra": "0 LUT, 0B LDS"
+    },
+    {
+      "name": "SP-BitForge-5oct-0sub 3.00b (L13 V1)",
+      "eff_bpw": 3.002,
+      "snr_db": 15.301,
+      "gap_db": 2.773,
+      "extra": "0 LUT, 0B LDS"
+    },
+    {
+      "name": "SP-BitForge-5oct-0sub 4.00b (L13 V1)",
+      "eff_bpw": 4.002,
+      "snr_db": 20.059,
+      "gap_db": 4.036,
+      "extra": "0 LUT, 0B LDS"
+    },
+    {
+      "name": "SP-BitForge-5oct-1sub 2.00b (L13 V2)",
+      "eff_bpw": 2.002,
+      "snr_db": 10.933,
+      "gap_db": 1.12,
+      "extra": "0 LUT, 0B LDS"
+    },
+    {
+      "name": "SP-BitForge-5oct-1sub 3.00b (L13 V2)",
+      "eff_bpw": 3.002,
+      "snr_db": 16.021,
+      "gap_db": 2.053,
+      "extra": "0 LUT, 0B LDS"
+    },
+    {
+      "name": "SP-BitForge-5oct-1sub 3.00b (L13 V1)",
+      "eff_bpw": 3.002,
+      "snr_db": 14.908,
+      "gap_db": 3.166,
+      "extra": "0 LUT, 0B LDS"
+    },
+    {
+      "name": "SP-BitForge-5oct-1sub 4.00b (L13 V1)",
+      "eff_bpw": 4.002,
+      "snr_db": 19.486,
+      "gap_db": 4.609,
+      "extra": "0 LUT, 0B LDS"
+    },
+    {
+      "name": "SP-BitForge-6oct-0sub 2.00b (L13 V2)",
+      "eff_bpw": 2.002,
+      "snr_db": 10.727,
+      "gap_db": 1.327,
+      "extra": "0 LUT, 0B LDS"
+    },
+    {
+      "name": "SP-BitForge-6oct-0sub 3.00b (L13 V2)",
+      "eff_bpw": 3.002,
+      "snr_db": 15.845,
+      "gap_db": 2.229,
+      "extra": "0 LUT, 0B LDS"
+    },
+    {
+      "name": "SP-BitForge-6oct-0sub 3.00b (L13 V1)",
+      "eff_bpw": 3.002,
+      "snr_db": 14.62,
+      "gap_db": 3.454,
+      "extra": "0 LUT, 0B LDS"
+    },
+    {
+      "name": "SP-BitForge-6oct-0sub 4.00b (L13 V1)",
+      "eff_bpw": 4.002,
+      "snr_db": 19.361,
+      "gap_db": 4.733,
+      "extra": "0 LUT, 0B LDS"
+    }
+  ],
+  "dualperm_tail_stretch_opt": [
+    {
+      "bpw": 2.002,
+      "hib_snr_db": 11.645,
+      "hib_gap_db": 0.408,
+      "f16_snr_db": 11.652,
+      "tail_pow": 1.15,
+      "wA": 0.707
+    },
+    {
+      "bpw": 2.502,
+      "hib_snr_db": 14.42,
+      "hib_gap_db": 0.644,
+      "f16_snr_db": 14.42,
+      "tail_pow": 1.15,
+      "wA": 0.8
+    },
+    {
+      "bpw": 3.002,
+      "hib_snr_db": 17.501,
+      "hib_gap_db": 0.572,
+      "f16_snr_db": 17.494,
+      "tail_pow": 1.15,
+      "wA": 0.8
+    },
+    {
+      "bpw": 4.002,
+      "hib_snr_db": 22.903,
+      "hib_gap_db": 1.191,
+      "f16_snr_db": 22.907,
+      "tail_pow": 1.3,
+      "wA": 0.8
+    }
+  ],
+  "sp_bitforge_swar_unfolded": [
+    {
+      "bpw": 1.252,
+      "L": 12,
+      "V": 4,
+      "snr_db": 7.132,
+      "gap_db": 0.406
+    },
+    {
+      "bpw": 1.502,
+      "L": 13,
+      "V": 2,
+      "snr_db": 8.803,
+      "gap_db": 0.24
+    },
+    {
+      "bpw": 2.002,
+      "L": 13,
+      "V": 2,
+      "snr_db": 11.546,
+      "gap_db": 0.507
+    },
+    {
+      "bpw": 2.502,
+      "L": 13,
+      "V": 2,
+      "snr_db": 14.149,
+      "gap_db": 0.914
+    }
+  ]
+}

@@ -1,0 +1,164 @@
+{
+  "verify": {
+    "dense_dp4_p160": {
+      "rel_err": 0.00058112,
+      "pass": true
+    },
+    "dense_dp4_ks4": {
+      "rel_err": 0.00058112,
+      "pass": true
+    },
+    "dense_dp4_wmma16": {
+      "rel_err": 4e-07,
+      "pass": true
+    },
+    "dense_dp3_p160": {
+      "rel_err": 0.000538,
+      "pass": true
+    },
+    "dense_dp3_ks4": {
+      "rel_err": 0.000538,
+      "pass": true
+    },
+    "dense_dp3_wmma16": {
+      "rel_err": 3.5e-07,
+      "pass": true
+    },
+    "dense_dp2_p160": {
+      "rel_err": 0.00068966,
+      "pass": true
+    },
+    "dense_dp2_ks4": {
+      "rel_err": 0.00068966,
+      "pass": true
+    },
+    "dense_dp2_wmma16": {
+      "rel_err": 2.9e-07,
+      "pass": true
+    },
+    "dense_permnf4_p160": {
+      "rel_err": 0.00050106,
+      "pass": true
+    },
+    "dense_permnf4_ks4": {
+      "rel_err": 0.00050106,
+      "pass": true
+    },
+    "dense_permnf4_wmma16": {
+      "rel_err": 3.2e-07,
+      "pass": true
+    },
+    "dense_bf4_p160": {
+      "rel_err": 0.00062676,
+      "pass": true
+    },
+    "dense_bf4_ks4": {
+      "rel_err": 0.00062676,
+      "pass": true
+    },
+    "dense_bf4_wmma16": {
+      "rel_err": 4.6e-07,
+      "pass": true
+    },
+    "moe_ssv4_125_dn": {
+      "rel_err": 1.04e-06,
+      "pass": true
+    },
+    "moe_ssv2_150_dn": {
+      "rel_err": 1.07e-06,
+      "pass": true
+    },
+    "moe_ssdp_200_dn": {
+      "rel_err": 9.4e-07,
+      "pass": true
+    },
+    "moe_sym4d_dn": {
+      "rel_err": 6.1e-07,
+      "pass": true
+    }
+  },
+  "cold_ring3_us": {
+    "b_lm_q4k": 1791.74,
+    "b_lm_dp4": 1652.68,
+    "b_lm_dp3": 1278.94,
+    "b_lm_dp2": 888.27,
+    "b_lm_permnf4": 1681.71,
+    "b_lm_bf4": 1732.37,
+    "b_qb_q4k": 170.2,
+    "b_qb_dp4": 105.13,
+    "b_qb_dp3": 109.01,
+    "b_qb_dp2": 44.66,
+    "b_qb_permnf4": 123.67,
+    "b_qb_bf4": 146.15,
+    "b_oa_q4k": 86.12,
+    "b_oa_dp4": 87.7,
+    "b_oa_dp3": 69.66,
+    "b_oa_dp2": 42.74,
+    "b_oa_permnf4": 80.5,
+    "b_oa_bf4": 98.06,
+    "b_ob_q4k": 133.68,
+    "b_ob_dp4": 105.91,
+    "b_ob_dp3": 116.32,
+    "b_ob_dp2": 56.55,
+    "b_ob_permnf4": 123.93,
+    "b_ob_bf4": 145.69,
+    "b_sgu_q4k": 26.43,
+    "b_sgu_dp4": 21.98,
+    "b_sgu_dp3": 21.26,
+    "b_sgu_dp2": 22.47,
+    "b_sgu_permnf4": 12.17,
+    "b_sgu_bf4": 34.62,
+    "b_sdn_q4k": 31.3,
+    "b_sdn_dp4": 26.12,
+    "b_sdn_dp3": 23.94,
+    "b_sdn_dp2": 25.21,
+    "b_sdn_permnf4": 14.5,
+    "b_sdn_bf4": 39.32,
+    "b_qb_t16_q4k": 158.92,
+    "b_qb_t16_dp4": 170.07,
+    "b_qb_t16_dp3": 157.6,
+    "b_qb_t16_dp2": 145.57,
+    "b_qb_t16_permnf4": 176.67,
+    "b_qb_t16_bf4": 249.06,
+    "b_ob_t16_q4k": 187.38,
+    "b_ob_t16_dp4": 192.1,
+    "b_ob_t16_dp3": 161.91,
+    "b_ob_t16_dp2": 127.47,
+    "b_ob_t16_permnf4": 202.31,
+    "b_ob_t16_bf4": 250.83,
+    "b_moe_gu_t1_vq13": 148.58,
+    "b_moe_dn_t1_vq13": 74.53,
+    "b_moe_gu_t1_vq12": 161.37,
+    "b_moe_dn_t1_vq12": 60.4,
+    "b_moe_gu_t1_ssv4_125": 165.07,
+    "b_moe_dn_t1_ssv4_125": 54.56,
+    "b_moe_gu_t1_ssv2_150": 256.67,
+    "b_moe_dn_t1_ssv2_150": 97.51,
+    "b_moe_gu_t1_ssv2_150_p160": 258.7,
+    "b_moe_dn_t1_ssv2_150_p160": 93.71,
+    "b_moe_gu_t1_ssdp_200": 286.92,
+    "b_moe_dn_t1_ssdp_200": 123.23,
+    "b_moe_gu_t1_sym4d": 560.45,
+    "b_moe_dn_t1_sym4d": 254.11,
+    "b_moe_gu_t6_vq13": 734.45,
+    "b_moe_dn_t6_vq13": 433.11,
+    "b_moe_gu_t6_vq12": 668.53,
+    "b_moe_dn_t6_vq12": 359.38,
+    "b_moe_gu_t6_ssv4_125": 622.6,
+    "b_moe_dn_t6_ssv4_125": 436.76,
+    "b_moe_gu_t6_ssv2_150": 864.23,
+    "b_moe_dn_t6_ssv2_150": 473.11,
+    "b_moe_gu_t6_ssdp_200": 1120.21,
+    "b_moe_dn_t6_ssdp_200": 520.76,
+    "b_moe_gu_t6_sym4d": 2519.07,
+    "b_moe_dn_t6_sym4d": 1220.83,
+    "b_moe_gu_t64_vq12": 1206.01,
+    "b_moe_dn_t64_vq12": 946.34,
+    "b_moe_gu_t64_ssv4_125": 2839.09,
+    "b_moe_dn_t64_ssv4_125": 1666.92,
+    "b_moe_gu_t64_ssv2_150": 3224.22,
+    "b_moe_dn_t64_ssv2_150": 1654.21,
+    "b_moe_gu_t64_ssdp_200": 2986.67,
+    "b_moe_dn_t64_ssdp_200": 1738.5
+  }
+}

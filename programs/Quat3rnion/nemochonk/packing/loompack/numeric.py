@@ -75,6 +75,71 @@ def wtile_n16(raw_bf16, n, k):
     return np.ascontiguousarray(tile).view("<i2").tobytes()
 
 
+_H128_CACHE = None
+
+
+def make_h128():
+    """Return the normalized 128x128 Sylvester Hadamard matrix (float32)."""
+    global _H128_CACHE
+    if _H128_CACHE is None:
+        h = np.array([[1.0]], dtype=np.float32)
+        for _ in range(7):
+            h = np.block([[h, h], [h, -h]])
+        _H128_CACHE = np.ascontiguousarray(h / np.sqrt(128.0), dtype=np.float32)
+    return _H128_CACHE
+
+
+def pack_w4_n16k16(raw_bf16, n, k, rotate=True):
+    """Quantise a BF16 ``[n, k]`` projection into ``W4-N16K16`` (4.0625 bpw).
+
+    Layout (``n * k * 65 // 128`` bytes):
+      * ``W_q``:  ``(n//16, k//256, 16_kstep, 16_lane, 2_i32)`` — 128 B
+        unit-stride coalesced K16 fragments for ``v_wmma_i32_16x16x16_iu4``.
+      * ``W_sc``: ``(n//16, k//256, 16_lane)`` FP16 scales (G=256).
+
+    When ``rotate`` is True, applies Sylvester ``H_128 / sqrt(128)`` along each
+    128-element half before 5-point MSE-optimal symmetric INT4 ``[-7, 7]``
+    clipping (``alpha in {1.0, 0.92, 0.85, 0.78, 0.72}``).
+    """
+    if n % 16 or k % 256:
+        raise ValueError(f"W4-N16K16 needs n%16==0 and k%256==0, got {n}x{k}")
+    n16, n_kg256 = n // 16, k // 256
+    w = bf16_to_f32(raw_bf16).reshape(n16, 16, k // 128, 128)
+    if rotate:
+        w = w @ make_h128()
+    w = w.reshape(n16, 16, n_kg256, 256).transpose(0, 2, 1, 3)
+
+    amax = np.max(np.abs(w), axis=-1)
+    best_err = np.full(amax.shape, np.inf, dtype=np.float32)
+    best_sc_f16 = np.zeros(amax.shape, dtype=np.float16)
+    best_q = np.zeros(w.shape, dtype=np.int8)
+    for alpha in (1.0, 0.92, 0.85, 0.78, 0.72):
+        sc_f16_c = (amax * alpha / 7.0).astype(np.float16)
+        sc_eff_c = sc_f16_c.astype(np.float32)
+        inv_c = np.where(sc_eff_c > 0.0, 1.0 / np.where(sc_eff_c > 0.0, sc_eff_c, 1.0), 0.0)
+        q_c = np.clip(np.rint(w * inv_c[..., None]), -7, 7).astype(np.int8)
+        w_hat_c = q_c.astype(np.float32) * sc_eff_c[..., None]
+        err_c = np.sum((w - w_hat_c) ** 2, axis=-1)
+        m = err_c < best_err
+        best_err = np.where(m, err_c, best_err)
+        best_sc_f16 = np.where(m, sc_f16_c, best_sc_f16)
+        best_q = np.where(m[..., None], q_c, best_q)
+
+    q_nib = (best_q.astype(np.int32) & 0xF).reshape(n16, n_kg256, 16, 16, 2, 8)
+    packed = np.zeros((n16, n_kg256, 16, 16, 2), dtype=np.int32)
+    for i in range(8):
+        packed |= (q_nib[..., i] << (4 * i))
+    packed = np.ascontiguousarray(packed.transpose(0, 1, 3, 2, 4))
+    raw = np.concatenate([
+        packed.view(np.uint8).ravel(),
+        np.ascontiguousarray(best_sc_f16).view(np.uint8).ravel(),
+    ])
+    expected = n * k * 65 // 128
+    if raw.size != expected:
+        raise ValueError(f"W4-N16K16 size mismatch: {raw.size} != {expected}")
+    return raw.tobytes()
+
+
 def q4_aligned_layout_spec(k):
     """Return ``(mode, strips, bps)`` for aligned Q4_0 packing of width ``k``.
 
