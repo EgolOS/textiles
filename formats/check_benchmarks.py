@@ -899,10 +899,28 @@ def check_study_and_prose(formats_dir: Path, data_dir: Path) -> list[str]:
     return errors
 
 
+CONFLICT_MARKER_RE = re.compile(r"^(?:<{7}\s|={7}$|>{7}\s)")
+
+
+def check_conflict_markers(formats_dir: Path) -> list[str]:
+    errors: list[str] = []
+    for path in sorted(formats_dir.rglob("*")):
+        if not path.is_file() or path.suffix not in {".md", ".json", ".py"}:
+            continue
+        if path.name == Path(__file__).name or path.name == "test_check_benchmarks.py":
+            continue
+        for lineno, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+            if CONFLICT_MARKER_RE.match(line):
+                rel = path.relative_to(formats_dir)
+                errors.append(f"{rel}:{lineno}: leftover git conflict marker")
+    return errors
+
+
 def check_all(formats_dir: Path) -> list[str]:
     data_dir = formats_dir / "data"
     benchmarks_md = formats_dir / "BENCHMARKS.md"
     errors: list[str] = []
+    errors.extend(check_conflict_markers(formats_dir))
     errors.extend(check_json_files(data_dir))
     errors.extend(check_markdown_links(formats_dir))
 

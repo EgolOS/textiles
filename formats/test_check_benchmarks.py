@@ -291,6 +291,18 @@ class TestCheckBenchmarks(unittest.TestCase):
             study_path.write_text(mutated_l0, encoding="utf-8")
             self.assertTrue(cb.check_all(fdir), "expected wrong l0_13_sprig150 narrative d=5 tok/s to fail validation")
 
+    def test_leftover_conflict_marker_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            fdir = copy_formats_tree(Path(td))
+            bench_path = fdir / "BENCHMARKS.md"
+            orig = bench_path.read_text(encoding="utf-8")
+            bench_path.write_text(orig + "\n>>>>>>> deadbee (conflict)\n", encoding="utf-8")
+            errs = cb.check_all(fdir)
+            self.assertTrue(
+                any("conflict marker" in e.lower() for e in errs),
+                f"expected conflict marker error, got {errs}",
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

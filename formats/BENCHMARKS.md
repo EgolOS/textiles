@@ -4,7 +4,7 @@ All measurements were collected under controlled paired conditions. Raw JSON out
 
 - **Tier 1 (Gaussian Rate-Distortion):** 1,048,576 i.i.d. $\mathcal{N}(0, 1)$ samples (`256 × 4096`), compared against the theoretical Shannon rate-distortion bound $\text{SNR}_{\max}(R) = 6.0206\,R\text{ dB}$.
 - **Tier 2 (End-to-End Real LLM Intelligence):** `Qwen/Qwen3-0.6B` (all 196 transformer linear layers = `440.40M` params quantized simultaneously; `lm_head` and embeddings untouched). Calibration strictly on WikiText-2 raw `train`; evaluation strictly on 16,384 held-out WikiText-2 raw `test` tokens (`32 × 512`).
-- **Tier 3 (Live `gfx1151` Loom 0.3.0 Silicon):** AMD Strix Halo (`Radeon 8060S`, 40 CUs, ~215 GB/s unified DRAM, 32 MB MALL, 54.3 TF/s FP16 WMMA) via `/arboretum/zaya-loom.*` (`loom-test --device=amdgpu --target=amdgpu:gfx1151` and `loom-benchmark --measure=dispatch_complete --batch-size=16`) on large-model projection scale **`M = 8192 × K = 8192`** (`67.1M` weights). Cold DRAM uses `--input-ring-count=3` (`3 × 13.1 MB = 39.3 MB > 32 MB MALL` even at 1.56 bpw); warm MALL uses `--input-ring-count=1`.
+- **Tier 3 (Live `gfx1151` Loom 0.3.0 Silicon):** AMD Strix Halo (`Radeon 8060S`, 40 CUs, ~215 GB/s unified DRAM, 32 MB MALL, 54.3 TF/s FP16 WMMA) via the Loom 0.3.0 toolchain (`loom-test --device=amdgpu --target=amdgpu:gfx1151` and `loom-benchmark --measure=dispatch_complete --batch-size=16`) on large-model projection scale **`M = 8192 × K = 8192`** (`67.1M` weights). Cold DRAM uses `--input-ring-count=3` (`3 × 13.1 MB = 39.3 MB > 32 MB MALL` even at 1.56 bpw); warm MALL uses `--input-ring-count=1`.
 
 ---
 
@@ -259,4 +259,3 @@ Source JSON: [`data/ds41_hv_viterbi_audit.json`](data/ds41_hv_viterbi_audit.json
 | **`SelfSynth-DualPerm 2.06b`** (`160.6 us`) | 2.062 | `11.50` → **`14.23 dB`** (`+2.73`) | `11.50` → **`14.12 dB`** (`+2.63`) | `11.51` → **`14.17 dB`** (`+2.67`) | **`+2.68 dB`** |
 | **`SelfSynth-DualPerm 3.06b`** (`181.6 us`) | 3.062 | `17.26` → **`19.90 dB`** (`+2.64`) | `17.28` → **`19.81 dB`** (`+2.53`) | `17.27` → **`19.84 dB`** (`+2.57`) | **`+2.58 dB`** |
 | **`SelfSynth-DualPerm 4.06b`** (`266.2 us`) | 4.062 | `22.62` → **`25.04 dB`** (`+2.43`) | `22.76` → **`25.12 dB`** (`+2.36`) | `22.71` → **`25.14 dB`** (`+2.43`) | **`+2.41 dB`** |
->>>>>>> bf80628 (docs(formats): add Wave 2 gfx1151-native SelfSynth-LDS, BitForge-SWAR, Voro-Lattice, and HV-Viterbi results)

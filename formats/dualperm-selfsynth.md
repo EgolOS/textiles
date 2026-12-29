@@ -98,7 +98,7 @@ func.def inline @dp_hib_eval8(%pk8: vector<8xi8>, %lutA: vector<16xi8>, %lutB: v
 | **`DualPerm-HiB 4.0b` (`L=12`)** | **4.062** | **Smooth+WHT + Block-GPTQ + `HV-Viterbi`** | **26.432** | **+0.70%** | **88.20%** | **0.0216** | 19.3s |
 | `DualPerm-HiB 4.0b` (`L=12`) | 4.062 | Smooth+WHT + Block-GPTQ | 26.719 | +1.79% | 88.74% | 0.0210 | 18.4s |
 | `DualPerm-HiB 4.0b` (`L=13`) | 4.062 | Smooth+WHT + Block-GPTQ | 26.843 | +2.26% | 88.77% | 0.0204 | 40.0s |
-| **`Hybrid DualPerm-4b/3b`** | **3.460** | Smooth+WHT + Block-GPTQ | **27.958** | **+6.51%** | **83.42%** | **0.0488** | 40.1s |
+| **`Hybrid DualPerm-4b/3b`** | **3.462** | Smooth+WHT + Block-GPTQ | **27.958** | **+6.51%** | **83.42%** | **0.0488** | 40.1s |
 | **`DualPerm-HiB 3.0b` (`L=12`)** | **3.062** | **Smooth+WHT + Block-GPTQ + `HV-Viterbi`** | **28.199** | **+7.43%** | **80.63%** | **0.0756** | 19.5s |
 | `DualPerm-HiB 3.0b` (`L=13`) | 3.062 | Smooth+WHT + Block-GPTQ | 28.381 | +8.13% | 80.59% | 0.0734 | 40.2s |
 | **`DualPerm-HiB 2.5b` (`L=13`)** | **2.562** | Smooth+WHT + Block-GPTQ | **31.652** | **+20.58%** | **74.24%** | **0.1456** | 24.4s |
@@ -122,6 +122,6 @@ func.def inline @dp_hib_eval8(%pk8: vector<8xi8>, %lutA: vector<16xi8>, %lutB: v
 With Diagonal-Hessian-Weighted Viterbi (`HV-Viterbi`, zero runtime changes) under 50× activation channel skew (raw data in [data/ds41_hv_viterbi_audit.json](data/ds41_hv_viterbi_audit.json)):
 - **`SelfSynth-V4 1.31b`**: `7.18 dB` weight SNR → **`9.71 dB` output SNR (`+2.52 dB` HV gain!)** — exceeds unweighted `1.56b` (`8.71 dB`) by `+1.0 dB` at smaller size.
 - **`SelfSynth-SWAR 1.56b`**: `8.69 dB` weight SNR → **`11.27 dB` output SNR (`+2.56 dB` HV gain!)**.
-- **`SelfSynth-DualPerm 2.06b`**: `11.49 dB` weight SNR → **`14.17 dB` output SNR (`+2.67 dB` HV gain!)**.
-- **`SelfSynth-DualPerm 3.06b`**: `17.26 dB` weight SNR → **`19.85 dB` output SNR (`+2.57 dB` HV gain!)**.
+- **`SelfSynth-DualPerm 2.06b`**: `11.49 dB` weight SNR → **`14.17 dB` output SNR (`+2.68 dB` HV gain!)**.
+- **`SelfSynth-DualPerm 3.06b`**: `17.26 dB` weight SNR → **`19.85 dB` output SNR (`+2.58 dB` HV gain!)**.
 - **`SelfSynth-DualPerm 4.06b`**: `22.68 dB` weight SNR → **`25.10 dB` output SNR (`+2.41 dB` HV gain!)**.

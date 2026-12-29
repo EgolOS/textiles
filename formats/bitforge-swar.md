@@ -1,6 +1,6 @@
 # `BitForge-FP4`, `SP-BitForge-SWAR`, `PermNF4`, & `SymPerm4D` (Zero-LDS Direct-FP16 Formats for `gfx1151`)
 
-When a kernel requires **`0 B` of LDS** (e.g., running concurrently with LDS-heavy MLA/MoE stages, or maximizing wave occupancy without any prologue synthesis), these formats decode **directly into packed IEEE `vector<2xf16>` / `vector<16xf16>`** for native RDNA 3.5 `v_pk_fma_f16` (54 TF/s) and `vector.mma` (58 TF/s FP16 WMMA16) — with **zero `uitofp`, zero `fptrunc`, zero `Poly5`, and zero `divf`**.
+When a kernel requires **`0 B` of LDS** (e.g., running concurrently with LDS-heavy MLA/MoE stages, or maximizing wave occupancy without any prologue synthesis), these formats decode **directly into packed IEEE `vector<2xf16>` / `vector<16xf16>`** for native RDNA 3.5 `v_pk_fma_f16` (54.3 TF/s) and `vector.mma` (54.3 TF/s FP16 WMMA16) — with **zero `uitofp`, zero `fptrunc`, zero `Poly5`, and zero `divf`**.
 
 ---
 
@@ -18,7 +18,7 @@ Placing a 3-bit unsigned magnitude `q ∈ {0..7}` across the exponent-mantissa b
 - **`Qwen/Qwen3-0.6B` (Block-GPTQ, `4.125 bpw`):** **`PPL = 27.580` (`+5.07% ΔPPL`)**, `Top-1 = 85.73%`, `KL med = 0.0375` — crushing `NVFP4` (`29.730`, `+13.26%` at `4.50 bpw`) and `Q4_0` (`31.321`, `+19.32%` at `4.50 bpw`)!
 - **`gfx1151` Silicon (`M = 8192 × K = 8192`, Cold DRAM `ring=3`):**
   - `T=1` GEMV: **`338.1 us`** (`102.3 GB/s`, `2.53×` vs BF16, `1.29×` vs `Q4_0`; `125.4 us` warm).
-  - `T=16` Coalesced WMMA16: **`262.9 us`** (`131.6 GB/s`, **`8.17 TF/s`**, **`2.89×` faster than coalesced BF16**, **`8.87×` faster than `Q4_0` WMMA16**!).
+  - `T=16` Coalesced WMMA16: **`262.9 us`** (`131.6 GB/s`, **`8.17 TF/s`**, **`2.89×` faster than coalesced BF16**, **`8.86×` faster than `Q4_0` WMMA16**!).
 
 ---
 
@@ -55,7 +55,7 @@ func.def inline @swar_u2_to_f16x2(%upair: i32) -> (vector<2xf16>) {
 - **`Qwen/Qwen3-0.6B` (Block-GPTQ, `2.062 bpw`):** **`PPL = 39.619` (`+50.94%`)** — beats `SP-RIG-Poly5 2.0b` (`40.864`) while eliminating `Poly5` completely!
 - **Hybrid `Attn DualPerm-3b + MLP SP-BitForge-SWAR 2.0b` (`2.46 bpw`):** **`PPL = 35.061`** — beats stock `MXFP4` (`4.25 bpw`, `35.241`) at 42% smaller size!
 - **Live `gfx1151` Silicon (`M = 8192 × K = 8192`, `0 B` LDS, Cold DRAM `ring=3`):**
-  - `SP-BitForge-SWAR 2.06b`: **`265.6 us` `T=1`** (`3.23×` BF16, `22%` faster than `SP-RIG-Poly5 2.0b`) | **`468.7 us` `T=16` WMMA16** (`4.58 TF/s`, `1.62×` coalesced BF16, `1.56×` faster than `SP-RIG-Poly5`).
+  - `SP-BitForge-SWAR 2.06b`: **`265.6 us` `T=1`** (`3.23×` BF16, `22%` faster than `SP-RIG-Poly5 2.0b`) | **`468.8 us` `T=16` WMMA16** (`4.58 TF/s`, `1.62×` coalesced BF16, `1.56×` faster than `SP-RIG-Poly5`).
   - `SP-BitForge-SWAR 1.56b`: **`225.7 us` `T=1`** (`3.80×` BF16, `24%` faster than `SP-RIG-Poly5 1.5b`).
   - *(And when `16 KiB` LDS is available, `SelfSynth-LDS` accelerates the exact same `SP-BitForge-SWAR` bit-stream to **`117–160 us` `T=1`** and **`155–158 us` `T=16` WMMA16 (`13.5–13.8 TF/s`)**!)*
 
