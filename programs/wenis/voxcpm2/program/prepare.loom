@@ -1,0 +1,129 @@
+// VoxCPM2 cold preparation (Loom speech ABI v2, 48 kHz mono, 160 ms streaming blocks).
+//
+// Registers 5 GPU stages across two parameter scopes ("model" = unmodified model.safetensors,
+// "audiovae" = prepared audiovae_v2_cl.safetensors) with strictly identical-or-disjoint sub-roots:
+//   Stage 0 (@stage_encode_voice): [audiovae: enc.*]
+//   Stage 1 (@stage_prefill):      [model: backbone, model: embed_tokens, audiovae: longrope]
+//   Stage 2 (@stage_dit_step):     [model: dit_head, audiovae: longrope, audiovae: dt0_emb]
+//   Stage 3 (@stage_decode_step):  [model: backbone, model: stop_head, audiovae: longrope, audiovae: dec.*]
+//   Stage 4 (@stage_vae_warmup):   [audiovae: dec.*]
+
+func.decl import("prepare") @stage(%root: buffer, %tag: i64) -> (i32)
+func.decl import("prepare") @source_scope(%scope: buffer) -> (i32)
+func.decl import("prepare") @parameter(%stage: i32, %binding: i32, %input: i32, %source: i32, %policy: buffer)
+
+func.def public @prepare(%directory: buffer, %options: buffer) -> (i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, buffer, buffer, buffer, buffer) {
+  %c0 = scalar.constant 0 : i32
+  %c1 = scalar.constant 1 : i32
+  %c2 = scalar.constant 2 : i32
+  %c3 = scalar.constant 3 : i32
+  %tag0 = scalar.constant 0 : i64
+  %tag1 = scalar.constant 1 : i64
+  %tag2 = scalar.constant 2 : i64
+  %tag3 = scalar.constant 3 : i64
+  %tag4 = scalar.constant 4 : i64
+  %tag5 = scalar.constant 5 : i64
+  %tag6 = scalar.constant 6 : i64
+  %tag7 = scalar.constant 7 : i64
+
+  %model_scope = buffer.constant utf8("model") : buffer
+  %vae_scope = buffer.constant utf8("audiovae") : buffer
+  %model_src = func.call @source_scope(%model_scope) : (buffer) -> (i32)
+  %vae_src = func.call @source_scope(%vae_scope) : (buffer) -> (i32)
+  %policy = buffer.constant utf8("program/weights.loom") : buffer
+
+  // Stage 0: AudioVAE V2 causal 1-patch encoder (2560 F32 samples -> [4, 64] BF16)
+  %root0 = buffer.constant utf8("stage_encode_voice") : buffer
+  %st0 = func.call @stage(%root0, %tag0) : (buffer, i64) -> (i32)
+  func.call @parameter(%st0, %c0, %c0, %vae_src, %policy) : (i32, i32, i32, i32, buffer)
+
+  // Stage 1: Prompt prefill (feat_encoder + base_lm 28L + fsq + fusion_concat + residual_lm 8L + reset dec hist)
+  %root1 = buffer.constant utf8("stage_prefill") : buffer
+  %st1 = func.call @stage(%root1, %tag1) : (buffer, i64) -> (i32)
+  func.call @parameter(%st1, %c0, %c0, %model_src, %policy) : (i32, i32, i32, i32, buffer)
+  func.call @parameter(%st1, %c1, %c0, %model_src, %policy) : (i32, i32, i32, i32, buffer)
+  func.call @parameter(%st1, %c2, %c0, %vae_src, %policy) : (i32, i32, i32, i32, buffer)
+
+  // Stage 2: Single UnifiedCFM LocDiT CFG-Zero* Euler step (B=2 x 11 tokens, 12L bidirectional MiniCPM4)
+  %root2 = buffer.constant utf8("stage_dit_step") : buffer
+  %st2 = func.call @stage(%root2, %tag2) : (buffer, i64) -> (i32)
+  func.call @parameter(%st2, %c0, %c0, %model_src, %policy) : (i32, i32, i32, i32, buffer)
+  func.call @parameter(%st2, %c1, %c0, %vae_src, %policy) : (i32, i32, i32, i32, buffer)
+  func.call @parameter(%st2, %c2, %c0, %vae_src, %policy) : (i32, i32, i32, i32, buffer)
+
+  // Stage 3: AR post-DiT decode step (feat_encoder + stop_head + AudioVAE V2 streaming decode + base_lm + fsq + residual_lm)
+  %root3 = buffer.constant utf8("stage_decode_step") : buffer
+  %st3 = func.call @stage(%root3, %tag3) : (buffer, i64) -> (i32)
+  func.call @parameter(%st3, %c0, %c0, %model_src, %policy) : (i32, i32, i32, i32, buffer)
+  func.call @parameter(%st3, %c1, %c0, %model_src, %policy) : (i32, i32, i32, i32, buffer)
+  func.call @parameter(%st3, %c2, %c0, %vae_src, %policy) : (i32, i32, i32, i32, buffer)
+  func.call @parameter(%st3, %c3, %c0, %vae_src, %policy) : (i32, i32, i32, i32, buffer)
+
+  // Stage 4: AudioVAE V2 causal decoder warmup (1 continuation context patch, discards PCM)
+  %root4 = buffer.constant utf8("stage_vae_warmup") : buffer
+  %st4 = func.call @stage(%root4, %tag4) : (buffer, i64) -> (i32)
+  func.call @parameter(%st4, %c0, %c0, %vae_src, %policy) : (i32, i32, i32, i32, buffer)
+
+  // Stage 5: Fused 9-step UnifiedCFM LocDiT fast path (B=1, steps=10, zero_init_steps=1; shares Stage 2 weights!)
+  %root5 = buffer.constant utf8("stage_dit_9") : buffer
+  %st5 = func.call @stage(%root5, %tag5) : (buffer, i64) -> (i32)
+  func.call @parameter(%st5, %c0, %c0, %model_src, %policy) : (i32, i32, i32, i32, buffer)
+  func.call @parameter(%st5, %c1, %c0, %vae_src, %policy) : (i32, i32, i32, i32, buffer)
+  func.call @parameter(%st5, %c2, %c0, %vae_src, %policy) : (i32, i32, i32, i32, buffer)
+
+  // Stage 6: Batched fused 9-step UnifiedCFM LocDiT (B=2..8 concurrent streams, shares Stage 2/5 weights!)
+  %root6 = buffer.constant utf8("stage_dit_9_batch") : buffer
+  %st6 = func.call @stage(%root6, %tag6) : (buffer, i64) -> (i32)
+  func.call @parameter(%st6, %c0, %c0, %model_src, %policy) : (i32, i32, i32, i32, buffer)
+  func.call @parameter(%st6, %c1, %c0, %vae_src, %policy) : (i32, i32, i32, i32, buffer)
+  func.call @parameter(%st6, %c2, %c0, %vae_src, %policy) : (i32, i32, i32, i32, buffer)
+
+  // Stage 7: Batched AR post-DiT decode step (B=2..8 concurrent streams, shares Stage 3 weights!)
+  %root7 = buffer.constant utf8("stage_decode_step_batch") : buffer
+  %st7 = func.call @stage(%root7, %tag7) : (buffer, i64) -> (i32)
+  func.call @parameter(%st7, %c0, %c0, %model_src, %policy) : (i32, i32, i32, i32, buffer)
+  func.call @parameter(%st7, %c1, %c0, %model_src, %policy) : (i32, i32, i32, i32, buffer)
+  func.call @parameter(%st7, %c2, %c0, %vae_src, %policy) : (i32, i32, i32, i32, buffer)
+  func.call @parameter(%st7, %c3, %c0, %vae_src, %policy) : (i32, i32, i32, i32, buffer)
+
+  // Dynamic storage capacities (all aligned to >= 16 bytes; internal GPU sub-buffers 256-byte aligned):
+  //   request_capacity      = 8 resident rows (continuous batching B=1..8)
+  //   batch_units           = 8 (Stages 3 & 5 use 1 unit -> batch up to 8; Stages 0/1/2/4 use 8 units -> solo)
+  //   input_stride          = 4096 B (text_ids[512]xi32 + metadata)
+  //   conditioning_capacity = 6,291,456 B (32 voice slots x 196,608 B = [ref_feat 192x4x64 bf16, cont_feat 192x4x64 bf16])
+  //   stream_stride         = 115,376,128 B (base KV 84 MiB + res KV 24 MiB + recur/DiT state 32 KiB + enc hist 1 MiB + dec hist 1 MiB)
+  //   batch_input_capacity  = 16,384 B (up to 9 x 256 B batched headers = 2,304 B, or Stage 0 10,496 B)
+  //   output_capacity       = 247,808 B (8 x 30,976 B; each batch slot = 256 B header + 7,680 F32 PCM = 30,720 B)
+  //   feedback_capacity     = 247,808 B
+  //   block_frames          = 7,680 (160 ms @ 48 kHz mono)
+  //   sample_rate           = 48,000, channels = 1
+  //   voice_capacity        = 32
+  //   voice_audio_capacity  = 67,108,864 B (64 MiB max decoded upload)
+  %rows = scalar.constant 8 : i64
+  %batch_units = scalar.constant 8 : i64
+  %req_stride = scalar.constant 4096 : i64
+  %cond_bytes = scalar.constant 6291456 : i64
+  %stream_stride = scalar.constant 115376128 : i64
+  %work_bytes = scalar.constant 16384 : i64
+  %out_bytes = scalar.constant 247808 : i64
+  %fb_bytes = scalar.constant 247808 : i64
+  %block_frames = scalar.constant 7680 : i64
+  %sr = scalar.constant 48000 : i64
+  %ch = scalar.constant 1 : i64
+  %voice_cap = scalar.constant 32 : i64
+  %voice_audio_cap = scalar.constant 67108864 : i64
+
+  %tok_name = buffer.constant utf8("text") : buffer
+  %model_name = buffer.constant utf8("voxcpm2") : buffer
+  %model_state_len = index.constant 64 : offset
+  %model_state = buffer.alloca<private> align(8) %model_state_len : buffer
+  %zero_off = index.constant 0 : offset
+  %z32 = scalar.constant 0 : i32
+  buffer.fill %z32, %model_state[%zero_off], %model_state_len : i32
+
+  %init_cond_len = index.constant 64 : offset
+  %init_cond = buffer.alloca<private> align(16) %init_cond_len : buffer
+  buffer.fill %z32, %init_cond[%zero_off], %init_cond_len : i32
+
+  func.return %rows, %batch_units, %req_stride, %cond_bytes, %stream_stride, %work_bytes, %out_bytes, %fb_bytes, %block_frames, %sr, %ch, %voice_cap, %voice_audio_cap, %tok_name, %model_name, %model_state, %init_cond : i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, buffer, buffer, buffer, buffer
+}
