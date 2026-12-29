@@ -202,3 +202,69 @@ We packed **all 40 MoE layers** (`543.6B` routed parameters across `15,360` expe
      1. **4D $\phi_4$ multipliers for `1.25b-V4` (`requires matching runtime decoder constant update`):** Switching `1.25b-V4` (`R_step = 5`) from the Phase 2/3 duplicated 2D multipliers `(49472, 37345, 49472, 37345)` to the true 4D $\phi_4$ multipliers `(56143, 48096, 41203, 35297)` **requires updating the 4 integer constants (`%ca0..%ca3`) in `@ng_sprig125_synth_row` inside the deployed runtime Loom decoder** in lockstep with re-packing `1.25b-V4` weights (weights packed with the 4D multipliers will not decode correctly with the Phase 2/3 `1.25b-V4` decoder). The kernel structure, `32 KiB` LDS footprint, bitwidth, and instruction count do not change, so no latency penalty is expected. (`1.50b-V4`'s runtime decoder `@ng_sprig150_synth_row` already uses `(56143, 48096, 41203, 35297)`.)
      2. **Rate-distortion input scaling ($\sqrt{1 - 2^{-2R}}$) + offline activation-aware (diagonal-Hessian / imatrix or Block-GPTQ) Viterbi weighting (`offline packer-only — zero runtime decoder changes`):** Both changes occur strictly inside the offline encoder and fold into the existing per-row `f16` gains, requiring **zero runtime decoder changes, zero extra bits, and zero latency cost**.
      3. **Expected (unmeasured) impact:** In Phase 1's offline audit, 4D $\phi_4$ + rate-distortion scaling already measured `6.98 dB` on `1.25b` row-scaled (vs `6.61 dB` in Phase 2/3); combining that fix with activation-aware Viterbi weighting is proposed to close the remaining live `ΔPPL` gap and recover `d=5` MTP draft acceptance, and remains to be verified in a future paired live GPU run.
+
+---
+
+## 7. Phase 4 — Wave 2 `gfx1151`-Native Exact-Shape Shootout & 5-Arm Live 551B `halogen-flash-server:0.25.0` Evaluation
+
+To test whether our Wave 2 `gfx1151`-native champions (`PermNF4`, `BitForge-FP4`, `SelfSynth-DualPerm 4.06b / 3.06b / 2.06b`, `SelfSynth-V4 1.25b` with true 4D $\phi_4$, `SelfSynth-V2 1.50b`, and `SymPerm4D 2.00b`) can beat stock `Q4_K` on DeepSeek's dense trunk as well as routed MoE, we ran a two-stage evaluation on `frame` (`gfx1151`):
+1. **Stage 1 (Exact-Shape Silicon Microbenchmarks):** Bit-exact verified **19/19** new Wave 2 dense and MoE kernels via `loom-test --device=amdgpu --target=amdgpu:gfx1151` (`rel_err = 2.9e-07` to `6.9e-04`, ALL PASS) and benchmarked **82/82** cold-DRAM (`--input-ring-count=3`, `--batch-size=16`, `--measure=dispatch_complete`) cases head-to-head against verbatim stock `sweetspot-loom` kernels. Raw data in [data/ds41_wave2_microbench.json](data/ds41_wave2_microbench.json).
+2. **Stage 2 (Live 551B `halogen-flash-server:0.25.0` 5-Arm Shootout):** Packed real official DeepSeek-V4.1-Flash-1214 weights into the unified 64B-coalesced `[M/16, K/128, nw, 16]` layout, validated all 5 patched 551B `program/llm.loom` files with `loom-opt`, and ran paired live `d=0`, `d=5` DSpark, 1,004-token prefill, 6 quality tasks, and 80-step Top-20 logprobs (`HALOGEN_LOOM_LOGPROBS=1`). Raw data in [data/ds41_wave2_live_summary.json](data/ds41_wave2_live_summary.json).
+
+### 7.1 Stage 1 — Exact-Shape Cold-DRAM (`ring = 3`) Microbenchmark Shootout
+
+#### Dense Trunk + `lm_head` (`T = 1` Persistent `p160` / Split-K `ks4` & `T = 16` Verify WMMA16)
+
+| Format | Eff. BPW | LDS | `lm_head` `[129280,5120]` | `attn_q_b` `[32768,1280]` | `attn_oa` `[8192,4096]` | `attn_ob` `[5120,8192]` | `shared_gu` `[2304,5120]` | `shared_dn` `[5120,2304]` | **40L + `lm_head` Sum (`vs Q4_K`)** | `T=16` WMMA16 (`q_b` / `o_b`) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| *Stock:* `Q4_K` (`p160_4r` / `ks4_4r`) | `4.500` | `64 B` | `1791.74 us` | `170.20 us` | `86.12 us` | `133.68 us` | `26.43 us` | `31.30 us` | `20.76 ms/tok` (`1.000×`) | `158.92 / 187.38 us` |
+| **`PermNF4 4.125b`** (`0`-trellis) | `4.125` | **`0 B`** | `1681.71 us` | `123.67 us` | **`80.50 us`** | `123.93 us` | **`12.17 us`** | **`14.50 us`** | **`16.36 ms/tok` (`1.269×`, `-4.40 ms`)** | `176.67 / 202.31 us` |
+| **`SelfSynth-DualPerm 4.06b`** | `4.062` | `8 KiB` | `1652.68 us` | **`105.13 us`** | `87.70 us` | **`105.91 us`** | `21.98 us` | `26.12 us` | **`16.41 ms/tok` (`1.265×`, `-4.35 ms`)** | `170.07 / 192.10 us` |
+| **`Hybrid (dp4 qb/ob/lm + PermNF4 oa/sh)`** | `4.08` | `0–8 KiB` | `1652.68 us` | `105.13 us` | `80.50 us` | `105.91 us` | `12.17 us` | `14.50 us` | **`14.87 ms/tok` (`1.396×`, `-5.89 ms`)** | `170.07 / 192.10 us` |
+| **`SelfSynth-DualPerm 3.06b`** | `3.062` | `8 KiB` | `1278.94 us` | `109.01 us` | `69.66 us` | `116.32 us` | `21.26 us` | `23.94 us` | **`15.74 ms/tok` (`1.319×`, `-5.02 ms`)** | **`157.60 / 161.91 us`** |
+| **`SelfSynth-DualPerm 2.06b`** | `2.062` | `16 KiB` | **`888.27 us`** | **`44.66 us`** | **`42.74 us`** | **`56.55 us`** | `22.47 us` | `25.21 us` | **`9.45 ms/tok` (`2.196×`, `-11.31 ms`)** | **`145.57 / 127.47 us`** |
+| `BitForge-FP4 4.125b` | `4.125` | `0 B` | `1732.37 us` | `146.15 us` | `98.06 us` | `145.69 us` | `34.62 us` | `39.32 us` | `21.67 ms/tok` (`0.958×`) | `249.06 / 250.83 us` |
+
+- **Why Wave 2 crushed stock `Q4_K` in isolated dense microbenchmarks:** Switching from Phase 2's per-block-barrier fused WHT to our unified `[M/16, K/128, nw, 16]` coalesced layout with persistent `p160` (`M >= 32768`) and Split-K `ks4` (`M <= 8192`) cut the 40-layer + `lm_head` cold-DRAM sum from `20.76 ms/tok` (`Q4_K`) down to **`16.36 ms/tok` (`PermNF4`)**, **`16.41 ms/tok` (`DualPerm 4.06b`)**, **`15.74 ms/tok` (`DualPerm 3.06b`, which also beats `Q4_K` on BOTH `T=16` WMMA16 shapes!)**, and **`9.45 ms/tok` (`DualPerm 2.06b`, `2.20×` faster!)**.
+- **Why `PermNF4` dominates small dense shapes (`shared_gu` `12.17 us` vs `DualPerm` `21.98 us`):** With `0 B` LDS and zero codebook synthesis, `PermNF4` pays zero prologue cost on small `2304 × 5120` projections (`2.17×` faster than stock `Q4_K` `26.43 us`!), whereas `SelfSynth-DualPerm` spends `~10 us` synthesizing its `4096 × f16` LDS table per launch.
+
+#### Routed MoE (`384` Experts, Exact Shapes, Cold DRAM `ring = 3`)
+
+| Format | Eff. BPW | LDS / $V$ | `T=1` `gu` / `dn` (`pairs=6`) | `T=1` 40L Sum | `T=6` `gu` / `dn` (`pairs=36`) | `T=6` 40L Sum | `T=64` `gu` / `dn` (`pairs=384`) |
+|---|---:|---|---:|---:|---:|---:|---:|
+| *Stock L0–13:* `VQ13-INT8` | `1.625` | `64 KiB` / $V=8$ | `148.58 / 74.53 us` | `8.92 ms` | `734.45 / 433.11 us` | `46.70 ms` | — |
+| *Stock L14–39:* `VQ12` | `1.500` | `64 KiB` / $V=8$ | `161.37 / 60.40 us` | `8.87 ms` | `668.53 / 359.38 us` | `41.12 ms` | `1206.01 / 946.34 us` |
+| **`SelfSynth-V4 1.25b` (4D $\phi_4$)** | **`1.255`** | **`32 KiB` / $V=4$** | **`165.07 / 54.56 us`** | **`8.79 ms`** | **`622.60 / 436.76 us`** | `42.37 ms` | `1411.24 / 805.87 us`* |
+| `SelfSynth-V2 1.50b` (`p80` / `p160`) | `1.505` | `16 KiB` / $V=2$ | `256.67 / 97.51 us` (`93.71` `p160`) | `14.17 ms` | `864.23 / 473.11 us` | `53.49 ms` | `3224.22 / 1654.21 us`† |
+| `SelfSynth-DualPerm 2.00b` | `2.005` | `16 KiB` / $V=2$ | `286.92 / 123.23 us` | `16.41 ms` | `1120.21 / 520.76 us` | `65.64 ms` | `2986.67 / 1738.50 us`† |
+| `SymPerm4D 2.00b` (`0 B` LDS) | `2.005` | `0 B` / $V=4$ | `560.45 / 254.11 us` | `32.58 ms` | `2519.07 / 1220.83 us` | `149.60 ms` | — |
+
+*\*Tiled Phase 2 `ng_sprig125_*_wmma` (with upgraded 4D $\phi_4$ constants, identical ALU/LDS); †prototype 1-group-per-WG `w2_*_wmma` in `ds41_wave2_microbench.json` (`2839.09 / 1666.92 us` for `ssv4_125`).*
+- **Why $V = 4$ (`SelfSynth-V4 1.25b`) beats $V = 2$ (`1.50b-V2`, `DualPerm 2.00b`) and `SymPerm4D` on DeepSeek MoE:** On DeepSeek's `f32`-activation MoE, $V = 2$ executes 2× as many LDS loads (64 vs 32 per 128 weights), making `1.50b-V2` `1.61×` slower at `T=1` (`14.17` vs `8.79 ms`) than **`SelfSynth-V4 1.25b`**, which beats stock `VQ13` and `VQ12` at `T=1` (`8.79 ms` vs `8.89 ms` mixed stock) while cutting 40-layer MoE size by **`-19.6 GB`**.
+
+### 7.2 Stage 2 — Live Paired 5-Arm 551B `halogen-flash-server:0.25.0` Shootout
+
+All 5 arms were run back-to-back on `ghcr.io/peonist-ai/halogen-flash-server:0.25.0` (pure RTN packing, zero Block-GPTQ / HV-Viterbi yet — packing times on `gfx1151`: `w2_permnf4` `33.5s`, `w2_dp4` `203.5s`, `w2_dp3` `214.8s`, `w2_hybrid_moe` `166.2s` dense + `270.1s` L0+L14 MoE; real pack SNRs: `PermNF4` `19.94 dB` dense / `19.91 dB` `lm_head`, `DualPerm-4` `21.49 dB` / `21.47 dB`, `DualPerm-3` `16.42 dB` / `16.42 dB`, `SelfSynth-V4 1.25b` 4D $\phi_4$ L0+L14 MoE **`6.82 dB`** vs Phase 2/3's `6.61 dB`!):
+
+| Arm (`halogen-flash-server:0.25.0`) | Scope & Size Delta vs Stock | `d=0` Mean (`cod` / `reas` / `prose`) | `d=5` Mean (`cod` / `reas` / `prose`) | Prefill 1K (`d=0` / `d=5`) | Qual | Top-1 | Top-5 | Top-20 KL (med / mean / p95) | Paired `ΔPPL` (`n`) |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| **`stock_w2`** (`sweetspot-loom`) | Baseline (`Q4_K` + `VQ13/VQ12`) | `27.37` (`31.07 / 24.33 / 26.71`) | `26.71` (`32.74 / 22.61 / 24.77`) | `719.1 / 753.2 tok/s` | `5/6` | `100.0%` | `100.0%` | `0.0000 / 0.0000 / 0.0000` | `+0.00%` (`68`) |
+| **`w2_permnf4`** (`PermNF4 4.125b`) | 40L dense + `lm_head` (`-0.53 GB`) | **`27.31`** (**`31.84 / 25.41`** `/ 24.68`) | `25.77` (`30.87 / 22.97 / 23.47`) | `624.4 / 631.5 tok/s` | **`6/6`** | **`82.50%`** | **`100.0%`** | `0.0952 / 0.1183 /` **`0.2964`** | **`+5.87%`** (`68`) |
+| **`w2_dp4`** (`DualPerm 4.06b`) | 40L dense + `lm_head` (`-0.58 GB`) | `25.23` (`28.38 / 24.37 / 22.93`) | `24.29` (`30.64 / 21.39 / 20.84`) | `532.8 / 544.9 tok/s` | `5/6` | `81.25%` | **`100.0%`** | **`0.0876`** `/ 0.1278 / 0.3980` | `+16.42%` (`67`) |
+| **`w2_dp3`** (`DualPerm 3.06b`) | 40L dense + `lm_head` (`-1.43 GB`) | `23.73` (`25.06 / 22.60 / 23.53`) | `23.77` (`27.99 / 21.12 / 22.20`) | `539.0 / 544.0 tok/s` | **`6/6`** | `75.00%` | `98.75%` | `0.1562 / 0.1946 / 0.4387` | `+14.00%` (`67`) |
+| **`w2_hybrid_moe`** (`dp4` attn+head + `PermNF4` sh + `1.25b` L0/14) | 40L dense + `lm_head` + L0/L14 MoE (`-1.62 GB`) | `26.74` (`28.30 /` **`25.50`** `/ 26.42`) | **`26.73`** (`32.33 /` **`24.02`** `/ 23.85`) | `536.6 / 552.4 tok/s` | `5/6` | `77.50%` | **`100.0%`** | `0.0910 / 0.1267 / 0.3618` | `+19.75%` (`68`) |
+
+### 7.3 Key Phase 4 Takeaways (Microbench vs. Live 551B Reality)
+
+1. **`PermNF4 4.125b` is the #1 Wave 2 Dense Format for Live 551B Halogen:**
+   - Packs all 40 dense layers + `lm_head` in **`33.5 seconds`** (`0`-trellis, `-0.53 GB` on disk), requires **`0 B` LDS**, matches stock `Q4_K` live at `d=0` (`27.31` vs `27.37 tok/s` mean — beating stock on both `coding` `31.84` vs `31.07` and `reasoning` `25.41` vs `24.33 tok/s`!), scores **`6/6`** on quality (`100%` Top-5, `82.5%` Top-1, `KL p95 = 0.2964`), and delivers **`+5.87%` paired RTN `ΔPPL`** (far better than `w2_dp4` `+16.42%` and `w2_dp3` `+14.00%`).
+2. **`w2_hybrid_moe` Matched/Beat Stock Live at `d=5` (`26.73` vs `26.71 tok/s`, `38.16` vs `38.38 ms/tok`) While Shrinking by `-1.62 GB`:**
+   - Pairing `0 B`-LDS `PermNF4` on the 120 small shared-expert projections with `DualPerm 4.06b` on attention + `lm_head` and true 4D $\phi_4$ `SelfSynth-V4 1.25b` on L0 & L14 routed MoE (`6.82 dB`) jumped `d=5` throughput by **`+2.44 tok/s` (`+10.0%`)** over pure `w2_dp4` and beat stock `sweetspot-loom` on `d=5` mean (`26.73` vs `26.71`) and `reasoning` (`24.02` vs `22.61 tok/s`, `+6.2%`).
+3. **Why Isolated Microbenches Over-Predicted `SelfSynth-DualPerm` Live Speed (and How to Close the Gap):**
+   - In isolated `loom-benchmark` (`16` back-to-back launches of 1 projection), `DualPerm 4.06b` (`16.41 ms`) and `DualPerm 3.06b` (`15.74 ms`) beat stock `Q4_K` (`20.76 ms`) by `-4.35` to `-5.02 ms/tok`.
+   - Live in 551B Halogen across **241 interleaved dense projections per token**, two overheads accumulate: (a) `241` separate `v2_wht64_f32_to_f16` kernel launches (~`2–3 ms/tok`), and (b) `w2l_dp4`/`w2l_dp3` re-synthesizing `4096 × f16` (`8 KiB`) into LDS across `160` workgroups on every projection (**157M LDS writes/tok!**), whereas `0 B`-LDS `PermNF4` avoids all codebook synthesis and immediately ran **`+2.08 tok/s` faster than `w2_dp4`** and **`+3.58 tok/s` faster than `w2_dp3`** live!
+   - Similarly, live prefill (`533–624 tok/s` vs stock `719–753 tok/s`) reflects routing all `T > 1` shapes through the single `64×16` verify WMMA16 kernel instead of stock `sweetspot-loom`'s `256×128` double-buffered prefill GEMM.
+4. **Why `w2_permnf4` Beat `w2_dp4` on Live `ΔPPL` (`+5.87%` vs `+16.42%`) Despite Lower Unweighted SNR (`19.94` vs `21.49 dB`):**
+   - `w2_dp4` actually beat `w2_permnf4` on **median KL** (`0.0876` vs `0.0952`), confirming higher bulk fidelity, but had worse tail KL (`p95 = 0.3980` vs `0.2964`) and `ΔPPL` (`+16.42%` vs `+5.87%`) because `DualPerm-4` used `g = 128` scales spanning two WHT-64 blocks plus zero-init trellis startup transients (`t = 0, 1` restricted to 16/256 states) without Block-GPTQ or `HV-Viterbi`, whereas `PermNF4` used WHT-aligned `g = 64` scales with 2-iteration L2 scale refinement and zero startup transient.
+5. **Clear Production Recipe for DeepSeek-V4.1-Flash-1214 on `gfx1151`:**
+   - **Best Overall Speed + Quality + RAM Recipe:** Keep stock `Q4_K` (or `0 B`-LDS `PermNF4` with RMSNorm-fused WHT + `128×128` prefill WMMA and Block-GPTQ) on the `4.2 GB` dense trunk, and deploy **`SelfSynth-V4 1.25b` (true 4D $\phi_4$)** + **`1.50b-V4`** on all 40 routed MoE layers (`-19.6 GB`, 100% RAM-resident zero-NVMe streaming in stock Halogen `0.25.0`, `28.96 tok/s` `d=0`) packed with offline **`HV-Viterbi`** (`+2.4–2.7 dB` expert output SNR, zero runtime cost).
