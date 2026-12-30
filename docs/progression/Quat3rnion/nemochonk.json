@@ -28,8 +28,8 @@
       ]
     },
     "decode": {
-      "title": "From 131 to 458 tokens per second",
-      "subtitle": "Four sessions reached 180, eight reached 248, hot-WMMA MoE W1 reached 367, and Wave 2 multi-stream with row-scaled int16 GDP reached 458.",
+      "title": "From 131 to 367 tokens per second",
+      "subtitle": "Four sessions reached 180, eight reached 248, and sixteen sessions with hot-WMMA MoE W1 reached 367.",
       "metric": "Aggregate decode",
       "unit": "tokens per second",
       "milestones": [
@@ -39,16 +39,15 @@
         {"value": 179.7, "date": "2026-12-25", "pr": 23, "author": "OffsiteGuru", "label": "Faster draft head", "stage": "4 sessions",
          "also": [{"pr": 28, "author": "jaberrio", "label": "DFlash2 gained 3% solo."}]},
         {"value": 247.67, "date": "2026-12-26", "pr": 29, "author": "OffsiteGuru", "label": "Eight sessions", "stage": "8 sessions"},
-        {"value": 366.65, "date": "2026-12-27", "pr": 43, "author": "OffsiteGuru", "label": "Hot-WMMA W1", "stage": "16 sessions"},
-        {"value": 457.58, "date": "2026-12-30", "pr": 65, "author": "Quat3rnion", "label": "Wave 2 multi-stream + int16 GDP", "stage": "16 sessions"}
+        {"value": 366.65, "date": "2026-12-27", "pr": 43, "author": "OffsiteGuru", "label": "Hot-WMMA W1", "stage": "16 sessions"}
       ],
       "callouts": [
         {"near": 17, "title": "Four sessions, one last push", "text": "From #17 to #23, the reported peak rose by just 4.21 tokens/s."},
         {"near": 29, "title": "Twice the sessions", "text": "The reported peak rose by 67.97 tokens/s.", "width": 290}
       ],
       "footer": [
-        "Selected PR benchmarks  •  4 sessions through #23, 8 at #29, 16 at #43 and #65. Workloads differ. The steps show milestones, not controlled speedups.",
-        "github.com/peonist-ai/textiles   /   #65: 457.58 tok/s mean of 3-run median 16-session prose (399.48) and code (515.68) batches, stock MTP+n-gram at 100 W on Halogen 0.27.0"
+        "Selected PR benchmarks  •  4 sessions through #23, 8 at #29, 16 at #43. Workloads differ. The steps show milestones, not controlled speedups.",
+        "github.com/peonist-ai/textiles   /   #43: 366.65 tok/s mean of 16-session prose (352.03) and code (381.26) batches, DFlash2 on 120 W Strix Halo"
       ]
     },
     "prefill": {
