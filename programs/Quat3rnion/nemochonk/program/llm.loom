@@ -225544,7 +225544,8 @@ kernel.def target(@qt_km_dec_w32) export("v16c_gdp_fused") @v16c_gdp_fused() {
   %gz = index.constant 1 : index
   %wg = index.constant 512 : index
   kernel.launch.config workgroups(%gx, %gy, %gz) workgroup_size(%wg, %gz, %gz) : index
-} launch(%row_origins: buffer, %meta: buffer, %pack_meta: buffer, %arena: buffer, %pairs: buffer, %rep_off: offset, %qx: buffer, %qw: buffer, %q_off: offset, %kx: buffer, %kw: buffer, %k_off: offset, %vx: buffer, %vw: buffer, %v_off: offset, %dec: buffer, %bet: buffer, %alog: buffer, %bias: buffer, %st_off: offset, %buf_gate: buffer, %buf_weight: buffer, %buf_y: buffer) {
+} launch(%row_origins_a: buffer, %meta_a: buffer, %pack_meta_a: buffer, %arena_a: buffer, %pairs_a: buffer, %rep_off: offset, %qx_a: buffer, %qw: buffer, %q_off: offset, %kx_a: buffer, %kw: buffer, %k_off: offset, %vx_a: buffer, %vw: buffer, %v_off: offset, %dec_a: buffer, %bet_a: buffer, %alog: buffer, %bias: buffer, %st_off: offset, %buf_gate_a: buffer, %buf_weight: buffer, %buf_y_a: buffer) {
+  %row_origins, %meta, %pack_meta, %arena, %pairs, %qx, %kx, %vx, %dec, %bet, %buf_gate, %buf_y = buffer.assume.noalias %row_origins_a, %meta_a, %pack_meta_a, %arena_a, %pairs_a, %qx_a, %kx_a, %vx_a, %dec_a, %bet_a, %buf_gate_a, %buf_y_a : buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer
   %o = index.constant 0 : offset
   %o16 = index.constant 16 : offset
   %lds_sz = index.constant 2960 : offset
@@ -271259,7 +271260,8 @@ kernel.def target(@qt_km_dec_w32) export("v32c_gdp_fused") @v32c_gdp_fused() {
   %gz = index.constant 1 : index
   %wg = index.constant 512 : index
   kernel.launch.config workgroups(%gx, %gy, %gz) workgroup_size(%wg, %gz, %gz) : index
-} launch(%row_origins: buffer, %meta: buffer, %pack_meta: buffer, %arena: buffer, %pairs: buffer, %rep_off: offset, %qx: buffer, %qw: buffer, %q_off: offset, %kx: buffer, %kw: buffer, %k_off: offset, %vx: buffer, %vw: buffer, %v_off: offset, %dec: buffer, %bet: buffer, %alog: buffer, %bias: buffer, %st_off: offset, %buf_gate: buffer, %buf_weight: buffer, %buf_y: buffer) {
+} launch(%row_origins_a: buffer, %meta_a: buffer, %pack_meta_a: buffer, %arena_a: buffer, %pairs_a: buffer, %rep_off: offset, %qx_a: buffer, %qw: buffer, %q_off: offset, %kx_a: buffer, %kw: buffer, %k_off: offset, %vx_a: buffer, %vw: buffer, %v_off: offset, %dec_a: buffer, %bet_a: buffer, %alog: buffer, %bias: buffer, %st_off: offset, %buf_gate_a: buffer, %buf_weight: buffer, %buf_y_a: buffer) {
+  %row_origins, %meta, %pack_meta, %arena, %pairs, %qx, %kx, %vx, %dec, %bet, %buf_gate, %buf_y = buffer.assume.noalias %row_origins_a, %meta_a, %pack_meta_a, %arena_a, %pairs_a, %qx_a, %kx_a, %vx_a, %dec_a, %bet_a, %buf_gate_a, %buf_y_a : buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer
   %o = index.constant 0 : offset
   %o16 = index.constant 16 : offset
   %lds_sz = index.constant 2960 : offset
@@ -297752,10 +297754,12 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   %v16_t59b = index.constant 4608 : offset
   %v16_t59 = buffer.alloca<global> align(256) %v16_t59b : buffer
     command.concurrent {
-      kernel.launch @t5_wht_s8_t16(%v16_t9, %v16_w8x, %v16_pm) : (buffer, buffer, buffer)
+      command.serial {
+        kernel.launch @t5_wht_s8_t16(%v16_t9, %v16_w8x, %v16_pm) : (buffer, buffer, buffer)
+        kernel.launch @t5_n16_w4a8_t16(%v16_w8x, %w3bf, %w5bf, %w7bf, %w13bf, %v16_t22, %v16_t33, %v16_t44, %v16_t68, %v16_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
+      }
       kernel.launch @v16c_gdp_tiny_t01(%v16_t9, %w3, %v16_t22, %w5, %v16_t33, %w7, %v16_t44, %w13, %v16_t68, %w9, %v16_t55, %w10, %v16_t59, %v16_pm) : (buffer, view<5308416xi8>, buffer, view<15925248xi8>, buffer, view<7962624xi8>, buffer, view<2654208xi8>, buffer, view<41472xi8>, buffer, view<124416xi8>, buffer, buffer)
     }
-    kernel.launch @t5_n16_w4a8_t16(%v16_w8x, %w3bf, %w5bf, %w7bf, %w13bf, %v16_t22, %v16_t33, %v16_t44, %v16_t68, %v16_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
   %v16_t63b = index.constant 6144 : offset
   %v16_t63 = buffer.alloca<global> align(256) %v16_t63b : buffer
   %v16_qso_0 = index.constant 0 : offset
@@ -297806,10 +297810,12 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   %v16_t151b = index.constant 4608 : offset
   %v16_t151 = buffer.alloca<global> align(256) %v16_t151b : buffer
     command.concurrent {
-      kernel.launch @t5_wht_s8_t16(%v16_t9, %v16_w8x, %v16_pm) : (buffer, buffer, buffer)
+      command.serial {
+        kernel.launch @t5_wht_s8_t16(%v16_t9, %v16_w8x, %v16_pm) : (buffer, buffer, buffer)
+        kernel.launch @t5_n16_w4a8_t16(%v16_w8x, %w26bf, %w28bf, %w30bf, %w36bf, %v16_t114, %v16_t125, %v16_t136, %v16_t160, %v16_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
+      }
       kernel.launch @v16c_gdp_tiny_t01(%v16_t9, %w26, %v16_t114, %w28, %v16_t125, %w30, %v16_t136, %w36, %v16_t160, %w32, %v16_t147, %w33, %v16_t151, %v16_pm) : (buffer, view<5308416xi8>, buffer, view<15925248xi8>, buffer, view<7962624xi8>, buffer, view<2654208xi8>, buffer, view<41472xi8>, buffer, view<124416xi8>, buffer, buffer)
     }
-    kernel.launch @t5_n16_w4a8_t16(%v16_w8x, %w26bf, %w28bf, %w30bf, %w36bf, %v16_t114, %v16_t125, %v16_t136, %v16_t160, %v16_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
   %v16_t155b = index.constant 6144 : offset
   %v16_t155 = buffer.alloca<global> align(256) %v16_t155b : buffer
   %v16_qso_1 = index.constant 1972224 : offset
@@ -297860,10 +297866,12 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   %v16_t243b = index.constant 4608 : offset
   %v16_t243 = buffer.alloca<global> align(256) %v16_t243b : buffer
     command.concurrent {
-      kernel.launch @t5_wht_s8_t16(%v16_t9, %v16_w8x, %v16_pm) : (buffer, buffer, buffer)
+      command.serial {
+        kernel.launch @t5_wht_s8_t16(%v16_t9, %v16_w8x, %v16_pm) : (buffer, buffer, buffer)
+        kernel.launch @t5_n16_w4a8_t16(%v16_w8x, %w49bf, %w51bf, %w53bf, %w59bf, %v16_t206, %v16_t217, %v16_t228, %v16_t252, %v16_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
+      }
       kernel.launch @v16c_gdp_tiny_t01(%v16_t9, %w49, %v16_t206, %w51, %v16_t217, %w53, %v16_t228, %w59, %v16_t252, %w55, %v16_t239, %w56, %v16_t243, %v16_pm) : (buffer, view<5308416xi8>, buffer, view<15925248xi8>, buffer, view<7962624xi8>, buffer, view<2654208xi8>, buffer, view<41472xi8>, buffer, view<124416xi8>, buffer, buffer)
     }
-    kernel.launch @t5_n16_w4a8_t16(%v16_w8x, %w49bf, %w51bf, %w53bf, %w59bf, %v16_t206, %v16_t217, %v16_t228, %v16_t252, %v16_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
   %v16_t247b = index.constant 6144 : offset
   %v16_t247 = buffer.alloca<global> align(256) %v16_t247b : buffer
   %v16_qso_2 = index.constant 3944448 : offset
@@ -298062,10 +298070,12 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   command.serial {
     command.concurrent {
-      kernel.launch @t5_wht_s8_t16(%v16_t9, %v16_w8x, %v16_pm) : (buffer, buffer, buffer)
+      command.serial {
+        kernel.launch @t5_wht_s8_t16(%v16_t9, %v16_w8x, %v16_pm) : (buffer, buffer, buffer)
+        kernel.launch @t5_n16_w4a8_t16(%v16_w8x, %w91bf, %w93bf, %w95bf, %w101bf, %v16_t384, %v16_t395, %v16_t406, %v16_t430, %v16_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
+      }
       kernel.launch @v16c_gdp_tiny_t01(%v16_t9, %w91, %v16_t384, %w93, %v16_t395, %w95, %v16_t406, %w101, %v16_t430, %w97, %v16_t417, %w98, %v16_t421, %v16_pm) : (buffer, view<5308416xi8>, buffer, view<15925248xi8>, buffer, view<7962624xi8>, buffer, view<2654208xi8>, buffer, view<41472xi8>, buffer, view<124416xi8>, buffer, buffer)
     }
-    kernel.launch @t5_n16_w4a8_t16(%v16_w8x, %w91bf, %w93bf, %w95bf, %w101bf, %v16_t384, %v16_t395, %v16_t406, %v16_t430, %v16_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
   kernel.launch @v16c_gdp_fused(%origins, %metadata, %v16_pm, %arena, %v16_pairs, %v16_qso_3, %v16_t384, %w92, %v16_s391o, %v16_t395, %w94, %v16_s402o, %v16_t406, %w96, %v16_s413o, %v16_t417, %v16_t421, %w99, %w100, %v16_s436o, %v16_t430, %w102, %v16_t440) : (buffer, buffer, buffer, buffer, buffer, offset, buffer, view<24576xi8>, offset, buffer, view<73728xi8>, offset, buffer, view<36864xi8>, offset, buffer, buffer, view<48xi8>, view<48xi8>, offset, buffer, view<3072xi8>, buffer)
     kernel.launch @t8_wht_s8_t16_k1536(%v16_t440, %v16_w8x, %v16_pm) : (buffer, buffer, buffer)
     kernel.launch @t8_n16_w4a8_t16_3072x1536(%v16_w8x, %w103bf, %v16_t13, %v16_pm) : (buffer, view<2396160xi8>, buffer, buffer)
@@ -298163,10 +298173,12 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   command.serial {
     command.concurrent {
-      kernel.launch @t5_wht_s8_t16(%v16_t9, %v16_w8x, %v16_pm) : (buffer, buffer, buffer)
+      command.serial {
+        kernel.launch @t5_wht_s8_t16(%v16_t9, %v16_w8x, %v16_pm) : (buffer, buffer, buffer)
+        kernel.launch @t5_n16_w4a8_t16(%v16_w8x, %w125bf, %w127bf, %w129bf, %w135bf, %v16_t524, %v16_t535, %v16_t546, %v16_t570, %v16_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
+      }
       kernel.launch @v16c_gdp_tiny_t01(%v16_t9, %w125, %v16_t524, %w127, %v16_t535, %w129, %v16_t546, %w135, %v16_t570, %w131, %v16_t557, %w132, %v16_t561, %v16_pm) : (buffer, view<5308416xi8>, buffer, view<15925248xi8>, buffer, view<7962624xi8>, buffer, view<2654208xi8>, buffer, view<41472xi8>, buffer, view<124416xi8>, buffer, buffer)
     }
-    kernel.launch @t5_n16_w4a8_t16(%v16_w8x, %w125bf, %w127bf, %w129bf, %w135bf, %v16_t524, %v16_t535, %v16_t546, %v16_t570, %v16_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
   kernel.launch @v16c_gdp_fused(%origins, %metadata, %v16_pm, %arena, %v16_pairs, %v16_qso_4, %v16_t524, %w126, %v16_s531o, %v16_t535, %w128, %v16_s542o, %v16_t546, %w130, %v16_s553o, %v16_t557, %v16_t561, %w133, %w134, %v16_s576o, %v16_t570, %w136, %v16_t580) : (buffer, buffer, buffer, buffer, buffer, offset, buffer, view<24576xi8>, offset, buffer, view<73728xi8>, offset, buffer, view<36864xi8>, offset, buffer, buffer, view<48xi8>, view<48xi8>, offset, buffer, view<3072xi8>, buffer)
     kernel.launch @t8_wht_s8_t16_k1536(%v16_t580, %v16_w8x, %v16_pm) : (buffer, buffer, buffer)
     kernel.launch @t8_n16_w4a8_t16_3072x1536(%v16_w8x, %w137bf, %v16_t13, %v16_pm) : (buffer, view<2396160xi8>, buffer, buffer)
@@ -298219,10 +298231,12 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   %v16_t701b = index.constant 4608 : offset
   %v16_t701 = buffer.alloca<global> align(256) %v16_t701b : buffer
     command.concurrent {
-      kernel.launch @t5_wht_s8_t16(%v16_t9, %v16_w8x, %v16_pm) : (buffer, buffer, buffer)
+      command.serial {
+        kernel.launch @t5_wht_s8_t16(%v16_t9, %v16_w8x, %v16_pm) : (buffer, buffer, buffer)
+        kernel.launch @t5_n16_w4a8_t16(%v16_w8x, %w159bf, %w161bf, %w163bf, %w169bf, %v16_t664, %v16_t675, %v16_t686, %v16_t710, %v16_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
+      }
       kernel.launch @v16c_gdp_tiny_t01(%v16_t9, %w159, %v16_t664, %w161, %v16_t675, %w163, %v16_t686, %w169, %v16_t710, %w165, %v16_t697, %w166, %v16_t701, %v16_pm) : (buffer, view<5308416xi8>, buffer, view<15925248xi8>, buffer, view<7962624xi8>, buffer, view<2654208xi8>, buffer, view<41472xi8>, buffer, view<124416xi8>, buffer, buffer)
     }
-    kernel.launch @t5_n16_w4a8_t16(%v16_w8x, %w159bf, %w161bf, %w163bf, %w169bf, %v16_t664, %v16_t675, %v16_t686, %v16_t710, %v16_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
   %v16_t705b = index.constant 6144 : offset
   %v16_t705 = buffer.alloca<global> align(256) %v16_t705b : buffer
   %v16_qso_5 = index.constant 9861120 : offset
@@ -298421,10 +298435,12 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   command.serial {
     command.concurrent {
-      kernel.launch @t5_wht_s8_t16(%v16_t9, %v16_w8x, %v16_pm) : (buffer, buffer, buffer)
+      command.serial {
+        kernel.launch @t5_wht_s8_t16(%v16_t9, %v16_w8x, %v16_pm) : (buffer, buffer, buffer)
+        kernel.launch @t5_n16_w4a8_t16(%v16_w8x, %w201bf, %w203bf, %w205bf, %w211bf, %v16_t842, %v16_t853, %v16_t864, %v16_t888, %v16_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
+      }
       kernel.launch @v16c_gdp_tiny_t01(%v16_t9, %w201, %v16_t842, %w203, %v16_t853, %w205, %v16_t864, %w211, %v16_t888, %w207, %v16_t875, %w208, %v16_t879, %v16_pm) : (buffer, view<5308416xi8>, buffer, view<15925248xi8>, buffer, view<7962624xi8>, buffer, view<2654208xi8>, buffer, view<41472xi8>, buffer, view<124416xi8>, buffer, buffer)
     }
-    kernel.launch @t5_n16_w4a8_t16(%v16_w8x, %w201bf, %w203bf, %w205bf, %w211bf, %v16_t842, %v16_t853, %v16_t864, %v16_t888, %v16_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
   kernel.launch @v16c_gdp_fused(%origins, %metadata, %v16_pm, %arena, %v16_pairs, %v16_qso_6, %v16_t842, %w202, %v16_s849o, %v16_t853, %w204, %v16_s860o, %v16_t864, %w206, %v16_s871o, %v16_t875, %v16_t879, %w209, %w210, %v16_s894o, %v16_t888, %w212, %v16_t898) : (buffer, buffer, buffer, buffer, buffer, offset, buffer, view<24576xi8>, offset, buffer, view<73728xi8>, offset, buffer, view<36864xi8>, offset, buffer, buffer, view<48xi8>, view<48xi8>, offset, buffer, view<3072xi8>, buffer)
     kernel.launch @t8_wht_s8_t16_k1536(%v16_t898, %v16_w8x, %v16_pm) : (buffer, buffer, buffer)
     kernel.launch @t8_n16_w4a8_t16_3072x1536(%v16_w8x, %w213bf, %v16_t13, %v16_pm) : (buffer, view<2396160xi8>, buffer, buffer)
@@ -298522,10 +298538,12 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   command.serial {
     command.concurrent {
-      kernel.launch @t5_wht_s8_t16(%v16_t9, %v16_w8x, %v16_pm) : (buffer, buffer, buffer)
+      command.serial {
+        kernel.launch @t5_wht_s8_t16(%v16_t9, %v16_w8x, %v16_pm) : (buffer, buffer, buffer)
+        kernel.launch @t5_n16_w4a8_t16(%v16_w8x, %w235bf, %w237bf, %w239bf, %w245bf, %v16_t982, %v16_t993, %v16_t1004, %v16_t1028, %v16_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
+      }
       kernel.launch @v16c_gdp_tiny_t01(%v16_t9, %w235, %v16_t982, %w237, %v16_t993, %w239, %v16_t1004, %w245, %v16_t1028, %w241, %v16_t1015, %w242, %v16_t1019, %v16_pm) : (buffer, view<5308416xi8>, buffer, view<15925248xi8>, buffer, view<7962624xi8>, buffer, view<2654208xi8>, buffer, view<41472xi8>, buffer, view<124416xi8>, buffer, buffer)
     }
-    kernel.launch @t5_n16_w4a8_t16(%v16_w8x, %w235bf, %w237bf, %w239bf, %w245bf, %v16_t982, %v16_t993, %v16_t1004, %v16_t1028, %v16_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
   kernel.launch @v16c_gdp_fused(%origins, %metadata, %v16_pm, %arena, %v16_pairs, %v16_qso_7, %v16_t982, %w236, %v16_s989o, %v16_t993, %w238, %v16_s1000o, %v16_t1004, %w240, %v16_s1011o, %v16_t1015, %v16_t1019, %w243, %w244, %v16_s1034o, %v16_t1028, %w246, %v16_t1038) : (buffer, buffer, buffer, buffer, buffer, offset, buffer, view<24576xi8>, offset, buffer, view<73728xi8>, offset, buffer, view<36864xi8>, offset, buffer, buffer, view<48xi8>, view<48xi8>, offset, buffer, view<3072xi8>, buffer)
     kernel.launch @t8_wht_s8_t16_k1536(%v16_t1038, %v16_w8x, %v16_pm) : (buffer, buffer, buffer)
     kernel.launch @t8_n16_w4a8_t16_3072x1536(%v16_w8x, %w247bf, %v16_t13, %v16_pm) : (buffer, view<2396160xi8>, buffer, buffer)
@@ -298623,10 +298641,12 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   command.serial {
     command.concurrent {
-      kernel.launch @t5_wht_s8_t16(%v16_t9, %v16_w8x, %v16_pm) : (buffer, buffer, buffer)
+      command.serial {
+        kernel.launch @t5_wht_s8_t16(%v16_t9, %v16_w8x, %v16_pm) : (buffer, buffer, buffer)
+        kernel.launch @t5_n16_w4a8_t16(%v16_w8x, %w269bf, %w271bf, %w273bf, %w279bf, %v16_t1122, %v16_t1133, %v16_t1144, %v16_t1168, %v16_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
+      }
       kernel.launch @v16c_gdp_tiny_t01(%v16_t9, %w269, %v16_t1122, %w271, %v16_t1133, %w273, %v16_t1144, %w279, %v16_t1168, %w275, %v16_t1155, %w276, %v16_t1159, %v16_pm) : (buffer, view<5308416xi8>, buffer, view<15925248xi8>, buffer, view<7962624xi8>, buffer, view<2654208xi8>, buffer, view<41472xi8>, buffer, view<124416xi8>, buffer, buffer)
     }
-    kernel.launch @t5_n16_w4a8_t16(%v16_w8x, %w269bf, %w271bf, %w273bf, %w279bf, %v16_t1122, %v16_t1133, %v16_t1144, %v16_t1168, %v16_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
   kernel.launch @v16c_gdp_fused(%origins, %metadata, %v16_pm, %arena, %v16_pairs, %v16_qso_8, %v16_t1122, %w270, %v16_s1129o, %v16_t1133, %w272, %v16_s1140o, %v16_t1144, %w274, %v16_s1151o, %v16_t1155, %v16_t1159, %w277, %w278, %v16_s1174o, %v16_t1168, %w280, %v16_t1178) : (buffer, buffer, buffer, buffer, buffer, offset, buffer, view<24576xi8>, offset, buffer, view<73728xi8>, offset, buffer, view<36864xi8>, offset, buffer, buffer, view<48xi8>, view<48xi8>, offset, buffer, view<3072xi8>, buffer)
     kernel.launch @t8_wht_s8_t16_k1536(%v16_t1178, %v16_w8x, %v16_pm) : (buffer, buffer, buffer)
     kernel.launch @t8_n16_w4a8_t16_3072x1536(%v16_w8x, %w281bf, %v16_t13, %v16_pm) : (buffer, view<2396160xi8>, buffer, buffer)
@@ -298679,10 +298699,12 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   %v16_t1299b = index.constant 4608 : offset
   %v16_t1299 = buffer.alloca<global> align(256) %v16_t1299b : buffer
     command.concurrent {
-      kernel.launch @t5_wht_s8_t16(%v16_t9, %v16_w8x, %v16_pm) : (buffer, buffer, buffer)
+      command.serial {
+        kernel.launch @t5_wht_s8_t16(%v16_t9, %v16_w8x, %v16_pm) : (buffer, buffer, buffer)
+        kernel.launch @t5_n16_w4a8_t16(%v16_w8x, %w303bf, %w305bf, %w307bf, %w313bf, %v16_t1262, %v16_t1273, %v16_t1284, %v16_t1308, %v16_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
+      }
       kernel.launch @v16c_gdp_tiny_t01(%v16_t9, %w303, %v16_t1262, %w305, %v16_t1273, %w307, %v16_t1284, %w313, %v16_t1308, %w309, %v16_t1295, %w310, %v16_t1299, %v16_pm) : (buffer, view<5308416xi8>, buffer, view<15925248xi8>, buffer, view<7962624xi8>, buffer, view<2654208xi8>, buffer, view<41472xi8>, buffer, view<124416xi8>, buffer, buffer)
     }
-    kernel.launch @t5_n16_w4a8_t16(%v16_w8x, %w303bf, %w305bf, %w307bf, %w313bf, %v16_t1262, %v16_t1273, %v16_t1284, %v16_t1308, %v16_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
   %v16_t1303b = index.constant 6144 : offset
   %v16_t1303 = buffer.alloca<global> align(256) %v16_t1303b : buffer
   %v16_qso_9 = index.constant 17750016 : offset
@@ -298881,10 +298903,12 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   command.serial {
     command.concurrent {
-      kernel.launch @t5_wht_s8_t16(%v16_t9, %v16_w8x, %v16_pm) : (buffer, buffer, buffer)
+      command.serial {
+        kernel.launch @t5_wht_s8_t16(%v16_t9, %v16_w8x, %v16_pm) : (buffer, buffer, buffer)
+        kernel.launch @t5_n16_w4a8_t16(%v16_w8x, %w345bf, %w347bf, %w349bf, %w355bf, %v16_t1440, %v16_t1451, %v16_t1462, %v16_t1486, %v16_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
+      }
       kernel.launch @v16c_gdp_tiny_t01(%v16_t9, %w345, %v16_t1440, %w347, %v16_t1451, %w349, %v16_t1462, %w355, %v16_t1486, %w351, %v16_t1473, %w352, %v16_t1477, %v16_pm) : (buffer, view<5308416xi8>, buffer, view<15925248xi8>, buffer, view<7962624xi8>, buffer, view<2654208xi8>, buffer, view<41472xi8>, buffer, view<124416xi8>, buffer, buffer)
     }
-    kernel.launch @t5_n16_w4a8_t16(%v16_w8x, %w345bf, %w347bf, %w349bf, %w355bf, %v16_t1440, %v16_t1451, %v16_t1462, %v16_t1486, %v16_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
   kernel.launch @v16c_gdp_fused(%origins, %metadata, %v16_pm, %arena, %v16_pairs, %v16_qso_10, %v16_t1440, %w346, %v16_s1447o, %v16_t1451, %w348, %v16_s1458o, %v16_t1462, %w350, %v16_s1469o, %v16_t1473, %v16_t1477, %w353, %w354, %v16_s1492o, %v16_t1486, %w356, %v16_t1496) : (buffer, buffer, buffer, buffer, buffer, offset, buffer, view<24576xi8>, offset, buffer, view<73728xi8>, offset, buffer, view<36864xi8>, offset, buffer, buffer, view<48xi8>, view<48xi8>, offset, buffer, view<3072xi8>, buffer)
     kernel.launch @t8_wht_s8_t16_k1536(%v16_t1496, %v16_w8x, %v16_pm) : (buffer, buffer, buffer)
     kernel.launch @t8_n16_w4a8_t16_3072x1536(%v16_w8x, %w357bf, %v16_t13, %v16_pm) : (buffer, view<2396160xi8>, buffer, buffer)
@@ -298982,10 +299006,12 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   command.serial {
     command.concurrent {
-      kernel.launch @t5_wht_s8_t16(%v16_t9, %v16_w8x, %v16_pm) : (buffer, buffer, buffer)
+      command.serial {
+        kernel.launch @t5_wht_s8_t16(%v16_t9, %v16_w8x, %v16_pm) : (buffer, buffer, buffer)
+        kernel.launch @t5_n16_w4a8_t16(%v16_w8x, %w379bf, %w381bf, %w383bf, %w389bf, %v16_t1580, %v16_t1591, %v16_t1602, %v16_t1626, %v16_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
+      }
       kernel.launch @v16c_gdp_tiny_t01(%v16_t9, %w379, %v16_t1580, %w381, %v16_t1591, %w383, %v16_t1602, %w389, %v16_t1626, %w385, %v16_t1613, %w386, %v16_t1617, %v16_pm) : (buffer, view<5308416xi8>, buffer, view<15925248xi8>, buffer, view<7962624xi8>, buffer, view<2654208xi8>, buffer, view<41472xi8>, buffer, view<124416xi8>, buffer, buffer)
     }
-    kernel.launch @t5_n16_w4a8_t16(%v16_w8x, %w379bf, %w381bf, %w383bf, %w389bf, %v16_t1580, %v16_t1591, %v16_t1602, %v16_t1626, %v16_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
   kernel.launch @v16c_gdp_fused(%origins, %metadata, %v16_pm, %arena, %v16_pairs, %v16_qso_11, %v16_t1580, %w380, %v16_s1587o, %v16_t1591, %w382, %v16_s1598o, %v16_t1602, %w384, %v16_s1609o, %v16_t1613, %v16_t1617, %w387, %w388, %v16_s1632o, %v16_t1626, %w390, %v16_t1636) : (buffer, buffer, buffer, buffer, buffer, offset, buffer, view<24576xi8>, offset, buffer, view<73728xi8>, offset, buffer, view<36864xi8>, offset, buffer, buffer, view<48xi8>, view<48xi8>, offset, buffer, view<3072xi8>, buffer)
     kernel.launch @t8_wht_s8_t16_k1536(%v16_t1636, %v16_w8x, %v16_pm) : (buffer, buffer, buffer)
     kernel.launch @t8_n16_w4a8_t16_3072x1536(%v16_w8x, %w391bf, %v16_t13, %v16_pm) : (buffer, view<2396160xi8>, buffer, buffer)
@@ -299083,10 +299109,12 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   command.serial {
     command.concurrent {
-      kernel.launch @t5_wht_s8_t16(%v16_t9, %v16_w8x, %v16_pm) : (buffer, buffer, buffer)
+      command.serial {
+        kernel.launch @t5_wht_s8_t16(%v16_t9, %v16_w8x, %v16_pm) : (buffer, buffer, buffer)
+        kernel.launch @t5_n16_w4a8_t16(%v16_w8x, %w413bf, %w415bf, %w417bf, %w423bf, %v16_t1720, %v16_t1731, %v16_t1742, %v16_t1766, %v16_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
+      }
       kernel.launch @v16c_gdp_tiny_t01(%v16_t9, %w413, %v16_t1720, %w415, %v16_t1731, %w417, %v16_t1742, %w423, %v16_t1766, %w419, %v16_t1753, %w420, %v16_t1757, %v16_pm) : (buffer, view<5308416xi8>, buffer, view<15925248xi8>, buffer, view<7962624xi8>, buffer, view<2654208xi8>, buffer, view<41472xi8>, buffer, view<124416xi8>, buffer, buffer)
     }
-    kernel.launch @t5_n16_w4a8_t16(%v16_w8x, %w413bf, %w415bf, %w417bf, %w423bf, %v16_t1720, %v16_t1731, %v16_t1742, %v16_t1766, %v16_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
   kernel.launch @v16c_gdp_fused(%origins, %metadata, %v16_pm, %arena, %v16_pairs, %v16_qso_12, %v16_t1720, %w414, %v16_s1727o, %v16_t1731, %w416, %v16_s1738o, %v16_t1742, %w418, %v16_s1749o, %v16_t1753, %v16_t1757, %w421, %w422, %v16_s1772o, %v16_t1766, %w424, %v16_t1776) : (buffer, buffer, buffer, buffer, buffer, offset, buffer, view<24576xi8>, offset, buffer, view<73728xi8>, offset, buffer, view<36864xi8>, offset, buffer, buffer, view<48xi8>, view<48xi8>, offset, buffer, view<3072xi8>, buffer)
     kernel.launch @t8_wht_s8_t16_k1536(%v16_t1776, %v16_w8x, %v16_pm) : (buffer, buffer, buffer)
     kernel.launch @t8_n16_w4a8_t16_3072x1536(%v16_w8x, %w425bf, %v16_t13, %v16_pm) : (buffer, view<2396160xi8>, buffer, buffer)
@@ -299139,10 +299167,12 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   %v16_t1897b = index.constant 4608 : offset
   %v16_t1897 = buffer.alloca<global> align(256) %v16_t1897b : buffer
     command.concurrent {
-      kernel.launch @t5_wht_s8_t16(%v16_t9, %v16_w8x, %v16_pm) : (buffer, buffer, buffer)
+      command.serial {
+        kernel.launch @t5_wht_s8_t16(%v16_t9, %v16_w8x, %v16_pm) : (buffer, buffer, buffer)
+        kernel.launch @t5_n16_w4a8_t16(%v16_w8x, %w447bf, %w449bf, %w451bf, %w457bf, %v16_t1860, %v16_t1871, %v16_t1882, %v16_t1906, %v16_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
+      }
       kernel.launch @v16c_gdp_tiny_t01(%v16_t9, %w447, %v16_t1860, %w449, %v16_t1871, %w451, %v16_t1882, %w457, %v16_t1906, %w453, %v16_t1893, %w454, %v16_t1897, %v16_pm) : (buffer, view<5308416xi8>, buffer, view<15925248xi8>, buffer, view<7962624xi8>, buffer, view<2654208xi8>, buffer, view<41472xi8>, buffer, view<124416xi8>, buffer, buffer)
     }
-    kernel.launch @t5_n16_w4a8_t16(%v16_w8x, %w447bf, %w449bf, %w451bf, %w457bf, %v16_t1860, %v16_t1871, %v16_t1882, %v16_t1906, %v16_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
   %v16_t1901b = index.constant 6144 : offset
   %v16_t1901 = buffer.alloca<global> align(256) %v16_t1901b : buffer
   %v16_qso_13 = index.constant 25638912 : offset
@@ -299341,10 +299371,12 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   command.serial {
     command.concurrent {
-      kernel.launch @t5_wht_s8_t16(%v16_t9, %v16_w8x, %v16_pm) : (buffer, buffer, buffer)
+      command.serial {
+        kernel.launch @t5_wht_s8_t16(%v16_t9, %v16_w8x, %v16_pm) : (buffer, buffer, buffer)
+        kernel.launch @t5_n16_w4a8_t16(%v16_w8x, %w489bf, %w491bf, %w493bf, %w499bf, %v16_t2038, %v16_t2049, %v16_t2060, %v16_t2084, %v16_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
+      }
       kernel.launch @v16c_gdp_tiny_t01(%v16_t9, %w489, %v16_t2038, %w491, %v16_t2049, %w493, %v16_t2060, %w499, %v16_t2084, %w495, %v16_t2071, %w496, %v16_t2075, %v16_pm) : (buffer, view<5308416xi8>, buffer, view<15925248xi8>, buffer, view<7962624xi8>, buffer, view<2654208xi8>, buffer, view<41472xi8>, buffer, view<124416xi8>, buffer, buffer)
     }
-    kernel.launch @t5_n16_w4a8_t16(%v16_w8x, %w489bf, %w491bf, %w493bf, %w499bf, %v16_t2038, %v16_t2049, %v16_t2060, %v16_t2084, %v16_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
   kernel.launch @v16c_gdp_fused(%origins, %metadata, %v16_pm, %arena, %v16_pairs, %v16_qso_14, %v16_t2038, %w490, %v16_s2045o, %v16_t2049, %w492, %v16_s2056o, %v16_t2060, %w494, %v16_s2067o, %v16_t2071, %v16_t2075, %w497, %w498, %v16_s2090o, %v16_t2084, %w500, %v16_t2094) : (buffer, buffer, buffer, buffer, buffer, offset, buffer, view<24576xi8>, offset, buffer, view<73728xi8>, offset, buffer, view<36864xi8>, offset, buffer, buffer, view<48xi8>, view<48xi8>, offset, buffer, view<3072xi8>, buffer)
     kernel.launch @t8_wht_s8_t16_k1536(%v16_t2094, %v16_w8x, %v16_pm) : (buffer, buffer, buffer)
     kernel.launch @t8_n16_w4a8_t16_3072x1536(%v16_w8x, %w501bf, %v16_t13, %v16_pm) : (buffer, view<2396160xi8>, buffer, buffer)
@@ -299442,10 +299474,12 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   command.serial {
     command.concurrent {
-      kernel.launch @t5_wht_s8_t16(%v16_t9, %v16_w8x, %v16_pm) : (buffer, buffer, buffer)
+      command.serial {
+        kernel.launch @t5_wht_s8_t16(%v16_t9, %v16_w8x, %v16_pm) : (buffer, buffer, buffer)
+        kernel.launch @t5_n16_w4a8_t16(%v16_w8x, %w523bf, %w525bf, %w527bf, %w533bf, %v16_t2178, %v16_t2189, %v16_t2200, %v16_t2224, %v16_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
+      }
       kernel.launch @v16c_gdp_tiny_t01(%v16_t9, %w523, %v16_t2178, %w525, %v16_t2189, %w527, %v16_t2200, %w533, %v16_t2224, %w529, %v16_t2211, %w530, %v16_t2215, %v16_pm) : (buffer, view<5308416xi8>, buffer, view<15925248xi8>, buffer, view<7962624xi8>, buffer, view<2654208xi8>, buffer, view<41472xi8>, buffer, view<124416xi8>, buffer, buffer)
     }
-    kernel.launch @t5_n16_w4a8_t16(%v16_w8x, %w523bf, %w525bf, %w527bf, %w533bf, %v16_t2178, %v16_t2189, %v16_t2200, %v16_t2224, %v16_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
   kernel.launch @v16c_gdp_fused(%origins, %metadata, %v16_pm, %arena, %v16_pairs, %v16_qso_15, %v16_t2178, %w524, %v16_s2185o, %v16_t2189, %w526, %v16_s2196o, %v16_t2200, %w528, %v16_s2207o, %v16_t2211, %v16_t2215, %w531, %w532, %v16_s2230o, %v16_t2224, %w534, %v16_t2234) : (buffer, buffer, buffer, buffer, buffer, offset, buffer, view<24576xi8>, offset, buffer, view<73728xi8>, offset, buffer, view<36864xi8>, offset, buffer, buffer, view<48xi8>, view<48xi8>, offset, buffer, view<3072xi8>, buffer)
     kernel.launch @t8_wht_s8_t16_k1536(%v16_t2234, %v16_w8x, %v16_pm) : (buffer, buffer, buffer)
     kernel.launch @t8_n16_w4a8_t16_3072x1536(%v16_w8x, %w535bf, %v16_t13, %v16_pm) : (buffer, view<2396160xi8>, buffer, buffer)
@@ -299543,10 +299577,12 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   command.serial {
     command.concurrent {
-      kernel.launch @t5_wht_s8_t16(%v16_t9, %v16_w8x, %v16_pm) : (buffer, buffer, buffer)
+      command.serial {
+        kernel.launch @t5_wht_s8_t16(%v16_t9, %v16_w8x, %v16_pm) : (buffer, buffer, buffer)
+        kernel.launch @t5_n16_w4a8_t16(%v16_w8x, %w557bf, %w559bf, %w561bf, %w567bf, %v16_t2318, %v16_t2329, %v16_t2340, %v16_t2364, %v16_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
+      }
       kernel.launch @v16c_gdp_tiny_t01(%v16_t9, %w557, %v16_t2318, %w559, %v16_t2329, %w561, %v16_t2340, %w567, %v16_t2364, %w563, %v16_t2351, %w564, %v16_t2355, %v16_pm) : (buffer, view<5308416xi8>, buffer, view<15925248xi8>, buffer, view<7962624xi8>, buffer, view<2654208xi8>, buffer, view<41472xi8>, buffer, view<124416xi8>, buffer, buffer)
     }
-    kernel.launch @t5_n16_w4a8_t16(%v16_w8x, %w557bf, %w559bf, %w561bf, %w567bf, %v16_t2318, %v16_t2329, %v16_t2340, %v16_t2364, %v16_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
   kernel.launch @v16c_gdp_fused(%origins, %metadata, %v16_pm, %arena, %v16_pairs, %v16_qso_16, %v16_t2318, %w558, %v16_s2325o, %v16_t2329, %w560, %v16_s2336o, %v16_t2340, %w562, %v16_s2347o, %v16_t2351, %v16_t2355, %w565, %w566, %v16_s2370o, %v16_t2364, %w568, %v16_t2374) : (buffer, buffer, buffer, buffer, buffer, offset, buffer, view<24576xi8>, offset, buffer, view<73728xi8>, offset, buffer, view<36864xi8>, offset, buffer, buffer, view<48xi8>, view<48xi8>, offset, buffer, view<3072xi8>, buffer)
     kernel.launch @t8_wht_s8_t16_k1536(%v16_t2374, %v16_w8x, %v16_pm) : (buffer, buffer, buffer)
     kernel.launch @t8_n16_w4a8_t16_3072x1536(%v16_w8x, %w569bf, %v16_t13, %v16_pm) : (buffer, view<2396160xi8>, buffer, buffer)
@@ -299599,10 +299635,12 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   %v16_t2495b = index.constant 4608 : offset
   %v16_t2495 = buffer.alloca<global> align(256) %v16_t2495b : buffer
     command.concurrent {
-      kernel.launch @t5_wht_s8_t16(%v16_t9, %v16_w8x, %v16_pm) : (buffer, buffer, buffer)
+      command.serial {
+        kernel.launch @t5_wht_s8_t16(%v16_t9, %v16_w8x, %v16_pm) : (buffer, buffer, buffer)
+        kernel.launch @t5_n16_w4a8_t16(%v16_w8x, %w591bf, %w593bf, %w595bf, %w601bf, %v16_t2458, %v16_t2469, %v16_t2480, %v16_t2504, %v16_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
+      }
       kernel.launch @v16c_gdp_tiny_t01(%v16_t9, %w591, %v16_t2458, %w593, %v16_t2469, %w595, %v16_t2480, %w601, %v16_t2504, %w597, %v16_t2491, %w598, %v16_t2495, %v16_pm) : (buffer, view<5308416xi8>, buffer, view<15925248xi8>, buffer, view<7962624xi8>, buffer, view<2654208xi8>, buffer, view<41472xi8>, buffer, view<124416xi8>, buffer, buffer)
     }
-    kernel.launch @t5_n16_w4a8_t16(%v16_w8x, %w591bf, %w593bf, %w595bf, %w601bf, %v16_t2458, %v16_t2469, %v16_t2480, %v16_t2504, %v16_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
   %v16_t2499b = index.constant 6144 : offset
   %v16_t2499 = buffer.alloca<global> align(256) %v16_t2499b : buffer
   %v16_qso_17 = index.constant 33527808 : offset
@@ -299801,10 +299839,12 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   command.serial {
     command.concurrent {
-      kernel.launch @t5_wht_s8_t16(%v16_t9, %v16_w8x, %v16_pm) : (buffer, buffer, buffer)
+      command.serial {
+        kernel.launch @t5_wht_s8_t16(%v16_t9, %v16_w8x, %v16_pm) : (buffer, buffer, buffer)
+        kernel.launch @t5_n16_w4a8_t16(%v16_w8x, %w633bf, %w635bf, %w637bf, %w643bf, %v16_t2636, %v16_t2647, %v16_t2658, %v16_t2682, %v16_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
+      }
       kernel.launch @v16c_gdp_tiny_t01(%v16_t9, %w633, %v16_t2636, %w635, %v16_t2647, %w637, %v16_t2658, %w643, %v16_t2682, %w639, %v16_t2669, %w640, %v16_t2673, %v16_pm) : (buffer, view<5308416xi8>, buffer, view<15925248xi8>, buffer, view<7962624xi8>, buffer, view<2654208xi8>, buffer, view<41472xi8>, buffer, view<124416xi8>, buffer, buffer)
     }
-    kernel.launch @t5_n16_w4a8_t16(%v16_w8x, %w633bf, %w635bf, %w637bf, %w643bf, %v16_t2636, %v16_t2647, %v16_t2658, %v16_t2682, %v16_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
   kernel.launch @v16c_gdp_fused(%origins, %metadata, %v16_pm, %arena, %v16_pairs, %v16_qso_18, %v16_t2636, %w634, %v16_s2643o, %v16_t2647, %w636, %v16_s2654o, %v16_t2658, %w638, %v16_s2665o, %v16_t2669, %v16_t2673, %w641, %w642, %v16_s2688o, %v16_t2682, %w644, %v16_t2692) : (buffer, buffer, buffer, buffer, buffer, offset, buffer, view<24576xi8>, offset, buffer, view<73728xi8>, offset, buffer, view<36864xi8>, offset, buffer, buffer, view<48xi8>, view<48xi8>, offset, buffer, view<3072xi8>, buffer)
     kernel.launch @t8_wht_s8_t16_k1536(%v16_t2692, %v16_w8x, %v16_pm) : (buffer, buffer, buffer)
     kernel.launch @t8_n16_w4a8_t16_3072x1536(%v16_w8x, %w645bf, %v16_t13, %v16_pm) : (buffer, view<2396160xi8>, buffer, buffer)
@@ -299902,10 +299942,12 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   command.serial {
     command.concurrent {
-      kernel.launch @t5_wht_s8_t16(%v16_t9, %v16_w8x, %v16_pm) : (buffer, buffer, buffer)
+      command.serial {
+        kernel.launch @t5_wht_s8_t16(%v16_t9, %v16_w8x, %v16_pm) : (buffer, buffer, buffer)
+        kernel.launch @t5_n16_w4a8_t16(%v16_w8x, %w667bf, %w669bf, %w671bf, %w677bf, %v16_t2776, %v16_t2787, %v16_t2798, %v16_t2822, %v16_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
+      }
       kernel.launch @v16c_gdp_tiny_t01(%v16_t9, %w667, %v16_t2776, %w669, %v16_t2787, %w671, %v16_t2798, %w677, %v16_t2822, %w673, %v16_t2809, %w674, %v16_t2813, %v16_pm) : (buffer, view<5308416xi8>, buffer, view<15925248xi8>, buffer, view<7962624xi8>, buffer, view<2654208xi8>, buffer, view<41472xi8>, buffer, view<124416xi8>, buffer, buffer)
     }
-    kernel.launch @t5_n16_w4a8_t16(%v16_w8x, %w667bf, %w669bf, %w671bf, %w677bf, %v16_t2776, %v16_t2787, %v16_t2798, %v16_t2822, %v16_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
   kernel.launch @v16c_gdp_fused(%origins, %metadata, %v16_pm, %arena, %v16_pairs, %v16_qso_19, %v16_t2776, %w668, %v16_s2783o, %v16_t2787, %w670, %v16_s2794o, %v16_t2798, %w672, %v16_s2805o, %v16_t2809, %v16_t2813, %w675, %w676, %v16_s2828o, %v16_t2822, %w678, %v16_t2832) : (buffer, buffer, buffer, buffer, buffer, offset, buffer, view<24576xi8>, offset, buffer, view<73728xi8>, offset, buffer, view<36864xi8>, offset, buffer, buffer, view<48xi8>, view<48xi8>, offset, buffer, view<3072xi8>, buffer)
     kernel.launch @t8_wht_s8_t16_k1536(%v16_t2832, %v16_w8x, %v16_pm) : (buffer, buffer, buffer)
     kernel.launch @t8_n16_w4a8_t16_3072x1536(%v16_w8x, %w679bf, %v16_t13, %v16_pm) : (buffer, view<2396160xi8>, buffer, buffer)
@@ -300003,10 +300045,12 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   command.serial {
     command.concurrent {
-      kernel.launch @t5_wht_s8_t16(%v16_t9, %v16_w8x, %v16_pm) : (buffer, buffer, buffer)
+      command.serial {
+        kernel.launch @t5_wht_s8_t16(%v16_t9, %v16_w8x, %v16_pm) : (buffer, buffer, buffer)
+        kernel.launch @t5_n16_w4a8_t16(%v16_w8x, %w701bf, %w703bf, %w705bf, %w711bf, %v16_t2916, %v16_t2927, %v16_t2938, %v16_t2962, %v16_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
+      }
       kernel.launch @v16c_gdp_tiny_t01(%v16_t9, %w701, %v16_t2916, %w703, %v16_t2927, %w705, %v16_t2938, %w711, %v16_t2962, %w707, %v16_t2949, %w708, %v16_t2953, %v16_pm) : (buffer, view<5308416xi8>, buffer, view<15925248xi8>, buffer, view<7962624xi8>, buffer, view<2654208xi8>, buffer, view<41472xi8>, buffer, view<124416xi8>, buffer, buffer)
     }
-    kernel.launch @t5_n16_w4a8_t16(%v16_w8x, %w701bf, %w703bf, %w705bf, %w711bf, %v16_t2916, %v16_t2927, %v16_t2938, %v16_t2962, %v16_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
   kernel.launch @v16c_gdp_fused(%origins, %metadata, %v16_pm, %arena, %v16_pairs, %v16_qso_20, %v16_t2916, %w702, %v16_s2923o, %v16_t2927, %w704, %v16_s2934o, %v16_t2938, %w706, %v16_s2945o, %v16_t2949, %v16_t2953, %w709, %w710, %v16_s2968o, %v16_t2962, %w712, %v16_t2972) : (buffer, buffer, buffer, buffer, buffer, offset, buffer, view<24576xi8>, offset, buffer, view<73728xi8>, offset, buffer, view<36864xi8>, offset, buffer, buffer, view<48xi8>, view<48xi8>, offset, buffer, view<3072xi8>, buffer)
     kernel.launch @t8_wht_s8_t16_k1536(%v16_t2972, %v16_w8x, %v16_pm) : (buffer, buffer, buffer)
     kernel.launch @t8_n16_w4a8_t16_3072x1536(%v16_w8x, %w713bf, %v16_t13, %v16_pm) : (buffer, view<2396160xi8>, buffer, buffer)
@@ -300059,10 +300103,12 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   %v16_t3093b = index.constant 4608 : offset
   %v16_t3093 = buffer.alloca<global> align(256) %v16_t3093b : buffer
     command.concurrent {
-      kernel.launch @t5_wht_s8_t16(%v16_t9, %v16_w8x, %v16_pm) : (buffer, buffer, buffer)
+      command.serial {
+        kernel.launch @t5_wht_s8_t16(%v16_t9, %v16_w8x, %v16_pm) : (buffer, buffer, buffer)
+        kernel.launch @t5_n16_w4a8_t16(%v16_w8x, %w735bf, %w737bf, %w739bf, %w745bf, %v16_t3056, %v16_t3067, %v16_t3078, %v16_t3102, %v16_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
+      }
       kernel.launch @v16c_gdp_tiny_t01(%v16_t9, %w735, %v16_t3056, %w737, %v16_t3067, %w739, %v16_t3078, %w745, %v16_t3102, %w741, %v16_t3089, %w742, %v16_t3093, %v16_pm) : (buffer, view<5308416xi8>, buffer, view<15925248xi8>, buffer, view<7962624xi8>, buffer, view<2654208xi8>, buffer, view<41472xi8>, buffer, view<124416xi8>, buffer, buffer)
     }
-    kernel.launch @t5_n16_w4a8_t16(%v16_w8x, %w735bf, %w737bf, %w739bf, %w745bf, %v16_t3056, %v16_t3067, %v16_t3078, %v16_t3102, %v16_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
   %v16_t3097b = index.constant 6144 : offset
   %v16_t3097 = buffer.alloca<global> align(256) %v16_t3097b : buffer
   %v16_qso_21 = index.constant 41416704 : offset
@@ -300261,10 +300307,12 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   command.serial {
     command.concurrent {
-      kernel.launch @t5_wht_s8_t16(%v16_t9, %v16_w8x, %v16_pm) : (buffer, buffer, buffer)
+      command.serial {
+        kernel.launch @t5_wht_s8_t16(%v16_t9, %v16_w8x, %v16_pm) : (buffer, buffer, buffer)
+        kernel.launch @t5_n16_w4a8_t16(%v16_w8x, %w777bf, %w779bf, %w781bf, %w787bf, %v16_t3234, %v16_t3245, %v16_t3256, %v16_t3280, %v16_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
+      }
       kernel.launch @v16c_gdp_tiny_t01(%v16_t9, %w777, %v16_t3234, %w779, %v16_t3245, %w781, %v16_t3256, %w787, %v16_t3280, %w783, %v16_t3267, %w784, %v16_t3271, %v16_pm) : (buffer, view<5308416xi8>, buffer, view<15925248xi8>, buffer, view<7962624xi8>, buffer, view<2654208xi8>, buffer, view<41472xi8>, buffer, view<124416xi8>, buffer, buffer)
     }
-    kernel.launch @t5_n16_w4a8_t16(%v16_w8x, %w777bf, %w779bf, %w781bf, %w787bf, %v16_t3234, %v16_t3245, %v16_t3256, %v16_t3280, %v16_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
   kernel.launch @v16c_gdp_fused(%origins, %metadata, %v16_pm, %arena, %v16_pairs, %v16_qso_22, %v16_t3234, %w778, %v16_s3241o, %v16_t3245, %w780, %v16_s3252o, %v16_t3256, %w782, %v16_s3263o, %v16_t3267, %v16_t3271, %w785, %w786, %v16_s3286o, %v16_t3280, %w788, %v16_t3290) : (buffer, buffer, buffer, buffer, buffer, offset, buffer, view<24576xi8>, offset, buffer, view<73728xi8>, offset, buffer, view<36864xi8>, offset, buffer, buffer, view<48xi8>, view<48xi8>, offset, buffer, view<3072xi8>, buffer)
     kernel.launch @t8_wht_s8_t16_k1536(%v16_t3290, %v16_w8x, %v16_pm) : (buffer, buffer, buffer)
     kernel.launch @t8_n16_w4a8_t16_3072x1536(%v16_w8x, %w789bf, %v16_t13, %v16_pm) : (buffer, view<2396160xi8>, buffer, buffer)
@@ -300362,10 +300410,12 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   command.serial {
     command.concurrent {
-      kernel.launch @t5_wht_s8_t16(%v16_t9, %v16_w8x, %v16_pm) : (buffer, buffer, buffer)
+      command.serial {
+        kernel.launch @t5_wht_s8_t16(%v16_t9, %v16_w8x, %v16_pm) : (buffer, buffer, buffer)
+        kernel.launch @t5_n16_w4a8_t16(%v16_w8x, %w811bf, %w813bf, %w815bf, %w821bf, %v16_t3374, %v16_t3385, %v16_t3396, %v16_t3420, %v16_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
+      }
       kernel.launch @v16c_gdp_tiny_t01(%v16_t9, %w811, %v16_t3374, %w813, %v16_t3385, %w815, %v16_t3396, %w821, %v16_t3420, %w817, %v16_t3407, %w818, %v16_t3411, %v16_pm) : (buffer, view<5308416xi8>, buffer, view<15925248xi8>, buffer, view<7962624xi8>, buffer, view<2654208xi8>, buffer, view<41472xi8>, buffer, view<124416xi8>, buffer, buffer)
     }
-    kernel.launch @t5_n16_w4a8_t16(%v16_w8x, %w811bf, %w813bf, %w815bf, %w821bf, %v16_t3374, %v16_t3385, %v16_t3396, %v16_t3420, %v16_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
   kernel.launch @v16c_gdp_fused(%origins, %metadata, %v16_pm, %arena, %v16_pairs, %v16_qso_23, %v16_t3374, %w812, %v16_s3381o, %v16_t3385, %w814, %v16_s3392o, %v16_t3396, %w816, %v16_s3403o, %v16_t3407, %v16_t3411, %w819, %w820, %v16_s3426o, %v16_t3420, %w822, %v16_t3430) : (buffer, buffer, buffer, buffer, buffer, offset, buffer, view<24576xi8>, offset, buffer, view<73728xi8>, offset, buffer, view<36864xi8>, offset, buffer, buffer, view<48xi8>, view<48xi8>, offset, buffer, view<3072xi8>, buffer)
     kernel.launch @t8_wht_s8_t16_k1536(%v16_t3430, %v16_w8x, %v16_pm) : (buffer, buffer, buffer)
     kernel.launch @t8_n16_w4a8_t16_3072x1536(%v16_w8x, %w823bf, %v16_t13, %v16_pm) : (buffer, view<2396160xi8>, buffer, buffer)
@@ -300463,10 +300513,12 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   command.serial {
     command.concurrent {
-      kernel.launch @t5_wht_s8_t16(%v16_t9, %v16_w8x, %v16_pm) : (buffer, buffer, buffer)
+      command.serial {
+        kernel.launch @t5_wht_s8_t16(%v16_t9, %v16_w8x, %v16_pm) : (buffer, buffer, buffer)
+        kernel.launch @t5_n16_w4a8_t16(%v16_w8x, %w845bf, %w847bf, %w849bf, %w855bf, %v16_t3514, %v16_t3525, %v16_t3536, %v16_t3560, %v16_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
+      }
       kernel.launch @v16c_gdp_tiny_t01(%v16_t9, %w845, %v16_t3514, %w847, %v16_t3525, %w849, %v16_t3536, %w855, %v16_t3560, %w851, %v16_t3547, %w852, %v16_t3551, %v16_pm) : (buffer, view<5308416xi8>, buffer, view<15925248xi8>, buffer, view<7962624xi8>, buffer, view<2654208xi8>, buffer, view<41472xi8>, buffer, view<124416xi8>, buffer, buffer)
     }
-    kernel.launch @t5_n16_w4a8_t16(%v16_w8x, %w845bf, %w847bf, %w849bf, %w855bf, %v16_t3514, %v16_t3525, %v16_t3536, %v16_t3560, %v16_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
   kernel.launch @v16c_gdp_fused(%origins, %metadata, %v16_pm, %arena, %v16_pairs, %v16_qso_24, %v16_t3514, %w846, %v16_s3521o, %v16_t3525, %w848, %v16_s3532o, %v16_t3536, %w850, %v16_s3543o, %v16_t3547, %v16_t3551, %w853, %w854, %v16_s3566o, %v16_t3560, %w856, %v16_t3570) : (buffer, buffer, buffer, buffer, buffer, offset, buffer, view<24576xi8>, offset, buffer, view<73728xi8>, offset, buffer, view<36864xi8>, offset, buffer, buffer, view<48xi8>, view<48xi8>, offset, buffer, view<3072xi8>, buffer)
     kernel.launch @t8_wht_s8_t16_k1536(%v16_t3570, %v16_w8x, %v16_pm) : (buffer, buffer, buffer)
     kernel.launch @t8_n16_w4a8_t16_3072x1536(%v16_w8x, %w857bf, %v16_t13, %v16_pm) : (buffer, view<2396160xi8>, buffer, buffer)
@@ -300519,10 +300571,12 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   %v16_t3691b = index.constant 4608 : offset
   %v16_t3691 = buffer.alloca<global> align(256) %v16_t3691b : buffer
     command.concurrent {
-      kernel.launch @t5_wht_s8_t16(%v16_t9, %v16_w8x, %v16_pm) : (buffer, buffer, buffer)
+      command.serial {
+        kernel.launch @t5_wht_s8_t16(%v16_t9, %v16_w8x, %v16_pm) : (buffer, buffer, buffer)
+        kernel.launch @t5_n16_w4a8_t16(%v16_w8x, %w879bf, %w881bf, %w883bf, %w889bf, %v16_t3654, %v16_t3665, %v16_t3676, %v16_t3700, %v16_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
+      }
       kernel.launch @v16c_gdp_tiny_t01(%v16_t9, %w879, %v16_t3654, %w881, %v16_t3665, %w883, %v16_t3676, %w889, %v16_t3700, %w885, %v16_t3687, %w886, %v16_t3691, %v16_pm) : (buffer, view<5308416xi8>, buffer, view<15925248xi8>, buffer, view<7962624xi8>, buffer, view<2654208xi8>, buffer, view<41472xi8>, buffer, view<124416xi8>, buffer, buffer)
     }
-    kernel.launch @t5_n16_w4a8_t16(%v16_w8x, %w879bf, %w881bf, %w883bf, %w889bf, %v16_t3654, %v16_t3665, %v16_t3676, %v16_t3700, %v16_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
   %v16_t3695b = index.constant 6144 : offset
   %v16_t3695 = buffer.alloca<global> align(256) %v16_t3695b : buffer
   %v16_qso_25 = index.constant 49305600 : offset
@@ -300721,10 +300775,12 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   command.serial {
     command.concurrent {
-      kernel.launch @t5_wht_s8_t16(%v16_t9, %v16_w8x, %v16_pm) : (buffer, buffer, buffer)
+      command.serial {
+        kernel.launch @t5_wht_s8_t16(%v16_t9, %v16_w8x, %v16_pm) : (buffer, buffer, buffer)
+        kernel.launch @t5_n16_w4a8_t16(%v16_w8x, %w921bf, %w923bf, %w925bf, %w931bf, %v16_t3832, %v16_t3843, %v16_t3854, %v16_t3878, %v16_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
+      }
       kernel.launch @v16c_gdp_tiny_t01(%v16_t9, %w921, %v16_t3832, %w923, %v16_t3843, %w925, %v16_t3854, %w931, %v16_t3878, %w927, %v16_t3865, %w928, %v16_t3869, %v16_pm) : (buffer, view<5308416xi8>, buffer, view<15925248xi8>, buffer, view<7962624xi8>, buffer, view<2654208xi8>, buffer, view<41472xi8>, buffer, view<124416xi8>, buffer, buffer)
     }
-    kernel.launch @t5_n16_w4a8_t16(%v16_w8x, %w921bf, %w923bf, %w925bf, %w931bf, %v16_t3832, %v16_t3843, %v16_t3854, %v16_t3878, %v16_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
   kernel.launch @v16c_gdp_fused(%origins, %metadata, %v16_pm, %arena, %v16_pairs, %v16_qso_26, %v16_t3832, %w922, %v16_s3839o, %v16_t3843, %w924, %v16_s3850o, %v16_t3854, %w926, %v16_s3861o, %v16_t3865, %v16_t3869, %w929, %w930, %v16_s3884o, %v16_t3878, %w932, %v16_t3888) : (buffer, buffer, buffer, buffer, buffer, offset, buffer, view<24576xi8>, offset, buffer, view<73728xi8>, offset, buffer, view<36864xi8>, offset, buffer, buffer, view<48xi8>, view<48xi8>, offset, buffer, view<3072xi8>, buffer)
     kernel.launch @t8_wht_s8_t16_k1536(%v16_t3888, %v16_w8x, %v16_pm) : (buffer, buffer, buffer)
     kernel.launch @t8_n16_w4a8_t16_3072x1536(%v16_w8x, %w933bf, %v16_t13, %v16_pm) : (buffer, view<2396160xi8>, buffer, buffer)
@@ -300822,10 +300878,12 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   command.serial {
     command.concurrent {
-      kernel.launch @t5_wht_s8_t16(%v16_t9, %v16_w8x, %v16_pm) : (buffer, buffer, buffer)
+      command.serial {
+        kernel.launch @t5_wht_s8_t16(%v16_t9, %v16_w8x, %v16_pm) : (buffer, buffer, buffer)
+        kernel.launch @t5_n16_w4a8_t16(%v16_w8x, %w955bf, %w957bf, %w959bf, %w965bf, %v16_t3972, %v16_t3983, %v16_t3994, %v16_t4018, %v16_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
+      }
       kernel.launch @v16c_gdp_tiny_t01(%v16_t9, %w955, %v16_t3972, %w957, %v16_t3983, %w959, %v16_t3994, %w965, %v16_t4018, %w961, %v16_t4005, %w962, %v16_t4009, %v16_pm) : (buffer, view<5308416xi8>, buffer, view<15925248xi8>, buffer, view<7962624xi8>, buffer, view<2654208xi8>, buffer, view<41472xi8>, buffer, view<124416xi8>, buffer, buffer)
     }
-    kernel.launch @t5_n16_w4a8_t16(%v16_w8x, %w955bf, %w957bf, %w959bf, %w965bf, %v16_t3972, %v16_t3983, %v16_t3994, %v16_t4018, %v16_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
   kernel.launch @v16c_gdp_fused(%origins, %metadata, %v16_pm, %arena, %v16_pairs, %v16_qso_27, %v16_t3972, %w956, %v16_s3979o, %v16_t3983, %w958, %v16_s3990o, %v16_t3994, %w960, %v16_s4001o, %v16_t4005, %v16_t4009, %w963, %w964, %v16_s4024o, %v16_t4018, %w966, %v16_t4028) : (buffer, buffer, buffer, buffer, buffer, offset, buffer, view<24576xi8>, offset, buffer, view<73728xi8>, offset, buffer, view<36864xi8>, offset, buffer, buffer, view<48xi8>, view<48xi8>, offset, buffer, view<3072xi8>, buffer)
     kernel.launch @t8_wht_s8_t16_k1536(%v16_t4028, %v16_w8x, %v16_pm) : (buffer, buffer, buffer)
     kernel.launch @t8_n16_w4a8_t16_3072x1536(%v16_w8x, %w967bf, %v16_t13, %v16_pm) : (buffer, view<2396160xi8>, buffer, buffer)
@@ -300878,10 +300936,12 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   %v16_t4149b = index.constant 4608 : offset
   %v16_t4149 = buffer.alloca<global> align(256) %v16_t4149b : buffer
     command.concurrent {
-      kernel.launch @t5_wht_s8_t16(%v16_t9, %v16_w8x, %v16_pm) : (buffer, buffer, buffer)
+      command.serial {
+        kernel.launch @t5_wht_s8_t16(%v16_t9, %v16_w8x, %v16_pm) : (buffer, buffer, buffer)
+        kernel.launch @t5_n16_w4a8_t16(%v16_w8x, %w989bf, %w991bf, %w993bf, %w999bf, %v16_t4112, %v16_t4123, %v16_t4134, %v16_t4158, %v16_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
+      }
       kernel.launch @v16c_gdp_tiny_t01(%v16_t9, %w989, %v16_t4112, %w991, %v16_t4123, %w993, %v16_t4134, %w999, %v16_t4158, %w995, %v16_t4145, %w996, %v16_t4149, %v16_pm) : (buffer, view<5308416xi8>, buffer, view<15925248xi8>, buffer, view<7962624xi8>, buffer, view<2654208xi8>, buffer, view<41472xi8>, buffer, view<124416xi8>, buffer, buffer)
     }
-    kernel.launch @t5_n16_w4a8_t16(%v16_w8x, %w989bf, %w991bf, %w993bf, %w999bf, %v16_t4112, %v16_t4123, %v16_t4134, %v16_t4158, %v16_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
   %v16_t4153b = index.constant 6144 : offset
   %v16_t4153 = buffer.alloca<global> align(256) %v16_t4153b : buffer
   %v16_qso_28 = index.constant 55222272 : offset
@@ -301080,10 +301140,12 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   command.serial {
     command.concurrent {
-      kernel.launch @t5_wht_s8_t16(%v16_t9, %v16_w8x, %v16_pm) : (buffer, buffer, buffer)
+      command.serial {
+        kernel.launch @t5_wht_s8_t16(%v16_t9, %v16_w8x, %v16_pm) : (buffer, buffer, buffer)
+        kernel.launch @t5_n16_w4a8_t16(%v16_w8x, %w1031bf, %w1033bf, %w1035bf, %w1041bf, %v16_t4290, %v16_t4301, %v16_t4312, %v16_t4336, %v16_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
+      }
       kernel.launch @v16c_gdp_tiny_t01(%v16_t9, %w1031, %v16_t4290, %w1033, %v16_t4301, %w1035, %v16_t4312, %w1041, %v16_t4336, %w1037, %v16_t4323, %w1038, %v16_t4327, %v16_pm) : (buffer, view<5308416xi8>, buffer, view<15925248xi8>, buffer, view<7962624xi8>, buffer, view<2654208xi8>, buffer, view<41472xi8>, buffer, view<124416xi8>, buffer, buffer)
     }
-    kernel.launch @t5_n16_w4a8_t16(%v16_w8x, %w1031bf, %w1033bf, %w1035bf, %w1041bf, %v16_t4290, %v16_t4301, %v16_t4312, %v16_t4336, %v16_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
   kernel.launch @v16c_gdp_fused(%origins, %metadata, %v16_pm, %arena, %v16_pairs, %v16_qso_29, %v16_t4290, %w1032, %v16_s4297o, %v16_t4301, %w1034, %v16_s4308o, %v16_t4312, %w1036, %v16_s4319o, %v16_t4323, %v16_t4327, %w1039, %w1040, %v16_s4342o, %v16_t4336, %w1042, %v16_t4346) : (buffer, buffer, buffer, buffer, buffer, offset, buffer, view<24576xi8>, offset, buffer, view<73728xi8>, offset, buffer, view<36864xi8>, offset, buffer, buffer, view<48xi8>, view<48xi8>, offset, buffer, view<3072xi8>, buffer)
     kernel.launch @t8_wht_s8_t16_k1536(%v16_t4346, %v16_w8x, %v16_pm) : (buffer, buffer, buffer)
     kernel.launch @t8_n16_w4a8_t16_3072x1536(%v16_w8x, %w1043bf, %v16_t13, %v16_pm) : (buffer, view<2396160xi8>, buffer, buffer)
@@ -301136,10 +301198,12 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   %v16_t4467b = index.constant 4608 : offset
   %v16_t4467 = buffer.alloca<global> align(256) %v16_t4467b : buffer
     command.concurrent {
-      kernel.launch @t5_wht_s8_t16(%v16_t9, %v16_w8x, %v16_pm) : (buffer, buffer, buffer)
+      command.serial {
+        kernel.launch @t5_wht_s8_t16(%v16_t9, %v16_w8x, %v16_pm) : (buffer, buffer, buffer)
+        kernel.launch @t5_n16_w4a8_t16(%v16_w8x, %w1065bf, %w1067bf, %w1069bf, %w1075bf, %v16_t4430, %v16_t4441, %v16_t4452, %v16_t4476, %v16_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
+      }
       kernel.launch @v16c_gdp_tiny_t01(%v16_t9, %w1065, %v16_t4430, %w1067, %v16_t4441, %w1069, %v16_t4452, %w1075, %v16_t4476, %w1071, %v16_t4463, %w1072, %v16_t4467, %v16_pm) : (buffer, view<5308416xi8>, buffer, view<15925248xi8>, buffer, view<7962624xi8>, buffer, view<2654208xi8>, buffer, view<41472xi8>, buffer, view<124416xi8>, buffer, buffer)
     }
-    kernel.launch @t5_n16_w4a8_t16(%v16_w8x, %w1065bf, %w1067bf, %w1069bf, %w1075bf, %v16_t4430, %v16_t4441, %v16_t4452, %v16_t4476, %v16_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
   %v16_t4471b = index.constant 6144 : offset
   %v16_t4471 = buffer.alloca<global> align(256) %v16_t4471b : buffer
   %v16_qso_30 = index.constant 59166720 : offset
@@ -301190,10 +301254,12 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   %v16_t4559b = index.constant 4608 : offset
   %v16_t4559 = buffer.alloca<global> align(256) %v16_t4559b : buffer
     command.concurrent {
-      kernel.launch @t5_wht_s8_t16(%v16_t9, %v16_w8x, %v16_pm) : (buffer, buffer, buffer)
+      command.serial {
+        kernel.launch @t5_wht_s8_t16(%v16_t9, %v16_w8x, %v16_pm) : (buffer, buffer, buffer)
+        kernel.launch @t5_n16_w4a8_t16(%v16_w8x, %w1088bf, %w1090bf, %w1092bf, %w1098bf, %v16_t4522, %v16_t4533, %v16_t4544, %v16_t4568, %v16_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
+      }
       kernel.launch @v16c_gdp_tiny_t01(%v16_t9, %w1088, %v16_t4522, %w1090, %v16_t4533, %w1092, %v16_t4544, %w1098, %v16_t4568, %w1094, %v16_t4555, %w1095, %v16_t4559, %v16_pm) : (buffer, view<5308416xi8>, buffer, view<15925248xi8>, buffer, view<7962624xi8>, buffer, view<2654208xi8>, buffer, view<41472xi8>, buffer, view<124416xi8>, buffer, buffer)
     }
-    kernel.launch @t5_n16_w4a8_t16(%v16_w8x, %w1088bf, %w1090bf, %w1092bf, %w1098bf, %v16_t4522, %v16_t4533, %v16_t4544, %v16_t4568, %v16_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
   %v16_t4563b = index.constant 6144 : offset
   %v16_t4563 = buffer.alloca<global> align(256) %v16_t4563b : buffer
   %v16_qso_31 = index.constant 61138944 : offset
@@ -301326,10 +301392,12 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   %v32_t59b = index.constant 9216 : offset
   %v32_t59 = buffer.alloca<global> align(256) %v32_t59b : buffer
     command.concurrent {
-      kernel.launch @t5_wht_s8_t32(%v32_t9, %v32_w8x, %v32_pm) : (buffer, buffer, buffer)
+      command.serial {
+        kernel.launch @t5_wht_s8_t32(%v32_t9, %v32_w8x, %v32_pm) : (buffer, buffer, buffer)
+        kernel.launch @t5_n16_w4a8_t32(%v32_w8x, %w3bf, %w5bf, %w7bf, %w13bf, %v32_t22, %v32_t33, %v32_t44, %v32_t68, %v32_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
+      }
       kernel.launch @v32c_gdp_tiny_t01(%v32_t9, %w3, %v32_t22, %w5, %v32_t33, %w7, %v32_t44, %w13, %v32_t68, %w9, %v32_t55, %w10, %v32_t59, %v32_pm) : (buffer, view<5308416xi8>, buffer, view<15925248xi8>, buffer, view<7962624xi8>, buffer, view<2654208xi8>, buffer, view<41472xi8>, buffer, view<124416xi8>, buffer, buffer)
     }
-    kernel.launch @t5_n16_w4a8_t32(%v32_w8x, %w3bf, %w5bf, %w7bf, %w13bf, %v32_t22, %v32_t33, %v32_t44, %v32_t68, %v32_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
   %v32_t63b = index.constant 12288 : offset
   %v32_t63 = buffer.alloca<global> align(256) %v32_t63b : buffer
   %v32_qso_0 = index.constant 0 : offset
@@ -301381,10 +301449,12 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   %v32_t151b = index.constant 9216 : offset
   %v32_t151 = buffer.alloca<global> align(256) %v32_t151b : buffer
     command.concurrent {
-      kernel.launch @t5_wht_s8_t32(%v32_t9, %v32_w8x, %v32_pm) : (buffer, buffer, buffer)
+      command.serial {
+        kernel.launch @t5_wht_s8_t32(%v32_t9, %v32_w8x, %v32_pm) : (buffer, buffer, buffer)
+        kernel.launch @t5_n16_w4a8_t32(%v32_w8x, %w26bf, %w28bf, %w30bf, %w36bf, %v32_t114, %v32_t125, %v32_t136, %v32_t160, %v32_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
+      }
       kernel.launch @v32c_gdp_tiny_t01(%v32_t9, %w26, %v32_t114, %w28, %v32_t125, %w30, %v32_t136, %w36, %v32_t160, %w32, %v32_t147, %w33, %v32_t151, %v32_pm) : (buffer, view<5308416xi8>, buffer, view<15925248xi8>, buffer, view<7962624xi8>, buffer, view<2654208xi8>, buffer, view<41472xi8>, buffer, view<124416xi8>, buffer, buffer)
     }
-    kernel.launch @t5_n16_w4a8_t32(%v32_w8x, %w26bf, %w28bf, %w30bf, %w36bf, %v32_t114, %v32_t125, %v32_t136, %v32_t160, %v32_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
   %v32_t155b = index.constant 12288 : offset
   %v32_t155 = buffer.alloca<global> align(256) %v32_t155b : buffer
   %v32_qso_1 = index.constant 3944448 : offset
@@ -301436,10 +301506,12 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   %v32_t243b = index.constant 9216 : offset
   %v32_t243 = buffer.alloca<global> align(256) %v32_t243b : buffer
     command.concurrent {
-      kernel.launch @t5_wht_s8_t32(%v32_t9, %v32_w8x, %v32_pm) : (buffer, buffer, buffer)
+      command.serial {
+        kernel.launch @t5_wht_s8_t32(%v32_t9, %v32_w8x, %v32_pm) : (buffer, buffer, buffer)
+        kernel.launch @t5_n16_w4a8_t32(%v32_w8x, %w49bf, %w51bf, %w53bf, %w59bf, %v32_t206, %v32_t217, %v32_t228, %v32_t252, %v32_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
+      }
       kernel.launch @v32c_gdp_tiny_t01(%v32_t9, %w49, %v32_t206, %w51, %v32_t217, %w53, %v32_t228, %w59, %v32_t252, %w55, %v32_t239, %w56, %v32_t243, %v32_pm) : (buffer, view<5308416xi8>, buffer, view<15925248xi8>, buffer, view<7962624xi8>, buffer, view<2654208xi8>, buffer, view<41472xi8>, buffer, view<124416xi8>, buffer, buffer)
     }
-    kernel.launch @t5_n16_w4a8_t32(%v32_w8x, %w49bf, %w51bf, %w53bf, %w59bf, %v32_t206, %v32_t217, %v32_t228, %v32_t252, %v32_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
   %v32_t247b = index.constant 12288 : offset
   %v32_t247 = buffer.alloca<global> align(256) %v32_t247b : buffer
   %v32_qso_2 = index.constant 7888896 : offset
@@ -301638,10 +301710,12 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   command.serial {
     command.concurrent {
-      kernel.launch @t5_wht_s8_t32(%v32_t9, %v32_w8x, %v32_pm) : (buffer, buffer, buffer)
+      command.serial {
+        kernel.launch @t5_wht_s8_t32(%v32_t9, %v32_w8x, %v32_pm) : (buffer, buffer, buffer)
+        kernel.launch @t5_n16_w4a8_t32(%v32_w8x, %w91bf, %w93bf, %w95bf, %w101bf, %v32_t384, %v32_t395, %v32_t406, %v32_t430, %v32_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
+      }
       kernel.launch @v32c_gdp_tiny_t01(%v32_t9, %w91, %v32_t384, %w93, %v32_t395, %w95, %v32_t406, %w101, %v32_t430, %w97, %v32_t417, %w98, %v32_t421, %v32_pm) : (buffer, view<5308416xi8>, buffer, view<15925248xi8>, buffer, view<7962624xi8>, buffer, view<2654208xi8>, buffer, view<41472xi8>, buffer, view<124416xi8>, buffer, buffer)
     }
-    kernel.launch @t5_n16_w4a8_t32(%v32_w8x, %w91bf, %w93bf, %w95bf, %w101bf, %v32_t384, %v32_t395, %v32_t406, %v32_t430, %v32_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
   kernel.launch @v32c_gdp_fused(%origins, %metadata, %v32_pm, %arena, %v32_pairs, %v32_qso_3, %v32_t384, %w92, %v32_s391o, %v32_t395, %w94, %v32_s402o, %v32_t406, %w96, %v32_s413o, %v32_t417, %v32_t421, %w99, %w100, %v32_s436o, %v32_t430, %w102, %v32_t440) : (buffer, buffer, buffer, buffer, buffer, offset, buffer, view<24576xi8>, offset, buffer, view<73728xi8>, offset, buffer, view<36864xi8>, offset, buffer, buffer, view<48xi8>, view<48xi8>, offset, buffer, view<3072xi8>, buffer)
     kernel.launch @t8_wht_s8_t32_k1536(%v32_t440, %v32_w8x, %v32_pm) : (buffer, buffer, buffer)
     kernel.launch @t8_n16_w4a8_t32_3072x1536(%v32_w8x, %w103bf, %v32_t13, %v32_pm) : (buffer, view<2396160xi8>, buffer, buffer)
@@ -301739,10 +301813,12 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   command.serial {
     command.concurrent {
-      kernel.launch @t5_wht_s8_t32(%v32_t9, %v32_w8x, %v32_pm) : (buffer, buffer, buffer)
+      command.serial {
+        kernel.launch @t5_wht_s8_t32(%v32_t9, %v32_w8x, %v32_pm) : (buffer, buffer, buffer)
+        kernel.launch @t5_n16_w4a8_t32(%v32_w8x, %w125bf, %w127bf, %w129bf, %w135bf, %v32_t524, %v32_t535, %v32_t546, %v32_t570, %v32_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
+      }
       kernel.launch @v32c_gdp_tiny_t01(%v32_t9, %w125, %v32_t524, %w127, %v32_t535, %w129, %v32_t546, %w135, %v32_t570, %w131, %v32_t557, %w132, %v32_t561, %v32_pm) : (buffer, view<5308416xi8>, buffer, view<15925248xi8>, buffer, view<7962624xi8>, buffer, view<2654208xi8>, buffer, view<41472xi8>, buffer, view<124416xi8>, buffer, buffer)
     }
-    kernel.launch @t5_n16_w4a8_t32(%v32_w8x, %w125bf, %w127bf, %w129bf, %w135bf, %v32_t524, %v32_t535, %v32_t546, %v32_t570, %v32_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
   kernel.launch @v32c_gdp_fused(%origins, %metadata, %v32_pm, %arena, %v32_pairs, %v32_qso_4, %v32_t524, %w126, %v32_s531o, %v32_t535, %w128, %v32_s542o, %v32_t546, %w130, %v32_s553o, %v32_t557, %v32_t561, %w133, %w134, %v32_s576o, %v32_t570, %w136, %v32_t580) : (buffer, buffer, buffer, buffer, buffer, offset, buffer, view<24576xi8>, offset, buffer, view<73728xi8>, offset, buffer, view<36864xi8>, offset, buffer, buffer, view<48xi8>, view<48xi8>, offset, buffer, view<3072xi8>, buffer)
     kernel.launch @t8_wht_s8_t32_k1536(%v32_t580, %v32_w8x, %v32_pm) : (buffer, buffer, buffer)
     kernel.launch @t8_n16_w4a8_t32_3072x1536(%v32_w8x, %w137bf, %v32_t13, %v32_pm) : (buffer, view<2396160xi8>, buffer, buffer)
@@ -301795,10 +301871,12 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   %v32_t701b = index.constant 9216 : offset
   %v32_t701 = buffer.alloca<global> align(256) %v32_t701b : buffer
     command.concurrent {
-      kernel.launch @t5_wht_s8_t32(%v32_t9, %v32_w8x, %v32_pm) : (buffer, buffer, buffer)
+      command.serial {
+        kernel.launch @t5_wht_s8_t32(%v32_t9, %v32_w8x, %v32_pm) : (buffer, buffer, buffer)
+        kernel.launch @t5_n16_w4a8_t32(%v32_w8x, %w159bf, %w161bf, %w163bf, %w169bf, %v32_t664, %v32_t675, %v32_t686, %v32_t710, %v32_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
+      }
       kernel.launch @v32c_gdp_tiny_t01(%v32_t9, %w159, %v32_t664, %w161, %v32_t675, %w163, %v32_t686, %w169, %v32_t710, %w165, %v32_t697, %w166, %v32_t701, %v32_pm) : (buffer, view<5308416xi8>, buffer, view<15925248xi8>, buffer, view<7962624xi8>, buffer, view<2654208xi8>, buffer, view<41472xi8>, buffer, view<124416xi8>, buffer, buffer)
     }
-    kernel.launch @t5_n16_w4a8_t32(%v32_w8x, %w159bf, %w161bf, %w163bf, %w169bf, %v32_t664, %v32_t675, %v32_t686, %v32_t710, %v32_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
   %v32_t705b = index.constant 12288 : offset
   %v32_t705 = buffer.alloca<global> align(256) %v32_t705b : buffer
   %v32_qso_5 = index.constant 19722240 : offset
@@ -301997,10 +302075,12 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   command.serial {
     command.concurrent {
-      kernel.launch @t5_wht_s8_t32(%v32_t9, %v32_w8x, %v32_pm) : (buffer, buffer, buffer)
+      command.serial {
+        kernel.launch @t5_wht_s8_t32(%v32_t9, %v32_w8x, %v32_pm) : (buffer, buffer, buffer)
+        kernel.launch @t5_n16_w4a8_t32(%v32_w8x, %w201bf, %w203bf, %w205bf, %w211bf, %v32_t842, %v32_t853, %v32_t864, %v32_t888, %v32_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
+      }
       kernel.launch @v32c_gdp_tiny_t01(%v32_t9, %w201, %v32_t842, %w203, %v32_t853, %w205, %v32_t864, %w211, %v32_t888, %w207, %v32_t875, %w208, %v32_t879, %v32_pm) : (buffer, view<5308416xi8>, buffer, view<15925248xi8>, buffer, view<7962624xi8>, buffer, view<2654208xi8>, buffer, view<41472xi8>, buffer, view<124416xi8>, buffer, buffer)
     }
-    kernel.launch @t5_n16_w4a8_t32(%v32_w8x, %w201bf, %w203bf, %w205bf, %w211bf, %v32_t842, %v32_t853, %v32_t864, %v32_t888, %v32_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
   kernel.launch @v32c_gdp_fused(%origins, %metadata, %v32_pm, %arena, %v32_pairs, %v32_qso_6, %v32_t842, %w202, %v32_s849o, %v32_t853, %w204, %v32_s860o, %v32_t864, %w206, %v32_s871o, %v32_t875, %v32_t879, %w209, %w210, %v32_s894o, %v32_t888, %w212, %v32_t898) : (buffer, buffer, buffer, buffer, buffer, offset, buffer, view<24576xi8>, offset, buffer, view<73728xi8>, offset, buffer, view<36864xi8>, offset, buffer, buffer, view<48xi8>, view<48xi8>, offset, buffer, view<3072xi8>, buffer)
     kernel.launch @t8_wht_s8_t32_k1536(%v32_t898, %v32_w8x, %v32_pm) : (buffer, buffer, buffer)
     kernel.launch @t8_n16_w4a8_t32_3072x1536(%v32_w8x, %w213bf, %v32_t13, %v32_pm) : (buffer, view<2396160xi8>, buffer, buffer)
@@ -302098,10 +302178,12 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   command.serial {
     command.concurrent {
-      kernel.launch @t5_wht_s8_t32(%v32_t9, %v32_w8x, %v32_pm) : (buffer, buffer, buffer)
+      command.serial {
+        kernel.launch @t5_wht_s8_t32(%v32_t9, %v32_w8x, %v32_pm) : (buffer, buffer, buffer)
+        kernel.launch @t5_n16_w4a8_t32(%v32_w8x, %w235bf, %w237bf, %w239bf, %w245bf, %v32_t982, %v32_t993, %v32_t1004, %v32_t1028, %v32_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
+      }
       kernel.launch @v32c_gdp_tiny_t01(%v32_t9, %w235, %v32_t982, %w237, %v32_t993, %w239, %v32_t1004, %w245, %v32_t1028, %w241, %v32_t1015, %w242, %v32_t1019, %v32_pm) : (buffer, view<5308416xi8>, buffer, view<15925248xi8>, buffer, view<7962624xi8>, buffer, view<2654208xi8>, buffer, view<41472xi8>, buffer, view<124416xi8>, buffer, buffer)
     }
-    kernel.launch @t5_n16_w4a8_t32(%v32_w8x, %w235bf, %w237bf, %w239bf, %w245bf, %v32_t982, %v32_t993, %v32_t1004, %v32_t1028, %v32_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
   kernel.launch @v32c_gdp_fused(%origins, %metadata, %v32_pm, %arena, %v32_pairs, %v32_qso_7, %v32_t982, %w236, %v32_s989o, %v32_t993, %w238, %v32_s1000o, %v32_t1004, %w240, %v32_s1011o, %v32_t1015, %v32_t1019, %w243, %w244, %v32_s1034o, %v32_t1028, %w246, %v32_t1038) : (buffer, buffer, buffer, buffer, buffer, offset, buffer, view<24576xi8>, offset, buffer, view<73728xi8>, offset, buffer, view<36864xi8>, offset, buffer, buffer, view<48xi8>, view<48xi8>, offset, buffer, view<3072xi8>, buffer)
     kernel.launch @t8_wht_s8_t32_k1536(%v32_t1038, %v32_w8x, %v32_pm) : (buffer, buffer, buffer)
     kernel.launch @t8_n16_w4a8_t32_3072x1536(%v32_w8x, %w247bf, %v32_t13, %v32_pm) : (buffer, view<2396160xi8>, buffer, buffer)
@@ -302199,10 +302281,12 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   command.serial {
     command.concurrent {
-      kernel.launch @t5_wht_s8_t32(%v32_t9, %v32_w8x, %v32_pm) : (buffer, buffer, buffer)
+      command.serial {
+        kernel.launch @t5_wht_s8_t32(%v32_t9, %v32_w8x, %v32_pm) : (buffer, buffer, buffer)
+        kernel.launch @t5_n16_w4a8_t32(%v32_w8x, %w269bf, %w271bf, %w273bf, %w279bf, %v32_t1122, %v32_t1133, %v32_t1144, %v32_t1168, %v32_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
+      }
       kernel.launch @v32c_gdp_tiny_t01(%v32_t9, %w269, %v32_t1122, %w271, %v32_t1133, %w273, %v32_t1144, %w279, %v32_t1168, %w275, %v32_t1155, %w276, %v32_t1159, %v32_pm) : (buffer, view<5308416xi8>, buffer, view<15925248xi8>, buffer, view<7962624xi8>, buffer, view<2654208xi8>, buffer, view<41472xi8>, buffer, view<124416xi8>, buffer, buffer)
     }
-    kernel.launch @t5_n16_w4a8_t32(%v32_w8x, %w269bf, %w271bf, %w273bf, %w279bf, %v32_t1122, %v32_t1133, %v32_t1144, %v32_t1168, %v32_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
   kernel.launch @v32c_gdp_fused(%origins, %metadata, %v32_pm, %arena, %v32_pairs, %v32_qso_8, %v32_t1122, %w270, %v32_s1129o, %v32_t1133, %w272, %v32_s1140o, %v32_t1144, %w274, %v32_s1151o, %v32_t1155, %v32_t1159, %w277, %w278, %v32_s1174o, %v32_t1168, %w280, %v32_t1178) : (buffer, buffer, buffer, buffer, buffer, offset, buffer, view<24576xi8>, offset, buffer, view<73728xi8>, offset, buffer, view<36864xi8>, offset, buffer, buffer, view<48xi8>, view<48xi8>, offset, buffer, view<3072xi8>, buffer)
     kernel.launch @t8_wht_s8_t32_k1536(%v32_t1178, %v32_w8x, %v32_pm) : (buffer, buffer, buffer)
     kernel.launch @t8_n16_w4a8_t32_3072x1536(%v32_w8x, %w281bf, %v32_t13, %v32_pm) : (buffer, view<2396160xi8>, buffer, buffer)
@@ -302255,10 +302339,12 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   %v32_t1299b = index.constant 9216 : offset
   %v32_t1299 = buffer.alloca<global> align(256) %v32_t1299b : buffer
     command.concurrent {
-      kernel.launch @t5_wht_s8_t32(%v32_t9, %v32_w8x, %v32_pm) : (buffer, buffer, buffer)
+      command.serial {
+        kernel.launch @t5_wht_s8_t32(%v32_t9, %v32_w8x, %v32_pm) : (buffer, buffer, buffer)
+        kernel.launch @t5_n16_w4a8_t32(%v32_w8x, %w303bf, %w305bf, %w307bf, %w313bf, %v32_t1262, %v32_t1273, %v32_t1284, %v32_t1308, %v32_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
+      }
       kernel.launch @v32c_gdp_tiny_t01(%v32_t9, %w303, %v32_t1262, %w305, %v32_t1273, %w307, %v32_t1284, %w313, %v32_t1308, %w309, %v32_t1295, %w310, %v32_t1299, %v32_pm) : (buffer, view<5308416xi8>, buffer, view<15925248xi8>, buffer, view<7962624xi8>, buffer, view<2654208xi8>, buffer, view<41472xi8>, buffer, view<124416xi8>, buffer, buffer)
     }
-    kernel.launch @t5_n16_w4a8_t32(%v32_w8x, %w303bf, %w305bf, %w307bf, %w313bf, %v32_t1262, %v32_t1273, %v32_t1284, %v32_t1308, %v32_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
   %v32_t1303b = index.constant 12288 : offset
   %v32_t1303 = buffer.alloca<global> align(256) %v32_t1303b : buffer
   %v32_qso_9 = index.constant 35500032 : offset
@@ -302457,10 +302543,12 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   command.serial {
     command.concurrent {
-      kernel.launch @t5_wht_s8_t32(%v32_t9, %v32_w8x, %v32_pm) : (buffer, buffer, buffer)
+      command.serial {
+        kernel.launch @t5_wht_s8_t32(%v32_t9, %v32_w8x, %v32_pm) : (buffer, buffer, buffer)
+        kernel.launch @t5_n16_w4a8_t32(%v32_w8x, %w345bf, %w347bf, %w349bf, %w355bf, %v32_t1440, %v32_t1451, %v32_t1462, %v32_t1486, %v32_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
+      }
       kernel.launch @v32c_gdp_tiny_t01(%v32_t9, %w345, %v32_t1440, %w347, %v32_t1451, %w349, %v32_t1462, %w355, %v32_t1486, %w351, %v32_t1473, %w352, %v32_t1477, %v32_pm) : (buffer, view<5308416xi8>, buffer, view<15925248xi8>, buffer, view<7962624xi8>, buffer, view<2654208xi8>, buffer, view<41472xi8>, buffer, view<124416xi8>, buffer, buffer)
     }
-    kernel.launch @t5_n16_w4a8_t32(%v32_w8x, %w345bf, %w347bf, %w349bf, %w355bf, %v32_t1440, %v32_t1451, %v32_t1462, %v32_t1486, %v32_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
   kernel.launch @v32c_gdp_fused(%origins, %metadata, %v32_pm, %arena, %v32_pairs, %v32_qso_10, %v32_t1440, %w346, %v32_s1447o, %v32_t1451, %w348, %v32_s1458o, %v32_t1462, %w350, %v32_s1469o, %v32_t1473, %v32_t1477, %w353, %w354, %v32_s1492o, %v32_t1486, %w356, %v32_t1496) : (buffer, buffer, buffer, buffer, buffer, offset, buffer, view<24576xi8>, offset, buffer, view<73728xi8>, offset, buffer, view<36864xi8>, offset, buffer, buffer, view<48xi8>, view<48xi8>, offset, buffer, view<3072xi8>, buffer)
     kernel.launch @t8_wht_s8_t32_k1536(%v32_t1496, %v32_w8x, %v32_pm) : (buffer, buffer, buffer)
     kernel.launch @t8_n16_w4a8_t32_3072x1536(%v32_w8x, %w357bf, %v32_t13, %v32_pm) : (buffer, view<2396160xi8>, buffer, buffer)
@@ -302558,10 +302646,12 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   command.serial {
     command.concurrent {
-      kernel.launch @t5_wht_s8_t32(%v32_t9, %v32_w8x, %v32_pm) : (buffer, buffer, buffer)
+      command.serial {
+        kernel.launch @t5_wht_s8_t32(%v32_t9, %v32_w8x, %v32_pm) : (buffer, buffer, buffer)
+        kernel.launch @t5_n16_w4a8_t32(%v32_w8x, %w379bf, %w381bf, %w383bf, %w389bf, %v32_t1580, %v32_t1591, %v32_t1602, %v32_t1626, %v32_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
+      }
       kernel.launch @v32c_gdp_tiny_t01(%v32_t9, %w379, %v32_t1580, %w381, %v32_t1591, %w383, %v32_t1602, %w389, %v32_t1626, %w385, %v32_t1613, %w386, %v32_t1617, %v32_pm) : (buffer, view<5308416xi8>, buffer, view<15925248xi8>, buffer, view<7962624xi8>, buffer, view<2654208xi8>, buffer, view<41472xi8>, buffer, view<124416xi8>, buffer, buffer)
     }
-    kernel.launch @t5_n16_w4a8_t32(%v32_w8x, %w379bf, %w381bf, %w383bf, %w389bf, %v32_t1580, %v32_t1591, %v32_t1602, %v32_t1626, %v32_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
   kernel.launch @v32c_gdp_fused(%origins, %metadata, %v32_pm, %arena, %v32_pairs, %v32_qso_11, %v32_t1580, %w380, %v32_s1587o, %v32_t1591, %w382, %v32_s1598o, %v32_t1602, %w384, %v32_s1609o, %v32_t1613, %v32_t1617, %w387, %w388, %v32_s1632o, %v32_t1626, %w390, %v32_t1636) : (buffer, buffer, buffer, buffer, buffer, offset, buffer, view<24576xi8>, offset, buffer, view<73728xi8>, offset, buffer, view<36864xi8>, offset, buffer, buffer, view<48xi8>, view<48xi8>, offset, buffer, view<3072xi8>, buffer)
     kernel.launch @t8_wht_s8_t32_k1536(%v32_t1636, %v32_w8x, %v32_pm) : (buffer, buffer, buffer)
     kernel.launch @t8_n16_w4a8_t32_3072x1536(%v32_w8x, %w391bf, %v32_t13, %v32_pm) : (buffer, view<2396160xi8>, buffer, buffer)
@@ -302659,10 +302749,12 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   command.serial {
     command.concurrent {
-      kernel.launch @t5_wht_s8_t32(%v32_t9, %v32_w8x, %v32_pm) : (buffer, buffer, buffer)
+      command.serial {
+        kernel.launch @t5_wht_s8_t32(%v32_t9, %v32_w8x, %v32_pm) : (buffer, buffer, buffer)
+        kernel.launch @t5_n16_w4a8_t32(%v32_w8x, %w413bf, %w415bf, %w417bf, %w423bf, %v32_t1720, %v32_t1731, %v32_t1742, %v32_t1766, %v32_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
+      }
       kernel.launch @v32c_gdp_tiny_t01(%v32_t9, %w413, %v32_t1720, %w415, %v32_t1731, %w417, %v32_t1742, %w423, %v32_t1766, %w419, %v32_t1753, %w420, %v32_t1757, %v32_pm) : (buffer, view<5308416xi8>, buffer, view<15925248xi8>, buffer, view<7962624xi8>, buffer, view<2654208xi8>, buffer, view<41472xi8>, buffer, view<124416xi8>, buffer, buffer)
     }
-    kernel.launch @t5_n16_w4a8_t32(%v32_w8x, %w413bf, %w415bf, %w417bf, %w423bf, %v32_t1720, %v32_t1731, %v32_t1742, %v32_t1766, %v32_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
   kernel.launch @v32c_gdp_fused(%origins, %metadata, %v32_pm, %arena, %v32_pairs, %v32_qso_12, %v32_t1720, %w414, %v32_s1727o, %v32_t1731, %w416, %v32_s1738o, %v32_t1742, %w418, %v32_s1749o, %v32_t1753, %v32_t1757, %w421, %w422, %v32_s1772o, %v32_t1766, %w424, %v32_t1776) : (buffer, buffer, buffer, buffer, buffer, offset, buffer, view<24576xi8>, offset, buffer, view<73728xi8>, offset, buffer, view<36864xi8>, offset, buffer, buffer, view<48xi8>, view<48xi8>, offset, buffer, view<3072xi8>, buffer)
     kernel.launch @t8_wht_s8_t32_k1536(%v32_t1776, %v32_w8x, %v32_pm) : (buffer, buffer, buffer)
     kernel.launch @t8_n16_w4a8_t32_3072x1536(%v32_w8x, %w425bf, %v32_t13, %v32_pm) : (buffer, view<2396160xi8>, buffer, buffer)
@@ -302715,10 +302807,12 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   %v32_t1897b = index.constant 9216 : offset
   %v32_t1897 = buffer.alloca<global> align(256) %v32_t1897b : buffer
     command.concurrent {
-      kernel.launch @t5_wht_s8_t32(%v32_t9, %v32_w8x, %v32_pm) : (buffer, buffer, buffer)
+      command.serial {
+        kernel.launch @t5_wht_s8_t32(%v32_t9, %v32_w8x, %v32_pm) : (buffer, buffer, buffer)
+        kernel.launch @t5_n16_w4a8_t32(%v32_w8x, %w447bf, %w449bf, %w451bf, %w457bf, %v32_t1860, %v32_t1871, %v32_t1882, %v32_t1906, %v32_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
+      }
       kernel.launch @v32c_gdp_tiny_t01(%v32_t9, %w447, %v32_t1860, %w449, %v32_t1871, %w451, %v32_t1882, %w457, %v32_t1906, %w453, %v32_t1893, %w454, %v32_t1897, %v32_pm) : (buffer, view<5308416xi8>, buffer, view<15925248xi8>, buffer, view<7962624xi8>, buffer, view<2654208xi8>, buffer, view<41472xi8>, buffer, view<124416xi8>, buffer, buffer)
     }
-    kernel.launch @t5_n16_w4a8_t32(%v32_w8x, %w447bf, %w449bf, %w451bf, %w457bf, %v32_t1860, %v32_t1871, %v32_t1882, %v32_t1906, %v32_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
   %v32_t1901b = index.constant 12288 : offset
   %v32_t1901 = buffer.alloca<global> align(256) %v32_t1901b : buffer
   %v32_qso_13 = index.constant 51277824 : offset
@@ -302917,10 +303011,12 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   command.serial {
     command.concurrent {
-      kernel.launch @t5_wht_s8_t32(%v32_t9, %v32_w8x, %v32_pm) : (buffer, buffer, buffer)
+      command.serial {
+        kernel.launch @t5_wht_s8_t32(%v32_t9, %v32_w8x, %v32_pm) : (buffer, buffer, buffer)
+        kernel.launch @t5_n16_w4a8_t32(%v32_w8x, %w489bf, %w491bf, %w493bf, %w499bf, %v32_t2038, %v32_t2049, %v32_t2060, %v32_t2084, %v32_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
+      }
       kernel.launch @v32c_gdp_tiny_t01(%v32_t9, %w489, %v32_t2038, %w491, %v32_t2049, %w493, %v32_t2060, %w499, %v32_t2084, %w495, %v32_t2071, %w496, %v32_t2075, %v32_pm) : (buffer, view<5308416xi8>, buffer, view<15925248xi8>, buffer, view<7962624xi8>, buffer, view<2654208xi8>, buffer, view<41472xi8>, buffer, view<124416xi8>, buffer, buffer)
     }
-    kernel.launch @t5_n16_w4a8_t32(%v32_w8x, %w489bf, %w491bf, %w493bf, %w499bf, %v32_t2038, %v32_t2049, %v32_t2060, %v32_t2084, %v32_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
   kernel.launch @v32c_gdp_fused(%origins, %metadata, %v32_pm, %arena, %v32_pairs, %v32_qso_14, %v32_t2038, %w490, %v32_s2045o, %v32_t2049, %w492, %v32_s2056o, %v32_t2060, %w494, %v32_s2067o, %v32_t2071, %v32_t2075, %w497, %w498, %v32_s2090o, %v32_t2084, %w500, %v32_t2094) : (buffer, buffer, buffer, buffer, buffer, offset, buffer, view<24576xi8>, offset, buffer, view<73728xi8>, offset, buffer, view<36864xi8>, offset, buffer, buffer, view<48xi8>, view<48xi8>, offset, buffer, view<3072xi8>, buffer)
     kernel.launch @t8_wht_s8_t32_k1536(%v32_t2094, %v32_w8x, %v32_pm) : (buffer, buffer, buffer)
     kernel.launch @t8_n16_w4a8_t32_3072x1536(%v32_w8x, %w501bf, %v32_t13, %v32_pm) : (buffer, view<2396160xi8>, buffer, buffer)
@@ -303018,10 +303114,12 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   command.serial {
     command.concurrent {
-      kernel.launch @t5_wht_s8_t32(%v32_t9, %v32_w8x, %v32_pm) : (buffer, buffer, buffer)
+      command.serial {
+        kernel.launch @t5_wht_s8_t32(%v32_t9, %v32_w8x, %v32_pm) : (buffer, buffer, buffer)
+        kernel.launch @t5_n16_w4a8_t32(%v32_w8x, %w523bf, %w525bf, %w527bf, %w533bf, %v32_t2178, %v32_t2189, %v32_t2200, %v32_t2224, %v32_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
+      }
       kernel.launch @v32c_gdp_tiny_t01(%v32_t9, %w523, %v32_t2178, %w525, %v32_t2189, %w527, %v32_t2200, %w533, %v32_t2224, %w529, %v32_t2211, %w530, %v32_t2215, %v32_pm) : (buffer, view<5308416xi8>, buffer, view<15925248xi8>, buffer, view<7962624xi8>, buffer, view<2654208xi8>, buffer, view<41472xi8>, buffer, view<124416xi8>, buffer, buffer)
     }
-    kernel.launch @t5_n16_w4a8_t32(%v32_w8x, %w523bf, %w525bf, %w527bf, %w533bf, %v32_t2178, %v32_t2189, %v32_t2200, %v32_t2224, %v32_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
   kernel.launch @v32c_gdp_fused(%origins, %metadata, %v32_pm, %arena, %v32_pairs, %v32_qso_15, %v32_t2178, %w524, %v32_s2185o, %v32_t2189, %w526, %v32_s2196o, %v32_t2200, %w528, %v32_s2207o, %v32_t2211, %v32_t2215, %w531, %w532, %v32_s2230o, %v32_t2224, %w534, %v32_t2234) : (buffer, buffer, buffer, buffer, buffer, offset, buffer, view<24576xi8>, offset, buffer, view<73728xi8>, offset, buffer, view<36864xi8>, offset, buffer, buffer, view<48xi8>, view<48xi8>, offset, buffer, view<3072xi8>, buffer)
     kernel.launch @t8_wht_s8_t32_k1536(%v32_t2234, %v32_w8x, %v32_pm) : (buffer, buffer, buffer)
     kernel.launch @t8_n16_w4a8_t32_3072x1536(%v32_w8x, %w535bf, %v32_t13, %v32_pm) : (buffer, view<2396160xi8>, buffer, buffer)
@@ -303119,10 +303217,12 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   command.serial {
     command.concurrent {
-      kernel.launch @t5_wht_s8_t32(%v32_t9, %v32_w8x, %v32_pm) : (buffer, buffer, buffer)
+      command.serial {
+        kernel.launch @t5_wht_s8_t32(%v32_t9, %v32_w8x, %v32_pm) : (buffer, buffer, buffer)
+        kernel.launch @t5_n16_w4a8_t32(%v32_w8x, %w557bf, %w559bf, %w561bf, %w567bf, %v32_t2318, %v32_t2329, %v32_t2340, %v32_t2364, %v32_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
+      }
       kernel.launch @v32c_gdp_tiny_t01(%v32_t9, %w557, %v32_t2318, %w559, %v32_t2329, %w561, %v32_t2340, %w567, %v32_t2364, %w563, %v32_t2351, %w564, %v32_t2355, %v32_pm) : (buffer, view<5308416xi8>, buffer, view<15925248xi8>, buffer, view<7962624xi8>, buffer, view<2654208xi8>, buffer, view<41472xi8>, buffer, view<124416xi8>, buffer, buffer)
     }
-    kernel.launch @t5_n16_w4a8_t32(%v32_w8x, %w557bf, %w559bf, %w561bf, %w567bf, %v32_t2318, %v32_t2329, %v32_t2340, %v32_t2364, %v32_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
   kernel.launch @v32c_gdp_fused(%origins, %metadata, %v32_pm, %arena, %v32_pairs, %v32_qso_16, %v32_t2318, %w558, %v32_s2325o, %v32_t2329, %w560, %v32_s2336o, %v32_t2340, %w562, %v32_s2347o, %v32_t2351, %v32_t2355, %w565, %w566, %v32_s2370o, %v32_t2364, %w568, %v32_t2374) : (buffer, buffer, buffer, buffer, buffer, offset, buffer, view<24576xi8>, offset, buffer, view<73728xi8>, offset, buffer, view<36864xi8>, offset, buffer, buffer, view<48xi8>, view<48xi8>, offset, buffer, view<3072xi8>, buffer)
     kernel.launch @t8_wht_s8_t32_k1536(%v32_t2374, %v32_w8x, %v32_pm) : (buffer, buffer, buffer)
     kernel.launch @t8_n16_w4a8_t32_3072x1536(%v32_w8x, %w569bf, %v32_t13, %v32_pm) : (buffer, view<2396160xi8>, buffer, buffer)
@@ -303175,10 +303275,12 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   %v32_t2495b = index.constant 9216 : offset
   %v32_t2495 = buffer.alloca<global> align(256) %v32_t2495b : buffer
     command.concurrent {
-      kernel.launch @t5_wht_s8_t32(%v32_t9, %v32_w8x, %v32_pm) : (buffer, buffer, buffer)
+      command.serial {
+        kernel.launch @t5_wht_s8_t32(%v32_t9, %v32_w8x, %v32_pm) : (buffer, buffer, buffer)
+        kernel.launch @t5_n16_w4a8_t32(%v32_w8x, %w591bf, %w593bf, %w595bf, %w601bf, %v32_t2458, %v32_t2469, %v32_t2480, %v32_t2504, %v32_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
+      }
       kernel.launch @v32c_gdp_tiny_t01(%v32_t9, %w591, %v32_t2458, %w593, %v32_t2469, %w595, %v32_t2480, %w601, %v32_t2504, %w597, %v32_t2491, %w598, %v32_t2495, %v32_pm) : (buffer, view<5308416xi8>, buffer, view<15925248xi8>, buffer, view<7962624xi8>, buffer, view<2654208xi8>, buffer, view<41472xi8>, buffer, view<124416xi8>, buffer, buffer)
     }
-    kernel.launch @t5_n16_w4a8_t32(%v32_w8x, %w591bf, %w593bf, %w595bf, %w601bf, %v32_t2458, %v32_t2469, %v32_t2480, %v32_t2504, %v32_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
   %v32_t2499b = index.constant 12288 : offset
   %v32_t2499 = buffer.alloca<global> align(256) %v32_t2499b : buffer
   %v32_qso_17 = index.constant 67055616 : offset
@@ -303377,10 +303479,12 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   command.serial {
     command.concurrent {
-      kernel.launch @t5_wht_s8_t32(%v32_t9, %v32_w8x, %v32_pm) : (buffer, buffer, buffer)
+      command.serial {
+        kernel.launch @t5_wht_s8_t32(%v32_t9, %v32_w8x, %v32_pm) : (buffer, buffer, buffer)
+        kernel.launch @t5_n16_w4a8_t32(%v32_w8x, %w633bf, %w635bf, %w637bf, %w643bf, %v32_t2636, %v32_t2647, %v32_t2658, %v32_t2682, %v32_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
+      }
       kernel.launch @v32c_gdp_tiny_t01(%v32_t9, %w633, %v32_t2636, %w635, %v32_t2647, %w637, %v32_t2658, %w643, %v32_t2682, %w639, %v32_t2669, %w640, %v32_t2673, %v32_pm) : (buffer, view<5308416xi8>, buffer, view<15925248xi8>, buffer, view<7962624xi8>, buffer, view<2654208xi8>, buffer, view<41472xi8>, buffer, view<124416xi8>, buffer, buffer)
     }
-    kernel.launch @t5_n16_w4a8_t32(%v32_w8x, %w633bf, %w635bf, %w637bf, %w643bf, %v32_t2636, %v32_t2647, %v32_t2658, %v32_t2682, %v32_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
   kernel.launch @v32c_gdp_fused(%origins, %metadata, %v32_pm, %arena, %v32_pairs, %v32_qso_18, %v32_t2636, %w634, %v32_s2643o, %v32_t2647, %w636, %v32_s2654o, %v32_t2658, %w638, %v32_s2665o, %v32_t2669, %v32_t2673, %w641, %w642, %v32_s2688o, %v32_t2682, %w644, %v32_t2692) : (buffer, buffer, buffer, buffer, buffer, offset, buffer, view<24576xi8>, offset, buffer, view<73728xi8>, offset, buffer, view<36864xi8>, offset, buffer, buffer, view<48xi8>, view<48xi8>, offset, buffer, view<3072xi8>, buffer)
     kernel.launch @t8_wht_s8_t32_k1536(%v32_t2692, %v32_w8x, %v32_pm) : (buffer, buffer, buffer)
     kernel.launch @t8_n16_w4a8_t32_3072x1536(%v32_w8x, %w645bf, %v32_t13, %v32_pm) : (buffer, view<2396160xi8>, buffer, buffer)
@@ -303478,10 +303582,12 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   command.serial {
     command.concurrent {
-      kernel.launch @t5_wht_s8_t32(%v32_t9, %v32_w8x, %v32_pm) : (buffer, buffer, buffer)
+      command.serial {
+        kernel.launch @t5_wht_s8_t32(%v32_t9, %v32_w8x, %v32_pm) : (buffer, buffer, buffer)
+        kernel.launch @t5_n16_w4a8_t32(%v32_w8x, %w667bf, %w669bf, %w671bf, %w677bf, %v32_t2776, %v32_t2787, %v32_t2798, %v32_t2822, %v32_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
+      }
       kernel.launch @v32c_gdp_tiny_t01(%v32_t9, %w667, %v32_t2776, %w669, %v32_t2787, %w671, %v32_t2798, %w677, %v32_t2822, %w673, %v32_t2809, %w674, %v32_t2813, %v32_pm) : (buffer, view<5308416xi8>, buffer, view<15925248xi8>, buffer, view<7962624xi8>, buffer, view<2654208xi8>, buffer, view<41472xi8>, buffer, view<124416xi8>, buffer, buffer)
     }
-    kernel.launch @t5_n16_w4a8_t32(%v32_w8x, %w667bf, %w669bf, %w671bf, %w677bf, %v32_t2776, %v32_t2787, %v32_t2798, %v32_t2822, %v32_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
   kernel.launch @v32c_gdp_fused(%origins, %metadata, %v32_pm, %arena, %v32_pairs, %v32_qso_19, %v32_t2776, %w668, %v32_s2783o, %v32_t2787, %w670, %v32_s2794o, %v32_t2798, %w672, %v32_s2805o, %v32_t2809, %v32_t2813, %w675, %w676, %v32_s2828o, %v32_t2822, %w678, %v32_t2832) : (buffer, buffer, buffer, buffer, buffer, offset, buffer, view<24576xi8>, offset, buffer, view<73728xi8>, offset, buffer, view<36864xi8>, offset, buffer, buffer, view<48xi8>, view<48xi8>, offset, buffer, view<3072xi8>, buffer)
     kernel.launch @t8_wht_s8_t32_k1536(%v32_t2832, %v32_w8x, %v32_pm) : (buffer, buffer, buffer)
     kernel.launch @t8_n16_w4a8_t32_3072x1536(%v32_w8x, %w679bf, %v32_t13, %v32_pm) : (buffer, view<2396160xi8>, buffer, buffer)
@@ -303579,10 +303685,12 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   command.serial {
     command.concurrent {
-      kernel.launch @t5_wht_s8_t32(%v32_t9, %v32_w8x, %v32_pm) : (buffer, buffer, buffer)
+      command.serial {
+        kernel.launch @t5_wht_s8_t32(%v32_t9, %v32_w8x, %v32_pm) : (buffer, buffer, buffer)
+        kernel.launch @t5_n16_w4a8_t32(%v32_w8x, %w701bf, %w703bf, %w705bf, %w711bf, %v32_t2916, %v32_t2927, %v32_t2938, %v32_t2962, %v32_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
+      }
       kernel.launch @v32c_gdp_tiny_t01(%v32_t9, %w701, %v32_t2916, %w703, %v32_t2927, %w705, %v32_t2938, %w711, %v32_t2962, %w707, %v32_t2949, %w708, %v32_t2953, %v32_pm) : (buffer, view<5308416xi8>, buffer, view<15925248xi8>, buffer, view<7962624xi8>, buffer, view<2654208xi8>, buffer, view<41472xi8>, buffer, view<124416xi8>, buffer, buffer)
     }
-    kernel.launch @t5_n16_w4a8_t32(%v32_w8x, %w701bf, %w703bf, %w705bf, %w711bf, %v32_t2916, %v32_t2927, %v32_t2938, %v32_t2962, %v32_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
   kernel.launch @v32c_gdp_fused(%origins, %metadata, %v32_pm, %arena, %v32_pairs, %v32_qso_20, %v32_t2916, %w702, %v32_s2923o, %v32_t2927, %w704, %v32_s2934o, %v32_t2938, %w706, %v32_s2945o, %v32_t2949, %v32_t2953, %w709, %w710, %v32_s2968o, %v32_t2962, %w712, %v32_t2972) : (buffer, buffer, buffer, buffer, buffer, offset, buffer, view<24576xi8>, offset, buffer, view<73728xi8>, offset, buffer, view<36864xi8>, offset, buffer, buffer, view<48xi8>, view<48xi8>, offset, buffer, view<3072xi8>, buffer)
     kernel.launch @t8_wht_s8_t32_k1536(%v32_t2972, %v32_w8x, %v32_pm) : (buffer, buffer, buffer)
     kernel.launch @t8_n16_w4a8_t32_3072x1536(%v32_w8x, %w713bf, %v32_t13, %v32_pm) : (buffer, view<2396160xi8>, buffer, buffer)
@@ -303635,10 +303743,12 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   %v32_t3093b = index.constant 9216 : offset
   %v32_t3093 = buffer.alloca<global> align(256) %v32_t3093b : buffer
     command.concurrent {
-      kernel.launch @t5_wht_s8_t32(%v32_t9, %v32_w8x, %v32_pm) : (buffer, buffer, buffer)
+      command.serial {
+        kernel.launch @t5_wht_s8_t32(%v32_t9, %v32_w8x, %v32_pm) : (buffer, buffer, buffer)
+        kernel.launch @t5_n16_w4a8_t32(%v32_w8x, %w735bf, %w737bf, %w739bf, %w745bf, %v32_t3056, %v32_t3067, %v32_t3078, %v32_t3102, %v32_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
+      }
       kernel.launch @v32c_gdp_tiny_t01(%v32_t9, %w735, %v32_t3056, %w737, %v32_t3067, %w739, %v32_t3078, %w745, %v32_t3102, %w741, %v32_t3089, %w742, %v32_t3093, %v32_pm) : (buffer, view<5308416xi8>, buffer, view<15925248xi8>, buffer, view<7962624xi8>, buffer, view<2654208xi8>, buffer, view<41472xi8>, buffer, view<124416xi8>, buffer, buffer)
     }
-    kernel.launch @t5_n16_w4a8_t32(%v32_w8x, %w735bf, %w737bf, %w739bf, %w745bf, %v32_t3056, %v32_t3067, %v32_t3078, %v32_t3102, %v32_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
   %v32_t3097b = index.constant 12288 : offset
   %v32_t3097 = buffer.alloca<global> align(256) %v32_t3097b : buffer
   %v32_qso_21 = index.constant 82833408 : offset
@@ -303837,10 +303947,12 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   command.serial {
     command.concurrent {
-      kernel.launch @t5_wht_s8_t32(%v32_t9, %v32_w8x, %v32_pm) : (buffer, buffer, buffer)
+      command.serial {
+        kernel.launch @t5_wht_s8_t32(%v32_t9, %v32_w8x, %v32_pm) : (buffer, buffer, buffer)
+        kernel.launch @t5_n16_w4a8_t32(%v32_w8x, %w777bf, %w779bf, %w781bf, %w787bf, %v32_t3234, %v32_t3245, %v32_t3256, %v32_t3280, %v32_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
+      }
       kernel.launch @v32c_gdp_tiny_t01(%v32_t9, %w777, %v32_t3234, %w779, %v32_t3245, %w781, %v32_t3256, %w787, %v32_t3280, %w783, %v32_t3267, %w784, %v32_t3271, %v32_pm) : (buffer, view<5308416xi8>, buffer, view<15925248xi8>, buffer, view<7962624xi8>, buffer, view<2654208xi8>, buffer, view<41472xi8>, buffer, view<124416xi8>, buffer, buffer)
     }
-    kernel.launch @t5_n16_w4a8_t32(%v32_w8x, %w777bf, %w779bf, %w781bf, %w787bf, %v32_t3234, %v32_t3245, %v32_t3256, %v32_t3280, %v32_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
   kernel.launch @v32c_gdp_fused(%origins, %metadata, %v32_pm, %arena, %v32_pairs, %v32_qso_22, %v32_t3234, %w778, %v32_s3241o, %v32_t3245, %w780, %v32_s3252o, %v32_t3256, %w782, %v32_s3263o, %v32_t3267, %v32_t3271, %w785, %w786, %v32_s3286o, %v32_t3280, %w788, %v32_t3290) : (buffer, buffer, buffer, buffer, buffer, offset, buffer, view<24576xi8>, offset, buffer, view<73728xi8>, offset, buffer, view<36864xi8>, offset, buffer, buffer, view<48xi8>, view<48xi8>, offset, buffer, view<3072xi8>, buffer)
     kernel.launch @t8_wht_s8_t32_k1536(%v32_t3290, %v32_w8x, %v32_pm) : (buffer, buffer, buffer)
     kernel.launch @t8_n16_w4a8_t32_3072x1536(%v32_w8x, %w789bf, %v32_t13, %v32_pm) : (buffer, view<2396160xi8>, buffer, buffer)
@@ -303938,10 +304050,12 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   command.serial {
     command.concurrent {
-      kernel.launch @t5_wht_s8_t32(%v32_t9, %v32_w8x, %v32_pm) : (buffer, buffer, buffer)
+      command.serial {
+        kernel.launch @t5_wht_s8_t32(%v32_t9, %v32_w8x, %v32_pm) : (buffer, buffer, buffer)
+        kernel.launch @t5_n16_w4a8_t32(%v32_w8x, %w811bf, %w813bf, %w815bf, %w821bf, %v32_t3374, %v32_t3385, %v32_t3396, %v32_t3420, %v32_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
+      }
       kernel.launch @v32c_gdp_tiny_t01(%v32_t9, %w811, %v32_t3374, %w813, %v32_t3385, %w815, %v32_t3396, %w821, %v32_t3420, %w817, %v32_t3407, %w818, %v32_t3411, %v32_pm) : (buffer, view<5308416xi8>, buffer, view<15925248xi8>, buffer, view<7962624xi8>, buffer, view<2654208xi8>, buffer, view<41472xi8>, buffer, view<124416xi8>, buffer, buffer)
     }
-    kernel.launch @t5_n16_w4a8_t32(%v32_w8x, %w811bf, %w813bf, %w815bf, %w821bf, %v32_t3374, %v32_t3385, %v32_t3396, %v32_t3420, %v32_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
   kernel.launch @v32c_gdp_fused(%origins, %metadata, %v32_pm, %arena, %v32_pairs, %v32_qso_23, %v32_t3374, %w812, %v32_s3381o, %v32_t3385, %w814, %v32_s3392o, %v32_t3396, %w816, %v32_s3403o, %v32_t3407, %v32_t3411, %w819, %w820, %v32_s3426o, %v32_t3420, %w822, %v32_t3430) : (buffer, buffer, buffer, buffer, buffer, offset, buffer, view<24576xi8>, offset, buffer, view<73728xi8>, offset, buffer, view<36864xi8>, offset, buffer, buffer, view<48xi8>, view<48xi8>, offset, buffer, view<3072xi8>, buffer)
     kernel.launch @t8_wht_s8_t32_k1536(%v32_t3430, %v32_w8x, %v32_pm) : (buffer, buffer, buffer)
     kernel.launch @t8_n16_w4a8_t32_3072x1536(%v32_w8x, %w823bf, %v32_t13, %v32_pm) : (buffer, view<2396160xi8>, buffer, buffer)
@@ -304039,10 +304153,12 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   command.serial {
     command.concurrent {
-      kernel.launch @t5_wht_s8_t32(%v32_t9, %v32_w8x, %v32_pm) : (buffer, buffer, buffer)
+      command.serial {
+        kernel.launch @t5_wht_s8_t32(%v32_t9, %v32_w8x, %v32_pm) : (buffer, buffer, buffer)
+        kernel.launch @t5_n16_w4a8_t32(%v32_w8x, %w845bf, %w847bf, %w849bf, %w855bf, %v32_t3514, %v32_t3525, %v32_t3536, %v32_t3560, %v32_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
+      }
       kernel.launch @v32c_gdp_tiny_t01(%v32_t9, %w845, %v32_t3514, %w847, %v32_t3525, %w849, %v32_t3536, %w855, %v32_t3560, %w851, %v32_t3547, %w852, %v32_t3551, %v32_pm) : (buffer, view<5308416xi8>, buffer, view<15925248xi8>, buffer, view<7962624xi8>, buffer, view<2654208xi8>, buffer, view<41472xi8>, buffer, view<124416xi8>, buffer, buffer)
     }
-    kernel.launch @t5_n16_w4a8_t32(%v32_w8x, %w845bf, %w847bf, %w849bf, %w855bf, %v32_t3514, %v32_t3525, %v32_t3536, %v32_t3560, %v32_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
   kernel.launch @v32c_gdp_fused(%origins, %metadata, %v32_pm, %arena, %v32_pairs, %v32_qso_24, %v32_t3514, %w846, %v32_s3521o, %v32_t3525, %w848, %v32_s3532o, %v32_t3536, %w850, %v32_s3543o, %v32_t3547, %v32_t3551, %w853, %w854, %v32_s3566o, %v32_t3560, %w856, %v32_t3570) : (buffer, buffer, buffer, buffer, buffer, offset, buffer, view<24576xi8>, offset, buffer, view<73728xi8>, offset, buffer, view<36864xi8>, offset, buffer, buffer, view<48xi8>, view<48xi8>, offset, buffer, view<3072xi8>, buffer)
     kernel.launch @t8_wht_s8_t32_k1536(%v32_t3570, %v32_w8x, %v32_pm) : (buffer, buffer, buffer)
     kernel.launch @t8_n16_w4a8_t32_3072x1536(%v32_w8x, %w857bf, %v32_t13, %v32_pm) : (buffer, view<2396160xi8>, buffer, buffer)
@@ -304095,10 +304211,12 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   %v32_t3691b = index.constant 9216 : offset
   %v32_t3691 = buffer.alloca<global> align(256) %v32_t3691b : buffer
     command.concurrent {
-      kernel.launch @t5_wht_s8_t32(%v32_t9, %v32_w8x, %v32_pm) : (buffer, buffer, buffer)
+      command.serial {
+        kernel.launch @t5_wht_s8_t32(%v32_t9, %v32_w8x, %v32_pm) : (buffer, buffer, buffer)
+        kernel.launch @t5_n16_w4a8_t32(%v32_w8x, %w879bf, %w881bf, %w883bf, %w889bf, %v32_t3654, %v32_t3665, %v32_t3676, %v32_t3700, %v32_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
+      }
       kernel.launch @v32c_gdp_tiny_t01(%v32_t9, %w879, %v32_t3654, %w881, %v32_t3665, %w883, %v32_t3676, %w889, %v32_t3700, %w885, %v32_t3687, %w886, %v32_t3691, %v32_pm) : (buffer, view<5308416xi8>, buffer, view<15925248xi8>, buffer, view<7962624xi8>, buffer, view<2654208xi8>, buffer, view<41472xi8>, buffer, view<124416xi8>, buffer, buffer)
     }
-    kernel.launch @t5_n16_w4a8_t32(%v32_w8x, %w879bf, %w881bf, %w883bf, %w889bf, %v32_t3654, %v32_t3665, %v32_t3676, %v32_t3700, %v32_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
   %v32_t3695b = index.constant 12288 : offset
   %v32_t3695 = buffer.alloca<global> align(256) %v32_t3695b : buffer
   %v32_qso_25 = index.constant 98611200 : offset
@@ -304297,10 +304415,12 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   command.serial {
     command.concurrent {
-      kernel.launch @t5_wht_s8_t32(%v32_t9, %v32_w8x, %v32_pm) : (buffer, buffer, buffer)
+      command.serial {
+        kernel.launch @t5_wht_s8_t32(%v32_t9, %v32_w8x, %v32_pm) : (buffer, buffer, buffer)
+        kernel.launch @t5_n16_w4a8_t32(%v32_w8x, %w921bf, %w923bf, %w925bf, %w931bf, %v32_t3832, %v32_t3843, %v32_t3854, %v32_t3878, %v32_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
+      }
       kernel.launch @v32c_gdp_tiny_t01(%v32_t9, %w921, %v32_t3832, %w923, %v32_t3843, %w925, %v32_t3854, %w931, %v32_t3878, %w927, %v32_t3865, %w928, %v32_t3869, %v32_pm) : (buffer, view<5308416xi8>, buffer, view<15925248xi8>, buffer, view<7962624xi8>, buffer, view<2654208xi8>, buffer, view<41472xi8>, buffer, view<124416xi8>, buffer, buffer)
     }
-    kernel.launch @t5_n16_w4a8_t32(%v32_w8x, %w921bf, %w923bf, %w925bf, %w931bf, %v32_t3832, %v32_t3843, %v32_t3854, %v32_t3878, %v32_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
   kernel.launch @v32c_gdp_fused(%origins, %metadata, %v32_pm, %arena, %v32_pairs, %v32_qso_26, %v32_t3832, %w922, %v32_s3839o, %v32_t3843, %w924, %v32_s3850o, %v32_t3854, %w926, %v32_s3861o, %v32_t3865, %v32_t3869, %w929, %w930, %v32_s3884o, %v32_t3878, %w932, %v32_t3888) : (buffer, buffer, buffer, buffer, buffer, offset, buffer, view<24576xi8>, offset, buffer, view<73728xi8>, offset, buffer, view<36864xi8>, offset, buffer, buffer, view<48xi8>, view<48xi8>, offset, buffer, view<3072xi8>, buffer)
     kernel.launch @t8_wht_s8_t32_k1536(%v32_t3888, %v32_w8x, %v32_pm) : (buffer, buffer, buffer)
     kernel.launch @t8_n16_w4a8_t32_3072x1536(%v32_w8x, %w933bf, %v32_t13, %v32_pm) : (buffer, view<2396160xi8>, buffer, buffer)
@@ -304398,10 +304518,12 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   command.serial {
     command.concurrent {
-      kernel.launch @t5_wht_s8_t32(%v32_t9, %v32_w8x, %v32_pm) : (buffer, buffer, buffer)
+      command.serial {
+        kernel.launch @t5_wht_s8_t32(%v32_t9, %v32_w8x, %v32_pm) : (buffer, buffer, buffer)
+        kernel.launch @t5_n16_w4a8_t32(%v32_w8x, %w955bf, %w957bf, %w959bf, %w965bf, %v32_t3972, %v32_t3983, %v32_t3994, %v32_t4018, %v32_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
+      }
       kernel.launch @v32c_gdp_tiny_t01(%v32_t9, %w955, %v32_t3972, %w957, %v32_t3983, %w959, %v32_t3994, %w965, %v32_t4018, %w961, %v32_t4005, %w962, %v32_t4009, %v32_pm) : (buffer, view<5308416xi8>, buffer, view<15925248xi8>, buffer, view<7962624xi8>, buffer, view<2654208xi8>, buffer, view<41472xi8>, buffer, view<124416xi8>, buffer, buffer)
     }
-    kernel.launch @t5_n16_w4a8_t32(%v32_w8x, %w955bf, %w957bf, %w959bf, %w965bf, %v32_t3972, %v32_t3983, %v32_t3994, %v32_t4018, %v32_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
   kernel.launch @v32c_gdp_fused(%origins, %metadata, %v32_pm, %arena, %v32_pairs, %v32_qso_27, %v32_t3972, %w956, %v32_s3979o, %v32_t3983, %w958, %v32_s3990o, %v32_t3994, %w960, %v32_s4001o, %v32_t4005, %v32_t4009, %w963, %w964, %v32_s4024o, %v32_t4018, %w966, %v32_t4028) : (buffer, buffer, buffer, buffer, buffer, offset, buffer, view<24576xi8>, offset, buffer, view<73728xi8>, offset, buffer, view<36864xi8>, offset, buffer, buffer, view<48xi8>, view<48xi8>, offset, buffer, view<3072xi8>, buffer)
     kernel.launch @t8_wht_s8_t32_k1536(%v32_t4028, %v32_w8x, %v32_pm) : (buffer, buffer, buffer)
     kernel.launch @t8_n16_w4a8_t32_3072x1536(%v32_w8x, %w967bf, %v32_t13, %v32_pm) : (buffer, view<2396160xi8>, buffer, buffer)
@@ -304454,10 +304576,12 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   %v32_t4149b = index.constant 9216 : offset
   %v32_t4149 = buffer.alloca<global> align(256) %v32_t4149b : buffer
     command.concurrent {
-      kernel.launch @t5_wht_s8_t32(%v32_t9, %v32_w8x, %v32_pm) : (buffer, buffer, buffer)
+      command.serial {
+        kernel.launch @t5_wht_s8_t32(%v32_t9, %v32_w8x, %v32_pm) : (buffer, buffer, buffer)
+        kernel.launch @t5_n16_w4a8_t32(%v32_w8x, %w989bf, %w991bf, %w993bf, %w999bf, %v32_t4112, %v32_t4123, %v32_t4134, %v32_t4158, %v32_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
+      }
       kernel.launch @v32c_gdp_tiny_t01(%v32_t9, %w989, %v32_t4112, %w991, %v32_t4123, %w993, %v32_t4134, %w999, %v32_t4158, %w995, %v32_t4145, %w996, %v32_t4149, %v32_pm) : (buffer, view<5308416xi8>, buffer, view<15925248xi8>, buffer, view<7962624xi8>, buffer, view<2654208xi8>, buffer, view<41472xi8>, buffer, view<124416xi8>, buffer, buffer)
     }
-    kernel.launch @t5_n16_w4a8_t32(%v32_w8x, %w989bf, %w991bf, %w993bf, %w999bf, %v32_t4112, %v32_t4123, %v32_t4134, %v32_t4158, %v32_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
   %v32_t4153b = index.constant 12288 : offset
   %v32_t4153 = buffer.alloca<global> align(256) %v32_t4153b : buffer
   %v32_qso_28 = index.constant 110444544 : offset
@@ -304656,10 +304780,12 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   command.serial {
     command.concurrent {
-      kernel.launch @t5_wht_s8_t32(%v32_t9, %v32_w8x, %v32_pm) : (buffer, buffer, buffer)
+      command.serial {
+        kernel.launch @t5_wht_s8_t32(%v32_t9, %v32_w8x, %v32_pm) : (buffer, buffer, buffer)
+        kernel.launch @t5_n16_w4a8_t32(%v32_w8x, %w1031bf, %w1033bf, %w1035bf, %w1041bf, %v32_t4290, %v32_t4301, %v32_t4312, %v32_t4336, %v32_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
+      }
       kernel.launch @v32c_gdp_tiny_t01(%v32_t9, %w1031, %v32_t4290, %w1033, %v32_t4301, %w1035, %v32_t4312, %w1041, %v32_t4336, %w1037, %v32_t4323, %w1038, %v32_t4327, %v32_pm) : (buffer, view<5308416xi8>, buffer, view<15925248xi8>, buffer, view<7962624xi8>, buffer, view<2654208xi8>, buffer, view<41472xi8>, buffer, view<124416xi8>, buffer, buffer)
     }
-    kernel.launch @t5_n16_w4a8_t32(%v32_w8x, %w1031bf, %w1033bf, %w1035bf, %w1041bf, %v32_t4290, %v32_t4301, %v32_t4312, %v32_t4336, %v32_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
   kernel.launch @v32c_gdp_fused(%origins, %metadata, %v32_pm, %arena, %v32_pairs, %v32_qso_29, %v32_t4290, %w1032, %v32_s4297o, %v32_t4301, %w1034, %v32_s4308o, %v32_t4312, %w1036, %v32_s4319o, %v32_t4323, %v32_t4327, %w1039, %w1040, %v32_s4342o, %v32_t4336, %w1042, %v32_t4346) : (buffer, buffer, buffer, buffer, buffer, offset, buffer, view<24576xi8>, offset, buffer, view<73728xi8>, offset, buffer, view<36864xi8>, offset, buffer, buffer, view<48xi8>, view<48xi8>, offset, buffer, view<3072xi8>, buffer)
     kernel.launch @t8_wht_s8_t32_k1536(%v32_t4346, %v32_w8x, %v32_pm) : (buffer, buffer, buffer)
     kernel.launch @t8_n16_w4a8_t32_3072x1536(%v32_w8x, %w1043bf, %v32_t13, %v32_pm) : (buffer, view<2396160xi8>, buffer, buffer)
@@ -304712,10 +304838,12 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   %v32_t4467b = index.constant 9216 : offset
   %v32_t4467 = buffer.alloca<global> align(256) %v32_t4467b : buffer
     command.concurrent {
-      kernel.launch @t5_wht_s8_t32(%v32_t9, %v32_w8x, %v32_pm) : (buffer, buffer, buffer)
+      command.serial {
+        kernel.launch @t5_wht_s8_t32(%v32_t9, %v32_w8x, %v32_pm) : (buffer, buffer, buffer)
+        kernel.launch @t5_n16_w4a8_t32(%v32_w8x, %w1065bf, %w1067bf, %w1069bf, %w1075bf, %v32_t4430, %v32_t4441, %v32_t4452, %v32_t4476, %v32_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
+      }
       kernel.launch @v32c_gdp_tiny_t01(%v32_t9, %w1065, %v32_t4430, %w1067, %v32_t4441, %w1069, %v32_t4452, %w1075, %v32_t4476, %w1071, %v32_t4463, %w1072, %v32_t4467, %v32_pm) : (buffer, view<5308416xi8>, buffer, view<15925248xi8>, buffer, view<7962624xi8>, buffer, view<2654208xi8>, buffer, view<41472xi8>, buffer, view<124416xi8>, buffer, buffer)
     }
-    kernel.launch @t5_n16_w4a8_t32(%v32_w8x, %w1065bf, %w1067bf, %w1069bf, %w1075bf, %v32_t4430, %v32_t4441, %v32_t4452, %v32_t4476, %v32_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
   %v32_t4471b = index.constant 12288 : offset
   %v32_t4471 = buffer.alloca<global> align(256) %v32_t4471b : buffer
   %v32_qso_30 = index.constant 118333440 : offset
@@ -304767,10 +304895,12 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   %v32_t4559b = index.constant 9216 : offset
   %v32_t4559 = buffer.alloca<global> align(256) %v32_t4559b : buffer
     command.concurrent {
-      kernel.launch @t5_wht_s8_t32(%v32_t9, %v32_w8x, %v32_pm) : (buffer, buffer, buffer)
+      command.serial {
+        kernel.launch @t5_wht_s8_t32(%v32_t9, %v32_w8x, %v32_pm) : (buffer, buffer, buffer)
+        kernel.launch @t5_n16_w4a8_t32(%v32_w8x, %w1088bf, %w1090bf, %w1092bf, %w1098bf, %v32_t4522, %v32_t4533, %v32_t4544, %v32_t4568, %v32_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
+      }
       kernel.launch @v32c_gdp_tiny_t01(%v32_t9, %w1088, %v32_t4522, %w1090, %v32_t4533, %w1092, %v32_t4544, %w1098, %v32_t4568, %w1094, %v32_t4555, %w1095, %v32_t4559, %v32_pm) : (buffer, view<5308416xi8>, buffer, view<15925248xi8>, buffer, view<7962624xi8>, buffer, view<2654208xi8>, buffer, view<41472xi8>, buffer, view<124416xi8>, buffer, buffer)
     }
-    kernel.launch @t5_n16_w4a8_t32(%v32_w8x, %w1088bf, %w1090bf, %w1092bf, %w1098bf, %v32_t4522, %v32_t4533, %v32_t4544, %v32_t4568, %v32_pm) : (buffer, view<4792320xi8>, view<14376960xi8>, view<7188480xi8>, view<2396160xi8>, buffer, buffer, buffer, buffer, buffer)
   %v32_t4563b = index.constant 12288 : offset
   %v32_t4563 = buffer.alloca<global> align(256) %v32_t4563b : buffer
   %v32_qso_31 = index.constant 122277888 : offset
