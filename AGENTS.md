@@ -1,43 +1,57 @@
 # AGENTS.md
 
 You are working in textiles: community Loom programs that run on halogen.
-Read CONTRIBUTING.md before changing anything under `programs/`.
 
-## A submission
+## Resources
 
-- One program folder per pull request: `programs/<author>/<program>/`, a
-  Loom text package (`model.json` + `program/*.loom`) and `provenance.json`.
-- `model.id` in the card is `<author>/<program>`.
-- `bash tools/check.sh` must pass before you open the pull request.
-- To make an existing program faster, follow "Performance changes" in
-  CONTRIBUTING.md and use `.github/PULL_REQUEST_TEMPLATE/performance.md`.
-- If the change sets a new best value on a chart in
-  `docs/progression/<author>/<program>.json`, append a milestone as
-  "Progression charts" in CONTRIBUTING.md says. Use only values that the pull
-  request reports. Do not edit the `.svg` files or the chart block in the
-  program README: CI writes them after the merge.
+Read the relevant guide before editing:
+
+- **Submission rules, `provenance.json`, performance PRs, progression charts:**
+  [CONTRIBUTING.md](CONTRIBUTING.md) and
+  [`.github/PULL_REQUEST_TEMPLATE/performance.md`](.github/PULL_REQUEST_TEMPLATE/performance.md)
+- **Package setup (`model.json`, `llm_config.json`, tokenizer, rows/slots, basic Halogen checks):**
+  [docs/program-guide.md](docs/program-guide.md)
+- **Starting a new model or changing weights — kernel kit inventory:**
+  run `python3 tools/sync-kernels.py --list` and check
+  [kernels/registry.json](kernels/registry.json), [kernels/README.md](kernels/README.md),
+  and [docs/kernel-kit.md](docs/kernel-kit.md). Reuse or adapt matching kernels
+  and packers before writing new ones from scratch.
+- **Picking a weight format or quantization recipe:**
+  review [formats/README.md](formats/README.md) (along with
+  [formats/BENCHMARKS.md](formats/BENCHMARKS.md),
+  [formats/PREPROCESSING.md](formats/PREPROCESSING.md), and
+  [formats/hybrid-recipes.md](formats/hybrid-recipes.md)). Choose a researched
+  format matching the target hardware, memory budget, and quality/throughput
+  goals before defaulting to an ad-hoc quant or inventing a new format.
+- **Writing or optimizing Loom 0.3.0 kernels on `gfx1151` (`iu4` WMMA, occupancy/MALL, speculative drafting/verify, IR quirks):**
+  [docs/gfx1151-playbook.md](docs/gfx1151-playbook.md)
+- **Testing, benchmarking, caching, quality gating, and release hygiene (`loom-opt`/`loom-test`/`loom-benchmark`, stock 110 GB admission, prefix/disk cache parity, paired baselines, HF weights-only repos):**
+  [docs/verification-and-release.md](docs/verification-and-release.md)
+
+## Submission summary
+
+- One program folder per pull request: `programs/<author>/<program>/`, a Loom
+  text package (`model.json` + `program/*.loom`) and `provenance.json`.
+- `model.id` in `model.json` is `<author>/<program>`.
+- `bash tools/check.sh` must pass before opening a pull request.
+- If a change sets a new best value on a chart in
+  `docs/progression/<author>/<program>.json`, append a milestone per
+  [CONTRIBUTING.md](CONTRIBUTING.md#progression-charts) using only values the
+  PR reports. Do not edit `.svg` files or README chart blocks: CI generates them.
 
 ## Hard rules
 
 - Never commit weights (`.gguf`, `.safetensors`, `.irpa`, `.hgn`, `.bin`,
-  `.pt`, `.pth`, `.ckpt`, `.onnx`). Name them by upstream repository and a
-  pinned revision in `model.json` and `provenance.json`.
-- Never copy code from a source you cannot name. Every source you started
-  from goes in `provenance.json` `derived_from` with its license. Only
-  Apache-2.0 (with or without the LLVM exception), MIT, BSD-2-Clause,
-  BSD-3-Clause and ISC sources are allowed. A source with no stated license
-  is not allowed.
-- Every file in the folder that the author did not write (a model's
-  `tokenizer.json`, for example) goes in `third_party_files` with its source
+  `.pt`, `.pth`, `.ckpt`, `.onnx`). Pin them by upstream repository and
+  40-character commit SHA in `model.json` and `provenance.json`.
+- Never copy code from an unnamed or unlicensed source. Record every upstream
+  source in `provenance.json` `derived_from` using only public URLs and
+  allowed licenses (`Apache-2.0`, `Apache-2.0 WITH LLVM-exception`, `MIT`,
+  `BSD-2-Clause`, `BSD-3-Clause`, `ISC`).
+- Declare every third-party file in the folder (such as `tokenizer.json` and
+  retained upstream MIT `LICENSE` files) in `third_party_files` with its source
   and license.
-- Do not edit LICENSE, NOTICE or CONTRIBUTING.md in a program
-  submission.
-- Do not name a program "halogen" or "halogen-something".
-
-## Checking a program on halogen
-
-Mount the folder as `HALOGEN_CHECKPOINT` in the halogen image (see the
-README). The server prints `serving the Loom program` when it opens it.
-Follow docs/program-guide.md for setup, and run its tests on halogen. Do not
-report a test you did not run.
-Record the image version you tested in `provenance.json` `tested_with`.
+- Do not edit `LICENSE`, `NOTICE`, or `CONTRIBUTING.md` in a program submission.
+- Do not name a program `halogen` or `halogen-*`.
+- Do not report a test you did not run. Record the Halogen image version and
+  tests run in `provenance.json` `tested_with`.
