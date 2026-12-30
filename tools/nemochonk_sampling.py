@@ -6,6 +6,8 @@ import re
 from pathlib import Path
 import subprocess
 
+import nemochonk_batch
+
 
 # The sampler layout and the activation of the sampling table are image-specific.
 IMAGE = ("ghcr.io/peonist-ai/halogen-flash-server@sha256:"
@@ -42,16 +44,20 @@ def prepare(package):
     overlay.mkdir()
     path = overlay / Path(TEMPLATE).name
     path.write_bytes(template)
+    apply_overlay(overlay, patch, [path.name])
+    if path.read_bytes() == template:
+        raise ValueError("Fast sampling patch did not apply")
+
+
+def apply_overlay(overlay, patch, files):
     env = os.environ.copy()
     for name in ("GIT_DIR", "GIT_WORK_TREE"):
         env.pop(name, None)
-    env["GIT_CEILING_DIRECTORIES"] = str(package.resolve())
+    env["GIT_CEILING_DIRECTORIES"] = str(overlay.resolve().parent)
     subprocess.run([
         "git", "-c", "core.autocrlf=false", "apply", "--no-index", "--whitespace=error-all",
-        f"--include={path.name}", patch.resolve(),
+        *(f"--include={name}" for name in files), patch.resolve(),
     ], cwd=overlay, env=env, check=True)
-    if path.read_bytes() == template:
-        raise ValueError("Fast sampling patch did not apply")
 
 
 def build(package):
@@ -78,7 +84,24 @@ def build(package):
   %plan = buffer.alloca<global> align(4) %plan_bytes : buffer
   kernel.launch @pending_context(%metadata, %carry, %plan) : (buffer, buffer, buffer)
   kernel.launch @restore_context[%plan](%carry, %w1111, %plan) : [buffer](buffer, view<521162752xi8>, buffer)""")
-    (package / "fast_sampling/llm.loom").write_text(source)
+    overlay = package / "fast_sampling"
+    files = ["control.loom", "prepare.loom"]
+    for name in files:
+        (overlay / name).write_bytes((package / "program" / name).read_bytes())
+    # Older --ref targets ship the one-word probe and no batching overlay.
+    # Keep their original graph and dispatch together. Never mix versions.
+    directory = package / "variants/fast_sampling"
+    patch = directory / "dispatch.patch"
+    batch = directory / "batch.loom"
+    if batch.is_file() != patch.is_file():
+        raise ValueError("Incomplete NemoChonk forced-input overlay")
+    if batch.is_file():
+        source = nemochonk_batch.build(source, package)
+        apply_overlay(overlay, patch, files)
+        for name in files:
+            if (overlay / name).read_bytes() == (package / "program" / name).read_bytes():
+                raise ValueError(f"Missing forced-input dispatch overlay for {name}")
+    (overlay / "llm.loom").write_bytes(source.encode("utf-8"))
 
 
 def mounts(dest):
@@ -87,4 +110,6 @@ def mounts(dest):
         "-e", "HALOGEN_LOOM_SAMPLER=1",
         "-v", f"{overlay / Path(TEMPLATE).name}:{TEMPLATE}:ro",
         "-v", f"{overlay / 'llm.loom'}:/models/package/program/llm.loom:ro",
+        "-v", f"{overlay / 'control.loom'}:/models/package/program/control.loom:ro",
+        "-v", f"{overlay / 'prepare.loom'}:/models/package/program/prepare.loom:ro",
     ]

@@ -1,0 +1,279 @@
+--- a/prepare.loom
++++ b/prepare.loom
+@@ -1,3 +1,6 @@
++global.rodata.def @span_pack_root = bytes("7370616e5f7061636b")
++global.rodata.def @span_recover_root = bytes("7370616e5f7265636f766572")
++global.rodata.def @span_unpark_root = bytes("7370616e5f756e7061726b")
+ global.rodata.def @panel_tail_root = bytes("6c6c6d5f70616e656c5f7461696c")
+ global.rodata.def @seam_root = bytes("6c6c6d5f7365616d")
+ config.def @llm.card = false : i1
+@@ -171,6 +174,7 @@
+     func.call @require(%shape32, %shape_error) : (i32, buffer)
+     %tag = index.cast %i : index to i64
+     %stage = func.call @stage(%root, %tag) : (buffer, i64) -> (i32)
++    func.call @config_i64(%stage, %gated_key, %gated_off) : (i32, buffer, i64)
+     func.call @config_i64(%stage, %context_key, %context) : (i32, buffer, i64)
+     func.call @config_i64(%stage, %pool_key, %pool) : (i32, buffer, i64)
+     func.call @config_i64(%stage, %tokens_key, %tokens) : (i32, buffer, i64)
+@@ -288,6 +292,7 @@
+       %sk_at = index.add %sk_base, %sk_ioff : offset
+       buffer.store.i8 %sk_val, %state[%sk_at]
+       %wstage = func.call @stage(%warm_root, %tag) : (buffer, i64) -> (i32)
++      func.call @config_i64(%wstage, %gated_key, %gated_off) : (i32, buffer, i64)
+       func.call @config_i64(%wstage, %context_key, %context) : (i32, buffer, i64)
+       func.call @config_i64(%wstage, %pool_key, %pool) : (i32, buffer, i64)
+       func.call @config_i64(%wstage, %tokens_key, %tokens) : (i32, buffer, i64)
+@@ -321,6 +326,74 @@
+     view.store %levels32, %draft_view[1] : i32, view<3xi32>
+     %kind32 = scalar.constant 1 : i32
+     view.store %kind32, %draft_view[2] : i32, view<3xi32>
++  }
++  %sp_cap_key = global.load @epoch_spans_key : buffer
++  scf.for %sp_i = [%c0 to %count step %c1] {
++    %sp_adv = view.load %stage_view[%sp_i] : view<[%count]xi32> -> i32
++    func.call @config_i64(%sp_adv, %sp_cap_key, %span_capacity) : (i32, buffer, i64)
++  }
++  // [1952, 2048) contains six stages, two dispatch words and 16 row hints.
++  %sp_at = index.constant 1952 : offset
++  %sp = buffer.view %state[%sp_at] : buffer -> view<24xi32>
++  %sp_two = scalar.constant 2 : i64
++  %sp_eight = scalar.constant 8 : i64
++  %sp_room = scalar.cmpi uge, %maximum, %sp_eight : i64
++  %sp_space = scalar.cmpi uge, %span_capacity, %sp_two : i64
++  %sp_fit = scalar.andi %sp_room, %sp_space : i1
++  %sp_live = scalar.andi %drafting, %sp_fit : i1
++  scf.if %sp_live {
++    %sp_pack_root = global.load @span_pack_root : buffer
++    %sp_pack = func.call @stage(%sp_pack_root, %c0_i64) : (buffer, i64) -> (i32)
++    %sp_recover_root = global.load @span_recover_root : buffer
++    %sp_recover = func.call @stage(%sp_recover_root, %c0_i64) : (buffer, i64) -> (i32)
++    view.store %sp_pack, %sp[0] : i32, view<24xi32>
++    view.store %sp_recover, %sp[1] : i32, view<24xi32>
++    %sp_back_root = global.load @span_unpark_root : buffer
++    %sp_back = func.call @stage(%sp_back_root, %c0_i64) : (buffer, i64) -> (i32)
++    view.store %sp_back, %sp[7] : i32, view<24xi32>
++    %sp_run_tag = scalar.constant 130 : i64
++    %sp_run = func.call @stage(%root, %sp_run_tag) : (buffer, i64) -> (i32)
++    func.call @config_i64(%sp_run, %sp_cap_key, %span_capacity) : (i32, buffer, i64)
++    func.call @config_i64(%sp_run, %gated_key, %gated_on) : (i32, buffer, i64)
++    func.call @config_i64(%sp_run, %context_key, %context) : (i32, buffer, i64)
++    func.call @config_i64(%sp_run, %pool_key, %pool) : (i32, buffer, i64)
++    func.call @config_i64(%sp_run, %tokens_key, %sp_eight) : (i32, buffer, i64)
++    func.call @config_i64(%sp_run, %spans_key, %one_nemo) : (i32, buffer, i64)
++    func.call @parameter(%sp_run, %c0_i32, %c0_source, %checkpoint, %policy) : (i32, i32, i32, i32, buffer)
++    view.store %sp_run, %sp[2] : i32, view<24xi32>
++    %sp_drain_tag = scalar.constant 131 : i64
++    %sp_drain = func.call @stage(%root, %sp_drain_tag) : (buffer, i64) -> (i32)
++    func.call @config_i64(%sp_drain, %sp_cap_key, %span_capacity) : (i32, buffer, i64)
++    func.call @config_i64(%sp_drain, %gated_key, %sp_two) : (i32, buffer, i64)
++    func.call @config_i64(%sp_drain, %context_key, %context) : (i32, buffer, i64)
++    func.call @config_i64(%sp_drain, %pool_key, %pool) : (i32, buffer, i64)
++    func.call @config_i64(%sp_drain, %tokens_key, %sp_eight) : (i32, buffer, i64)
++    func.call @config_i64(%sp_drain, %spans_key, %one_nemo) : (i32, buffer, i64)
++    func.call @parameter(%sp_drain, %c0_i32, %c0_source, %checkpoint, %policy) : (i32, i32, i32, i32, buffer)
++    view.store %sp_drain, %sp[3] : i32, view<24xi32>
++    %sp_warm_tag = scalar.constant 132 : i64
++    %sp_warm = func.call @stage(%warm_root, %sp_warm_tag) : (buffer, i64) -> (i32)
++    func.call @config_i64(%sp_warm, %gated_key, %gated_on) : (i32, buffer, i64)
++    func.call @config_i64(%sp_warm, %context_key, %context) : (i32, buffer, i64)
++    func.call @config_i64(%sp_warm, %pool_key, %pool) : (i32, buffer, i64)
++    func.call @config_i64(%sp_warm, %tokens_key, %sp_eight) : (i32, buffer, i64)
++    func.call @config_i64(%sp_warm, %spans_key, %one_nemo) : (i32, buffer, i64)
++    %sp_warm_b0 = scalar.constant 0 : i32
++    func.call @parameter(%sp_warm, %sp_warm_b0, %c0_source, %checkpoint, %policy) : (i32, i32, i32, i32, buffer)
++    %sp_warm_b1 = scalar.constant 1 : i32
++    func.call @parameter(%sp_warm, %sp_warm_b1, %c0_source, %checkpoint, %policy) : (i32, i32, i32, i32, buffer)
++    %sp_warm_b2 = scalar.constant 2 : i32
++    func.call @parameter(%sp_warm, %sp_warm_b2, %c0_source, %checkpoint, %policy) : (i32, i32, i32, i32, buffer)
++    %sp_warm_b3 = scalar.constant 3 : i32
++    func.call @parameter(%sp_warm, %sp_warm_b3, %c0_source, %checkpoint, %policy) : (i32, i32, i32, i32, buffer)
++    %sp_warm_b4 = scalar.constant 4 : i32
++    func.call @parameter(%sp_warm, %sp_warm_b4, %c0_source, %checkpoint, %policy) : (i32, i32, i32, i32, buffer)
++    %sp_warm_b5 = scalar.constant 5 : i32
++    func.call @parameter(%sp_warm, %sp_warm_b5, %c0_source, %checkpoint, %policy) : (i32, i32, i32, i32, buffer)
++    %sp_warm_b6 = scalar.constant 6 : i32
++    func.call @parameter(%sp_warm, %sp_warm_b6, %c0_source, %checkpoint, %policy) : (i32, i32, i32, i32, buffer)
++
++    view.store %sp_warm, %sp[4] : i32, view<24xi32>
+   }
+   %seam_name = global.load @seam_root : buffer
+   %seam_stage = func.call @stage(%seam_name, %c0_i64) : (buffer, i64) -> (i32)
+--- a/control.loom
++++ b/control.loom
+@@ -16,6 +16,7 @@
+
+ func.decl import("runner") @execute_7(%stage: i32, %b0: hal.buffer, %b1: hal.buffer, %b2: hal.buffer, %b3: hal.buffer, %b4: hal.buffer, %b5: hal.buffer, %b6: hal.buffer) -> (i64)
+
++func.decl import("runner") @execute_3(%stage: i32, %b0: hal.buffer, %b1: hal.buffer, %b2: hal.buffer) -> (i64)
+ func.decl import("runner") @execute_4(%stage: i32, %b0: hal.buffer, %b1: hal.buffer, %b2: hal.buffer, %b3: hal.buffer) -> (i64)
+
+ func.decl import("runner") @execute_6(%stage: i32, %b0: hal.buffer, %b1: hal.buffer, %b2: hal.buffer, %b3: hal.buffer, %b4: hal.buffer, %b5: hal.buffer) -> (i64)
+@@ -367,6 +368,13 @@
+   %slot = index.assume %row_index [range(%row_index, 0, 15)] : index
+   %fresh = scalar.constant 64 : i32
+   view.store %fresh, %starts[%slot] : i32, view<16xi32>
++  %sb_at = index.constant 1952 : offset
++  %sb = buffer.view %state[%sb_at] : buffer -> view<24xi32>
++  // Forget just this row's scheduling hint. On a nonzero restore the checkpoint owns the queue.
++  %sb_base = index.constant 8 : index
++  %sb_slot = index.add %sb_base, %slot : index
++  %sb_zero = scalar.constant 0 : i32
++  view.store %sb_zero, %sb[%sb_slot] : i32, view<24xi32>
+   func.return
+ }
+
+@@ -3387,6 +3395,26 @@
+       view.store %token, %published[%i, 5] : i32, view<[%length]x21xi32>
+     }
+   }
++  %su_at = index.constant 1952 : offset
++  %su = buffer.view %control_state[%su_at] : buffer -> view<24xi32>
++  %su_mode = view.load %su[5] : view<24xi32> -> i32
++  %su_hint = scalar.cmpi ne, %su_mode, %c0_i32 : i32
++  %su_plain = scalar.cmpi eq, %verified, %c0_i32 : i32
++  %su_solo = scalar.cmpi eq, %count, %c1_i32 : i32
++  %su_one = scalar.andi %su_plain, %su_solo : i1
++  %su_read = scalar.andi %su_hint, %su_one : i1
++  scf.if %su_read {
++    %su_feedback = buffer.view %ordinary[%origin] : buffer -> view<2xi32>
++    %su_code = view.load %su_feedback[1] : view<2xi32> -> i32
++    %su_known = scalar.cmpi ule, %su_code, %c2_i32 : i32
++    %su_checked = scf.select %su_known, %su_code, %c0_i32 : i32
++    %su_row = view.load %requests[0, 3] : view<[%plan_extent]x9xi32> -> i32
++    %su_b = scalar.assume %su_row [range(%su_row, 0, 15)] : i32
++    %su_ix = index.cast %su_b : i32 to index
++    %su_base = index.constant 8 : index
++    %su_slot = index.add %su_ix, %su_base : index
++    view.store %su_checked, %su[%su_slot] : i32, view<24xi32>
++  }
+   func.return
+ }
+
+@@ -3706,6 +3734,62 @@
+   %mx_at = index.constant 1680 : offset
+   %mx_v = buffer.view %control_state[%mx_at] : buffer -> view<2xi32>
+   view.store %mx_flag, %mx_v[1] : i32, view<2xi32>
++  %se_at = index.constant 1952 : offset
++  %se = buffer.view %control_state[%se_at] : buffer -> view<24xi32>
++  // Only a single ordinary known input may extend a queue. Other schedules
++  // first drain the old inputs, without changing the current grant or packet.
++  %se_one = scalar.constant 1 : i32
++  %se_two = scalar.constant 2 : i32
++  %se_enabled = view.load %se[7] : view<24xi32> -> i32
++  %se_live = scalar.cmpi ne, %se_enabled, %c0_i32 : i32
++  %se_solo = scalar.cmpi eq, %first_count, %se_one : i32
++  %se_single = scalar.cmpi eq, %total, %se_one : i32
++  %se_one_known = scalar.cmpi eq, %input_count, %se_one : i32
++  %se_extra = scalar.ori %media_total, %next_count : i32
++  %se_text = scalar.cmpi eq, %se_extra, %c0_i32 : i32
++  %se_a = scalar.andi %se_solo, %se_single : i1
++  %se_b = scalar.andi %se_one_known, %se_text : i1
++  %se_c = scalar.andi %se_a, %se_b : i1
++  %se_eligible = scalar.andi %se_c, %se_live : i1
++  %se_base = index.constant 8 : index
++  %se_fresh = scalar.constant 64 : i32
++  %se_high = scalar.constant -268435456 : i32
++  %se_pack, %se_drain = scf.for %se_i = [%c0 to %spans step %c1](%do_pack = %c0_i32 : i32, %need = %c0_i32 : i32) -> (i32, i32) {
++    %se_row = view.load %device[%se_i, 3] : view<[%spans]x9xi32> -> i32
++    %se_pos = view.load %device[%se_i, 1] : view<[%spans]x9xi32> -> i32
++    %se_flags = view.load %device[%se_i, 6] : view<[%spans]x9xi32> -> i32
++    %se_top = view.load %device[%se_i, 7] : view<[%spans]x9xi32> -> i32
++    %se_rb = scalar.assume %se_row [range(%se_row, 0, 15)] : i32
++    %se_ri = index.cast %se_rb : i32 to index
++    %se_slot = index.add %se_ri, %se_base : index
++    %se_hint = view.load %se[%se_slot] : view<24xi32> -> i32
++    view.store %c0_i32, %se[%se_slot] : i32, view<24xi32>
++    %se_armed = scalar.cmpi ne, %se_hint, %c0_i32 : i32
++    %se_pending = scalar.cmpi eq, %se_hint, %se_two : i32
++    %se_raw = scalar.andi %se_top, %se_high : i32
++    %se_plain = scalar.cmpi eq, %se_raw, %c0_i32 : i32
++    %se_selected = scalar.cmpi eq, %se_flags, %se_one : i32
++    %se_simple = scalar.andi %se_selected, %se_plain : i1
++    %se_try = scalar.andi %se_simple, %se_armed : i1
++    %se_can = scalar.andi %se_try, %se_eligible : i1
++    %se_go = scf.select %se_can, %se_one, %do_pack : i32
++    %se_admit = scalar.andi %se_flags, %se_fresh : i32
++    %se_new = scalar.cmpi ne, %se_admit, %c0_i32 : i32
++    %se_ext = scalar.cmpi sgt, %se_pos, %c0_i32 : i32
++    %se_restore = scalar.andi %se_new, %se_ext : i1
++    %se_maybe = scalar.ori %se_pending, %se_restore : i1
++    %se_need = scalar.andi %se_maybe, %se_live : i1
++    %se_count = scalar.extui %se_need : i1 to i32
++    %se_n = scalar.addi %need, %se_count : i32
++    scf.yield %se_go, %se_n : i32, i32
++  }
++  %se_batch = scalar.cmpi ne, %se_pack, %c0_i32 : i32
++  %se_before = scf.select %se_batch, %c0_i32, %se_drain : i32
++  // 0 ordinary, 1 packed, 2 ordinary with one extra word of feedback.
++  %se_probe = scf.select %se_eligible, %se_two, %c0_i32 : i32
++  %se_mode = scf.select %se_batch, %se_one, %se_probe : i32
++  view.store %se_mode, %se[5] : i32, view<24xi32>
++  view.store %se_before, %se[6] : i32, view<24xi32>
+   func.return %count, %state, %transfer_begin, %transfer_length : i32, buffer, i64, i64
+ }
+
+@@ -3778,6 +3862,32 @@
+   %levels = view.load %draft_view[1] : view<3xi32> -> i32
+   %kind = view.load %draft_view[2] : view<3xi32> -> i32
+   %drafting = scalar.cmpi ne, %kind, %c0 : i32
++  %sx_at = index.constant 1952 : offset
++  %sx = buffer.view %control_state[%sx_at] : buffer -> view<24xi32>
++  %sx_pack = view.load %sx[0] : view<24xi32> -> i32
++  %sx_recover = view.load %sx[1] : view<24xi32> -> i32
++  %sx_stage = view.load %sx[2] : view<24xi32> -> i32
++  %sx_flush = view.load %sx[3] : view<24xi32> -> i32
++  %sx_warm = view.load %sx[4] : view<24xi32> -> i32
++  %sx_mode = view.load %sx[5] : view<24xi32> -> i32
++  %sx_number = view.load %sx[6] : view<24xi32> -> i32
++  %sx_allowed = scalar.cmpi eq, %sx_mode, %c1 : i32
++  %sx_n = scalar.assume %sx_number [range(%sx_number, 0, 16)] : i32
++  %sx_count = index.cast %sx_n : i32 to index
++  %sx_begin = index.constant 0 : index
++  %sx_step = index.constant 1 : index
++  %sx_back = view.load %sx[7] : view<24xi32> -> i32
++  // Before proposal the committed packet is scratch. Its first 56 bytes
++  // hold replay metadata, followed by the original 32 bytes of input.
++  scf.for %sx_i = [%sx_begin to %sx_count step %sx_step] {
++    %sx_built = func.call @execute_4(%sx_recover, %carry, %metadata, %committed, %tokens) : (i32, hal.buffer, hal.buffer, hal.buffer, hal.buffer) -> (i64)
++    %sx_fed = func.call @execute_6(%sx_flush, %residual, %committed, %origins, %state, %tokens, %outputs) : (i32, hal.buffer, hal.buffer, hal.buffer, hal.buffer, hal.buffer, hal.buffer) -> (i64)
++    %sx_caught = func.call @execute_6(%sx_warm, %residual, %committed, %draft_origins, %draft_cache, %carry, %tokens) : (i32, hal.buffer, hal.buffer, hal.buffer, hal.buffer, hal.buffer, hal.buffer) -> (i64)
++    %sx_back_done = func.call @execute_2(%sx_back, %committed, %tokens) : (i32, hal.buffer, hal.buffer) -> (i64)
++  }
++  scf.if %sx_allowed {
++    %sx_ready = func.call @execute_3(%sx_pack, %carry, %metadata, %tokens) : (i32, hal.buffer, hal.buffer, hal.buffer) -> (i64)
++  }
+   // Both pieces run in this epoch. Finish warming the prefix before reusing
+   // the residuals, then run ordinary advance and warm on the original tail.
+   %panel_at = index.constant 1888 : offset
+@@ -3855,7 +3965,8 @@
+     %feedback = func.call @feedback(%c1, %results, %c0_i64, %length) : (i32, hal.buffer, i64, i64) -> (i64)
+     scf.yield %completion : i64
+   } else {
+-    %astage = view.load %advance_view[%shape_index] : view<128xi32> -> i32
++    %sx_base = view.load %advance_view[%shape_index] : view<128xi32> -> i32
++    %astage = scf.select %sx_allowed, %sx_stage, %sx_base : i32
+     %advanced = func.call @execute_6(%astage, %residual, %metadata, %origins, %state, %tokens, %outputs) : (i32, hal.buffer, hal.buffer, hal.buffer, hal.buffer, hal.buffer, hal.buffer) -> (i64)
+     %seam_off = index.constant 0 : offset
+     %seam_info = buffer.view %control_state[%seam_off] : buffer -> view<2xi32>
+@@ -3871,7 +3982,10 @@
+     }
+     %count64 = scalar.extui %span_count : i32 to i64
+     %word = scalar.constant 4 : i64
+-    %length = scalar.muli %count64, %word : i64
++    %sx_more = scalar.cmpi ne, %sx_mode, %c0 : i32
++    %sx_extra = scalar.extui %sx_more : i1 to i64
++    %sx_words = scalar.addi %count64, %sx_extra : i64
++    %length = scalar.muli %sx_words, %word : i64
+     %feedback = func.call @feedback(%c0, %outputs, %c0_i64, %length) : (i32, hal.buffer, i64, i64) -> (i64)
+     scf.yield %completion : i64
+   }
+@@ -3902,7 +4016,8 @@
+     %uw32_a = scalar.andi %verify, %is_c32_w : i1
+     %uw32_b = scalar.andi %not_vpf_w, %has_w32_w : i1
+     %use_w32_w = scalar.andi %uw32_a, %uw32_b : i1
+-    %wstage = scf.select %use_w32_w, %w32_stage_w, %wstage_table : i32
++    %sx_normal = scf.select %use_w32_w, %w32_stage_w, %wstage_table : i32
++    %wstage = scf.select %sx_allowed, %sx_warm, %sx_normal : i32
+     %warm = func.call @execute_6(%wstage, %residual, %accepted, %draft_origins, %draft_cache, %carry, %tokens) : (i32, hal.buffer, hal.buffer, hal.buffer, hal.buffer, hal.buffer, hal.buffer) -> (i64)
+     scf.yield %warm : i64
+   } else {

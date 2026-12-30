@@ -265,6 +265,11 @@ def source_fragments(directory):
     for name in ("prefill", "history", "commit", "shortlist", "transformer", "selector", "inputs", "verify", "sparse_w2", "joint_route"):
         yield name + ".loom", (directory / f"{name}.loom").read_text(encoding="utf-8")
 
+    # Refs before the multistream rewrite include this extra integration point.
+    cache = directory / "w2_cache.loom"
+    if cache.is_file():
+        yield cache.name, cache.read_text(encoding="utf-8")
+
     def template(name):
         return Template((directory / f"{name}.loom.in").read_text(encoding="utf-8"))
 

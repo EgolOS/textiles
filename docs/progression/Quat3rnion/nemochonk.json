@@ -3,8 +3,8 @@
   "hardware": ["AMD Strix Halo", "gfx1151"],
   "charts": {
     "decode-c1": {
-      "title": "From 92.4 to 120.7 tokens per second",
-      "subtitle": "K-major zero-skip W2 lifted single-stream decode past 105. Q1K drafting reached 117, and DFlash2 reached 121.",
+      "title": "From 92.4 to 125.98 tokens per second",
+      "subtitle": "Q1K drafting reached 117 and DFlash2 reached 121. Grouping forced inputs lifted single-stream decode to 125.98.",
       "metric": "Single-stream decode",
       "unit": "tokens per second",
       "milestones": [
@@ -16,14 +16,15 @@
         {"value": 117.0, "date": "2026-12-25", "pr": 23, "author": "OffsiteGuru", "label": "Q1K head + 2-bit scales", "stage": "MTP + n-gram",
          "also": [{"pr": 28, "author": "jaberrio", "label": "DFlash2 gained 3% at 70 W."}]},
         {"value": 120.7, "date": "2026-12-26", "pr": 29, "author": "OffsiteGuru", "label": "Fast DFlash2 + Q1K", "stage": "DFlash2",
-         "also": [{"pr": 38, "author": "jaberrio", "label": "Adaptive DFlash2 +1.1% (70 W)."}]}
+         "also": [{"pr": 38, "author": "jaberrio", "label": "Adaptive DFlash2 +1.1% (70 W)."}]},
+        {"value": 125.98, "date": "2026-12-30", "pr": 67, "author": "jaberrio", "label": "Batch forced inputs", "stage": "ZFlow (60 W)"}
       ],
       "callouts": [
         {"near": 9, "title": "Sparse MoE leap", "text": "K-major W2 and ReLU^2 zero-skip added 12.6 tokens/s (+13.6%).", "width": 430},
         {"near": 29, "title": "DFlash2 + 2,048-col Q1K", "text": "Opt-in DFlash2 plus trunk optimizations pushed C1 past 120 tokens/s at 120 W.", "width": 370}
       ],
       "footer": [
-        "BetterBench 26.12.2.2 weighted single-stream decode on 120 W Strix Halo  •  MTP + n-gram through #23, DFlash2 at #29.",
+        "BetterBench 26.12.2.2 weighted single-stream decode  ·  120 W through #29. #67 on ZFlow at 60 W SPL, 2,400 MHz GPU.",
         "github.com/peonist-ai/textiles   /   #9 (92.4) from #13 base; #18 (109.7) from #23 base on Halogen 0.24.2; #38 hit 115.27 at 70 W"
       ]
     },
