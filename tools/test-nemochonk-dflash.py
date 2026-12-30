@@ -95,8 +95,12 @@ def check_package(tmp):
         pending = propose.index("kernel.launch @pending_context")
         restore = propose.index("kernel.launch @restore_context[%plan]")
         assert pending < restore < propose.index("kernel.launch @q1k_shortlist")
-    # Fail closed if a ref no longer has the expected scalar head.
+    # The #64 package used an extra W2 integration point.
     alternate = tmp / "abliterated"
+    legacy = alternate / "variants/dflash/w2_cache.loom"
+    legacy.write_text("// previous W2 fragment\n", encoding="utf-8")
+    assert dict(draft.source_fragments(legacy.parent))[legacy.name] == legacy.read_text()
+    # Fail closed if a ref no longer has the expected scalar head.
     (alternate / "program/llm.loom").write_text(text.replace("@ctx_single(%adv_log", "@other(%adv_log"))
     try:
         sampling.build(alternate)
