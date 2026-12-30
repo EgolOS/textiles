@@ -236720,7 +236720,10 @@ kernel.def target(@w4_pf_t) export("t5_n16_w4a8_t16") @t5_n16_w4a8_t16() {
     %p0_vo = buffer.view %o0[%off0] : buffer -> view<16x3072xf32>
     %p0_wi_r = index.madd %p0_wg, %c4, %wave : index
     %p0_wi = index.assume %p0_wi_r [range(%p0_wi_r, 0, 191)] : index
-    %p0_r0 = scf.for %p0_kg = [%c0 to %c12 step %c1](%p0_f0 = %zf : vector<8xf32>) -> (vector<8xf32>) {
+    %p0_r0 = scf.for %p0_it = [%c0 to %c12 step %c1](%p0_f0 = %zf : vector<8xf32>) -> (vector<8xf32>) {
+      %p0_kgr = index.add %p0_it, %wg : index
+      %p0_kgm = index.rem %p0_kgr, %c12 : index
+      %p0_kg = index.assume %p0_kgm [range(%p0_kgm, 0, 11)] : index
       %p0_ah = vector.load %vhi[%p0_kg, %t_row, %t_col] : view<12x16x32xi32> -> vector<4xi32>
       vector.store %p0_ah, %lds_hi[%t_row, %t_col] : vector<4xi32>, view<16x34xi32>
       %p0_al = vector.load %vlo[%p0_kg, %t_row, %t_col] : view<12x16x32xi32> -> vector<4xi32>
@@ -236938,7 +236941,10 @@ kernel.def target(@w4_pf_t) export("t5_n16_w4a8_t16") @t5_n16_w4a8_t16() {
       %p1_vo = buffer.view %o1[%off0] : buffer -> view<16x9216xf32>
       %p1_wi_r = index.madd %p1_wg, %c4, %wave : index
       %p1_wi = index.assume %p1_wi_r [range(%p1_wi_r, 0, 575)] : index
-      %p1_r0 = scf.for %p1_kg = [%c0 to %c12 step %c1](%p1_f0 = %zf : vector<8xf32>) -> (vector<8xf32>) {
+      %p1_r0 = scf.for %p1_it = [%c0 to %c12 step %c1](%p1_f0 = %zf : vector<8xf32>) -> (vector<8xf32>) {
+      %p1_kgr = index.add %p1_it, %wg : index
+      %p1_kgm = index.rem %p1_kgr, %c12 : index
+      %p1_kg = index.assume %p1_kgm [range(%p1_kgm, 0, 11)] : index
         %p1_ah = vector.load %vhi[%p1_kg, %t_row, %t_col] : view<12x16x32xi32> -> vector<4xi32>
         vector.store %p1_ah, %lds_hi[%t_row, %t_col] : vector<4xi32>, view<16x34xi32>
         %p1_al = vector.load %vlo[%p1_kg, %t_row, %t_col] : view<12x16x32xi32> -> vector<4xi32>
@@ -237156,7 +237162,10 @@ kernel.def target(@w4_pf_t) export("t5_n16_w4a8_t16") @t5_n16_w4a8_t16() {
         %p2_vo = buffer.view %o2[%off0] : buffer -> view<16x4608xf32>
         %p2_wi_r = index.madd %p2_wg, %c4, %wave : index
         %p2_wi = index.assume %p2_wi_r [range(%p2_wi_r, 0, 287)] : index
-        %p2_r0 = scf.for %p2_kg = [%c0 to %c12 step %c1](%p2_f0 = %zf : vector<8xf32>) -> (vector<8xf32>) {
+        %p2_r0 = scf.for %p2_it = [%c0 to %c12 step %c1](%p2_f0 = %zf : vector<8xf32>) -> (vector<8xf32>) {
+      %p2_kgr = index.add %p2_it, %wg : index
+      %p2_kgm = index.rem %p2_kgr, %c12 : index
+      %p2_kg = index.assume %p2_kgm [range(%p2_kgm, 0, 11)] : index
           %p2_ah = vector.load %vhi[%p2_kg, %t_row, %t_col] : view<12x16x32xi32> -> vector<4xi32>
           vector.store %p2_ah, %lds_hi[%t_row, %t_col] : vector<4xi32>, view<16x34xi32>
           %p2_al = vector.load %vlo[%p2_kg, %t_row, %t_col] : view<12x16x32xi32> -> vector<4xi32>
@@ -237373,7 +237382,10 @@ kernel.def target(@w4_pf_t) export("t5_n16_w4a8_t16") @t5_n16_w4a8_t16() {
         %p3_vo = buffer.view %o3[%off0] : buffer -> view<16x1536xf32>
         %p3_wi_r = index.madd %p3_wg, %c4, %wave : index
         %p3_wi = index.assume %p3_wi_r [range(%p3_wi_r, 0, 95)] : index
-        %p3_r0 = scf.for %p3_kg = [%c0 to %c12 step %c1](%p3_f0 = %zf : vector<8xf32>) -> (vector<8xf32>) {
+        %p3_r0 = scf.for %p3_it = [%c0 to %c12 step %c1](%p3_f0 = %zf : vector<8xf32>) -> (vector<8xf32>) {
+      %p3_kgr = index.add %p3_it, %wg : index
+      %p3_kgm = index.rem %p3_kgr, %c12 : index
+      %p3_kg = index.assume %p3_kgm [range(%p3_kgm, 0, 11)] : index
           %p3_ah = vector.load %vhi[%p3_kg, %t_row, %t_col] : view<12x16x32xi32> -> vector<4xi32>
           vector.store %p3_ah, %lds_hi[%t_row, %t_col] : vector<4xi32>, view<16x34xi32>
           %p3_al = vector.load %vlo[%p3_kg, %t_row, %t_col] : view<12x16x32xi32> -> vector<4xi32>
