@@ -262,7 +262,7 @@ def project(raw, basis):
 
 def source_fragments(directory):
     """Expand fixed tensor shapes once at install time."""
-    for name in ("prefill", "history", "commit", "shortlist", "transformer", "selector", "inputs", "verify", "sparse_w2", "joint_route", "w2_cache"):
+    for name in ("prefill", "history", "commit", "shortlist", "transformer", "selector", "inputs", "verify", "sparse_w2", "joint_route"):
         yield name + ".loom", (directory / f"{name}.loom").read_text(encoding="utf-8")
 
     def template(name):
