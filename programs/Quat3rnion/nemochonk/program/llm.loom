@@ -234304,14 +234304,18 @@ kernel.def target(@qt_km_dec_w32) export("v16_moe_route_dedup") @v16_moe_route_d
   %pre_l_pk = kernel.subgroup.scan<addi> %f_pk {direction = forward, mode = exclusive} : i32
   %w_sum_pk = kernel.subgroup.reduce<addi> %f_pk : i32
   %c5_32 = scalar.constant 5 : i32
+  %c6_32 = scalar.constant 6 : i32
   %c16_32 = scalar.constant 16 : i32
-  %m65535 = scalar.constant 65535 : i32
-  %is_w2h = scalar.cmpi sge, %cnt, %c5_32 : i32
+  %is_w2h = scalar.cmpi sge, %cnt, %c6_32 : i32
+  %is_w2s5 = scalar.cmpi eq, %cnt, %c5_32 : i32
   %is_w2m = scalar.cmpi eq, %cnt, %c4_32 : i32
   %f_w2h = scalar.extui %is_w2h : i1 to i32
+  %f_w2s5 = scalar.extui %is_w2s5 : i1 to i32
   %f_w2m = scalar.extui %is_w2m : i1 to i32
-  %f_w2h_s = scalar.shli %f_w2h, %c16_32 : i32
-  %f_h_pk = scalar.ori %f_w2h_s, %f_w2m : i32
+  %f_w2h_s = scalar.shli %f_w2h, %c20_32 : i32
+  %f_w2s5_s = scalar.shli %f_w2s5, %c10_32 : i32
+  %f_h_pk0 = scalar.ori %f_w2h_s, %f_w2s5_s : i32
+  %f_h_pk = scalar.ori %f_h_pk0, %f_w2m : i32
   %pre_h_l_pk = kernel.subgroup.scan<addi> %f_h_pk {direction = forward, mode = exclusive} : i32
   %w_h_sum_pk = kernel.subgroup.reduce<addi> %f_h_pk : i32
   %is_l0 = index.cmp eq, %lane, %c0 : index
@@ -234344,8 +234348,12 @@ kernel.def target(@qt_km_dec_w32) export("v16_moe_route_dedup") @v16_moe_route_d
       %ghn = scalar.addi %ghacc, %gwhs : i32
       scf.yield %ghn : i32
     }
-    %g_w2h = scalar.shrui %g_h_tot_pk, %c16_32 : i32
-    view.store %g_w2h, %dst_cnt[3] : i32, view<4xi32>
+    %g_w2h = scalar.shrui %g_h_tot_pk, %c20_32 : i32
+    %g_sp5_s = scalar.shrui %g_h_tot_pk, %c10_32 : i32
+    %g_sp5 = scalar.andi %g_sp5_s, %m1023 : i32
+    %g_sp5_pk = scalar.shli %g_sp5, %c16_32 : i32
+    %g_cnt3_pk = scalar.ori %g_w2h, %g_sp5_pk : i32
+    view.store %g_cnt3_pk, %dst_cnt[3] : i32, view<4xi32>
   }
   scf.if %has {
     %pre_w_pk, %tot_pk = scf.for %w = [%c0 to %c16_w step %c1](%acc_pre = %z32 : i32, %acc_tot = %z32 : i32) -> (i32, i32) unroll {
@@ -234386,11 +234394,18 @@ kernel.def target(@qt_km_dec_w32) export("v16_moe_route_dedup") @v16_moe_route_d
       scf.yield %n_hpre, %n_htot : i32, i32
     }
     %pre_h_pk = scalar.addi %pre_hw_pk, %pre_h_l_pk : i32
-    %pre_w2h = scalar.shrui %pre_h_pk, %c16_32 : i32
-    %pre_w2m = scalar.andi %pre_h_pk, %m65535 : i32
-    %tot_w2h = scalar.shrui %tot_h_pk, %c16_32 : i32
-    %u_w2m = scalar.addi %tot_w2h, %pre_w2m : i32
-    %u_hot_h = scf.select %is_w2h, %pre_w2h, %u_w2m : i32
+    %pre_w2h = scalar.shrui %pre_h_pk, %c20_32 : i32
+    %pre_w2s5_s = scalar.shrui %pre_h_pk, %c10_32 : i32
+    %pre_w2s5 = scalar.andi %pre_w2s5_s, %m1023 : i32
+    %pre_w2m = scalar.andi %pre_h_pk, %m1023 : i32
+    %tot_w2h = scalar.shrui %tot_h_pk, %c20_32 : i32
+    %tot_w2s5_s = scalar.shrui %tot_h_pk, %c10_32 : i32
+    %tot_w2s5 = scalar.andi %tot_w2s5_s, %m1023 : i32
+    %tot_h_s5 = scalar.addi %tot_w2h, %tot_w2s5 : i32
+    %u_w2s5 = scalar.addi %tot_w2h, %pre_w2s5 : i32
+    %u_w2m = scalar.addi %tot_h_s5, %pre_w2m : i32
+    %u_hot_s54 = scf.select %is_w2s5, %u_w2s5, %u_w2m : i32
+    %u_hot_h = scf.select %is_w2h, %pre_w2h, %u_hot_s54 : i32
     %u_hot32_s = scf.select %is_b0, %u_hot_h, %z32 : i32
     %u_hot_r = index.cast %u_hot32_s : i32 to index
     %u_hot = index.assume %u_hot_r [range(%u_hot_r, 0, 39)] : index
@@ -235274,7 +235289,9 @@ kernel.def target(@qt_km_dec_w32) export("v16_moe_w2_cold") @v16_moe_w2_cold(%lc
 kernel.def target(@qt_km_pf_w32) export("v16_moe_w2_hot_wmma") @v16_moe_w2_hot_wmma(%lc_cnt: buffer) {
   %lc_o = index.constant 0 : offset
   %lc_v = buffer.view %lc_cnt[%lc_o] : buffer -> view<4xi32>
-  %lc_raw = view.load %lc_v[3] : view<4xi32> -> i32
+  %lc_w3 = view.load %lc_v[3] : view<4xi32> -> i32
+  %lc_m16 = scalar.constant 65535 : i32
+  %lc_raw = scalar.andi %lc_w3, %lc_m16 : i32
   %lc_z = scalar.constant 0 : i32
   %lc_1 = scalar.constant 1 : i32
   %lc_max = scalar.constant 40 : i32
@@ -274679,14 +274696,18 @@ kernel.def target(@qt_km_dec_w32) export("v32_moe_route_dedup") @v32_moe_route_d
   %pre_l_pk = kernel.subgroup.scan<addi> %f_pk {direction = forward, mode = exclusive} : i32
   %w_sum_pk = kernel.subgroup.reduce<addi> %f_pk : i32
   %c5_32 = scalar.constant 5 : i32
+  %c6_32 = scalar.constant 6 : i32
   %c16_32 = scalar.constant 16 : i32
-  %m65535 = scalar.constant 65535 : i32
-  %is_w2h = scalar.cmpi sge, %cnt, %c5_32 : i32
+  %is_w2h = scalar.cmpi sge, %cnt, %c6_32 : i32
+  %is_w2s5 = scalar.cmpi eq, %cnt, %c5_32 : i32
   %is_w2m = scalar.cmpi eq, %cnt, %c4_32 : i32
   %f_w2h = scalar.extui %is_w2h : i1 to i32
+  %f_w2s5 = scalar.extui %is_w2s5 : i1 to i32
   %f_w2m = scalar.extui %is_w2m : i1 to i32
-  %f_w2h_s = scalar.shli %f_w2h, %c16_32 : i32
-  %f_h_pk = scalar.ori %f_w2h_s, %f_w2m : i32
+  %f_w2h_s = scalar.shli %f_w2h, %c20_32 : i32
+  %f_w2s5_s = scalar.shli %f_w2s5, %c10_32 : i32
+  %f_h_pk0 = scalar.ori %f_w2h_s, %f_w2s5_s : i32
+  %f_h_pk = scalar.ori %f_h_pk0, %f_w2m : i32
   %pre_h_l_pk = kernel.subgroup.scan<addi> %f_h_pk {direction = forward, mode = exclusive} : i32
   %w_h_sum_pk = kernel.subgroup.reduce<addi> %f_h_pk : i32
   %is_l0 = index.cmp eq, %lane, %c0 : index
@@ -274719,8 +274740,12 @@ kernel.def target(@qt_km_dec_w32) export("v32_moe_route_dedup") @v32_moe_route_d
       %ghn = scalar.addi %ghacc, %gwhs : i32
       scf.yield %ghn : i32
     }
-    %g_w2h = scalar.shrui %g_h_tot_pk, %c16_32 : i32
-    view.store %g_w2h, %dst_cnt[3] : i32, view<4xi32>
+    %g_w2h = scalar.shrui %g_h_tot_pk, %c20_32 : i32
+    %g_sp5_s = scalar.shrui %g_h_tot_pk, %c10_32 : i32
+    %g_sp5 = scalar.andi %g_sp5_s, %m1023 : i32
+    %g_sp5_pk = scalar.shli %g_sp5, %c16_32 : i32
+    %g_cnt3_pk = scalar.ori %g_w2h, %g_sp5_pk : i32
+    view.store %g_cnt3_pk, %dst_cnt[3] : i32, view<4xi32>
   }
   scf.if %has {
     %pre_w_pk, %tot_pk = scf.for %w = [%c0 to %c16_w step %c1](%acc_pre = %z32 : i32, %acc_tot = %z32 : i32) -> (i32, i32) unroll {
@@ -274761,11 +274786,18 @@ kernel.def target(@qt_km_dec_w32) export("v32_moe_route_dedup") @v32_moe_route_d
       scf.yield %n_hpre, %n_htot : i32, i32
     }
     %pre_h_pk = scalar.addi %pre_hw_pk, %pre_h_l_pk : i32
-    %pre_w2h = scalar.shrui %pre_h_pk, %c16_32 : i32
-    %pre_w2m = scalar.andi %pre_h_pk, %m65535 : i32
-    %tot_w2h = scalar.shrui %tot_h_pk, %c16_32 : i32
-    %u_w2m = scalar.addi %tot_w2h, %pre_w2m : i32
-    %u_hot_h = scf.select %is_w2h, %pre_w2h, %u_w2m : i32
+    %pre_w2h = scalar.shrui %pre_h_pk, %c20_32 : i32
+    %pre_w2s5_s = scalar.shrui %pre_h_pk, %c10_32 : i32
+    %pre_w2s5 = scalar.andi %pre_w2s5_s, %m1023 : i32
+    %pre_w2m = scalar.andi %pre_h_pk, %m1023 : i32
+    %tot_w2h = scalar.shrui %tot_h_pk, %c20_32 : i32
+    %tot_w2s5_s = scalar.shrui %tot_h_pk, %c10_32 : i32
+    %tot_w2s5 = scalar.andi %tot_w2s5_s, %m1023 : i32
+    %tot_h_s5 = scalar.addi %tot_w2h, %tot_w2s5 : i32
+    %u_w2s5 = scalar.addi %tot_w2h, %pre_w2s5 : i32
+    %u_w2m = scalar.addi %tot_h_s5, %pre_w2m : i32
+    %u_hot_s54 = scf.select %is_w2s5, %u_w2s5, %u_w2m : i32
+    %u_hot_h = scf.select %is_w2h, %pre_w2h, %u_hot_s54 : i32
     %u_hot32_s = scf.select %is_b0, %u_hot_h, %z32 : i32
     %u_hot_r = index.cast %u_hot32_s : i32 to index
     %u_hot = index.assume %u_hot_r [range(%u_hot_r, 0, 79)] : index
@@ -278216,11 +278248,1448 @@ func.def inline @cons4_sp_c4(
   func.return %ulo0, %uhi0, %ulo1, %uhi1, %ulo2, %uhi2, %ulo3, %uhi3 : vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>
 }
 
+func.def inline @cons4_sp_c5(
+    %packed: buffer, %base_q_off: offset, %kb: index, %is_odd: i1,
+    %hv0_l: f32, %hv1_l: f32, %hv2_l: f32, %hv3_l: f32, %hv4_l: f32, %mask0: i32,
+    %s_pair: vector<2xi32>, %q0: i32, %q1: i32, %q2: i32, %q3: i32,
+    %alo0: vector<4xf32>, %ahi0: vector<4xf32>, %alo1: vector<4xf32>, %ahi1: vector<4xf32>, %alo2: vector<4xf32>, %ahi2: vector<4xf32>, %alo3: vector<4xf32>, %ahi3: vector<4xf32>, %alo4: vector<4xf32>, %ahi4: vector<4xf32>) -> (vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>) {
+  %o384 = index.constant 384 : offset
+  %o12288 = index.constant 12288 : offset
+  %c0 = index.constant 0 : index
+  %i0 = scalar.constant 0 : i32
+  %i1 = scalar.constant 1 : i32
+  %i32 = scalar.constant 32 : i32
+  %f0 = scalar.constant 0.0 : f32
+  %z4 = vector.splatf 0.0 : vector<4xf32>
+  %kb_q_rel = index.scale %kb, %o12288 : index, offset -> offset
+  %q_base = index.add %base_q_off, %kb_q_rel : offset
+    %p0_ta_i = func.call @qt_km_dec_ctz32(%mask0) : (i32) -> (i32)
+    %p0_tm1_s = scalar.subi %mask0, %i1 : i32
+    %p0_tm1 = scalar.andi %mask0, %p0_tm1_s : i32
+    %p0_th2 = scalar.cmpi ne, %p0_tm1, %i0 : i32
+    %p0_tb_raw = func.call @qt_km_dec_ctz32(%p0_tm1) : (i32) -> (i32)
+    %p0_tb_i = scf.select %p0_th2, %p0_tb_raw, %p0_ta_i : i32
+    %p0_tm2_s = scalar.subi %p0_tm1, %i1 : i32
+    %p0_tm2_r = scalar.andi %p0_tm1, %p0_tm2_s : i32
+    %p0_tm2 = scf.select %p0_th2, %p0_tm2_r, %i0 : i32
+    %p0_th3 = scalar.cmpi ne, %p0_tm2, %i0 : i32
+    %p0_tc_raw = func.call @qt_km_dec_ctz32(%p0_tm2) : (i32) -> (i32)
+    %p0_tc_i = scf.select %p0_th3, %p0_tc_raw, %p0_tb_i : i32
+    %p0_tm3_s = scalar.subi %p0_tm2, %i1 : i32
+    %p0_tm3_r = scalar.andi %p0_tm2, %p0_tm3_s : i32
+    %p0_tm3 = scf.select %p0_th3, %p0_tm3_r, %i0 : i32
+    %p0_th4 = scalar.cmpi ne, %p0_tm3, %i0 : i32
+    %p0_td_raw = func.call @qt_km_dec_ctz32(%p0_tm3) : (i32) -> (i32)
+    %p0_td_i = scf.select %p0_th4, %p0_td_raw, %p0_tc_i : i32
+    %p0_tm4_s = scalar.subi %p0_tm3, %i1 : i32
+    %p0_tm4_r = scalar.andi %p0_tm3, %p0_tm4_s : i32
+    %p0_tm4 = scf.select %p0_th4, %p0_tm4_r, %i0 : i32
+  %has_more = scalar.cmpi ne, %p0_tm4, %i0 : i32
+  %p_qa0, %p_qb0, %p_qc0, %p_qd0, %p_tm4 = scf.if %has_more -> (i32, i32, i32, i32, i32) {
+    %pr_ta_i = func.call @qt_km_dec_ctz32(%p0_tm4) : (i32) -> (i32)
+    %pr_tm1_s = scalar.subi %p0_tm4, %i1 : i32
+    %pr_tm1 = scalar.andi %p0_tm4, %pr_tm1_s : i32
+    %pr_th2 = scalar.cmpi ne, %pr_tm1, %i0 : i32
+    %pr_tb_raw = func.call @qt_km_dec_ctz32(%pr_tm1) : (i32) -> (i32)
+    %pr_tb_i = scf.select %pr_th2, %pr_tb_raw, %pr_ta_i : i32
+    %pr_tm2_s = scalar.subi %pr_tm1, %i1 : i32
+    %pr_tm2_r = scalar.andi %pr_tm1, %pr_tm2_s : i32
+    %pr_tm2 = scf.select %pr_th2, %pr_tm2_r, %i0 : i32
+    %pr_th3 = scalar.cmpi ne, %pr_tm2, %i0 : i32
+    %pr_tc_raw = func.call @qt_km_dec_ctz32(%pr_tm2) : (i32) -> (i32)
+    %pr_tc_i = scf.select %pr_th3, %pr_tc_raw, %pr_tb_i : i32
+    %pr_tm3_s = scalar.subi %pr_tm2, %i1 : i32
+    %pr_tm3_r = scalar.andi %pr_tm2, %pr_tm3_s : i32
+    %pr_tm3 = scf.select %pr_th3, %pr_tm3_r, %i0 : i32
+    %pr_th4 = scalar.cmpi ne, %pr_tm3, %i0 : i32
+    %pr_td_raw = func.call @qt_km_dec_ctz32(%pr_tm3) : (i32) -> (i32)
+    %pr_td_i = scf.select %pr_th4, %pr_td_raw, %pr_tc_i : i32
+    %pr_tm4_s = scalar.subi %pr_tm3, %i1 : i32
+    %pr_tm4_r = scalar.andi %pr_tm3, %pr_tm4_s : i32
+    %pr_tm4 = scf.select %pr_th4, %pr_tm4_r, %i0 : i32
+    %pr_ta_c = index.cast %pr_ta_i : i32 to index
+    %pr_ta = index.assume %pr_ta_c [range(%pr_ta_c, 0, 31)] : index
+    %pr_kra = index.scale %pr_ta, %o384 : index, offset -> offset
+    %pr_qoa = index.add %q_base, %pr_kra : offset
+    %pr_qva = buffer.view %packed[%pr_qoa] : buffer -> view<1xi32>
+    %pr_qa = view.load %pr_qva[%c0] : view<1xi32> -> i32
+    %pr_tb_c = index.cast %pr_tb_i : i32 to index
+    %pr_tb = index.assume %pr_tb_c [range(%pr_tb_c, 0, 31)] : index
+    %pr_krb = index.scale %pr_tb, %o384 : index, offset -> offset
+    %pr_qob = index.add %q_base, %pr_krb : offset
+    %pr_qvb = buffer.view %packed[%pr_qob] : buffer -> view<1xi32>
+    %pr_qb = view.load %pr_qvb[%c0] : view<1xi32> -> i32
+    %pr_tc_c = index.cast %pr_tc_i : i32 to index
+    %pr_tc = index.assume %pr_tc_c [range(%pr_tc_c, 0, 31)] : index
+    %pr_krc = index.scale %pr_tc, %o384 : index, offset -> offset
+    %pr_qoc = index.add %q_base, %pr_krc : offset
+    %pr_qvc = buffer.view %packed[%pr_qoc] : buffer -> view<1xi32>
+    %pr_qc = view.load %pr_qvc[%c0] : view<1xi32> -> i32
+    %pr_td_c = index.cast %pr_td_i : i32 to index
+    %pr_td = index.assume %pr_td_c [range(%pr_td_c, 0, 31)] : index
+    %pr_krd = index.scale %pr_td, %o384 : index, offset -> offset
+    %pr_qod = index.add %q_base, %pr_krd : offset
+    %pr_qvd = buffer.view %packed[%pr_qod] : buffer -> view<1xi32>
+    %pr_qd = view.load %pr_qvd[%c0] : view<1xi32> -> i32
+    scf.yield %pr_qa, %pr_qb, %pr_qc, %pr_qd, %pr_tm4 : i32, i32, i32, i32, i32
+  } else {
+    scf.yield %i0, %i0, %i0, %i0, %i0 : i32, i32, i32, i32, i32
+  }
+    %t0_qla, %t0_qha = func.call @qt_km_dec_deq4_f32(%q0) : (i32) -> (vector<4xf32>, vector<4xf32>)
+    %t0_qlb, %t0_qhb = func.call @qt_km_dec_deq4_f32(%q1) : (i32) -> (vector<4xf32>, vector<4xf32>)
+    %t0_qlc, %t0_qhc = func.call @qt_km_dec_deq4_f32(%q2) : (i32) -> (vector<4xf32>, vector<4xf32>)
+    %t0_qld, %t0_qhd = func.call @qt_km_dec_deq4_f32(%q3) : (i32) -> (vector<4xf32>, vector<4xf32>)
+    %t0_t0_ha, %_t0_t0_ua = kernel.subgroup.shuffle<index> %hv0_l, %p0_ta_i, %i32 : f32, i32, i32
+    %t0_t0_sa = vector.splat %t0_t0_ha : vector<4xf32>
+    %t0_t0_alo = vector.fmaf %t0_t0_sa, %t0_qla, %z4 : vector<4xf32>
+    %t0_t0_ahi = vector.fmaf %t0_t0_sa, %t0_qha, %z4 : vector<4xf32>
+    %t0_t1_ha, %_t0_t1_ua = kernel.subgroup.shuffle<index> %hv1_l, %p0_ta_i, %i32 : f32, i32, i32
+    %t0_t1_sa = vector.splat %t0_t1_ha : vector<4xf32>
+    %t0_t1_alo = vector.fmaf %t0_t1_sa, %t0_qla, %z4 : vector<4xf32>
+    %t0_t1_ahi = vector.fmaf %t0_t1_sa, %t0_qha, %z4 : vector<4xf32>
+    %t0_t2_ha, %_t0_t2_ua = kernel.subgroup.shuffle<index> %hv2_l, %p0_ta_i, %i32 : f32, i32, i32
+    %t0_t2_sa = vector.splat %t0_t2_ha : vector<4xf32>
+    %t0_t2_alo = vector.fmaf %t0_t2_sa, %t0_qla, %z4 : vector<4xf32>
+    %t0_t2_ahi = vector.fmaf %t0_t2_sa, %t0_qha, %z4 : vector<4xf32>
+    %t0_t3_ha, %_t0_t3_ua = kernel.subgroup.shuffle<index> %hv3_l, %p0_ta_i, %i32 : f32, i32, i32
+    %t0_t3_sa = vector.splat %t0_t3_ha : vector<4xf32>
+    %t0_t3_alo = vector.fmaf %t0_t3_sa, %t0_qla, %z4 : vector<4xf32>
+    %t0_t3_ahi = vector.fmaf %t0_t3_sa, %t0_qha, %z4 : vector<4xf32>
+    %t0_t4_ha, %_t0_t4_ua = kernel.subgroup.shuffle<index> %hv4_l, %p0_ta_i, %i32 : f32, i32, i32
+    %t0_t4_sa = vector.splat %t0_t4_ha : vector<4xf32>
+    %t0_t4_alo = vector.fmaf %t0_t4_sa, %t0_qla, %z4 : vector<4xf32>
+    %t0_t4_ahi = vector.fmaf %t0_t4_sa, %t0_qha, %z4 : vector<4xf32>
+    %t0_t0_hbr, %_t0_t0_ub = kernel.subgroup.shuffle<index> %hv0_l, %p0_tb_i, %i32 : f32, i32, i32
+    %t0_t0_hb = scf.select %p0_th2, %t0_t0_hbr, %f0 : f32
+    %t0_t0_sb = vector.splat %t0_t0_hb : vector<4xf32>
+    %t0_t0_blo = vector.fmaf %t0_t0_sb, %t0_qlb, %t0_t0_alo : vector<4xf32>
+    %t0_t0_bhi = vector.fmaf %t0_t0_sb, %t0_qhb, %t0_t0_ahi : vector<4xf32>
+    %t0_t1_hbr, %_t0_t1_ub = kernel.subgroup.shuffle<index> %hv1_l, %p0_tb_i, %i32 : f32, i32, i32
+    %t0_t1_hb = scf.select %p0_th2, %t0_t1_hbr, %f0 : f32
+    %t0_t1_sb = vector.splat %t0_t1_hb : vector<4xf32>
+    %t0_t1_blo = vector.fmaf %t0_t1_sb, %t0_qlb, %t0_t1_alo : vector<4xf32>
+    %t0_t1_bhi = vector.fmaf %t0_t1_sb, %t0_qhb, %t0_t1_ahi : vector<4xf32>
+    %t0_t2_hbr, %_t0_t2_ub = kernel.subgroup.shuffle<index> %hv2_l, %p0_tb_i, %i32 : f32, i32, i32
+    %t0_t2_hb = scf.select %p0_th2, %t0_t2_hbr, %f0 : f32
+    %t0_t2_sb = vector.splat %t0_t2_hb : vector<4xf32>
+    %t0_t2_blo = vector.fmaf %t0_t2_sb, %t0_qlb, %t0_t2_alo : vector<4xf32>
+    %t0_t2_bhi = vector.fmaf %t0_t2_sb, %t0_qhb, %t0_t2_ahi : vector<4xf32>
+    %t0_t3_hbr, %_t0_t3_ub = kernel.subgroup.shuffle<index> %hv3_l, %p0_tb_i, %i32 : f32, i32, i32
+    %t0_t3_hb = scf.select %p0_th2, %t0_t3_hbr, %f0 : f32
+    %t0_t3_sb = vector.splat %t0_t3_hb : vector<4xf32>
+    %t0_t3_blo = vector.fmaf %t0_t3_sb, %t0_qlb, %t0_t3_alo : vector<4xf32>
+    %t0_t3_bhi = vector.fmaf %t0_t3_sb, %t0_qhb, %t0_t3_ahi : vector<4xf32>
+    %t0_t4_hbr, %_t0_t4_ub = kernel.subgroup.shuffle<index> %hv4_l, %p0_tb_i, %i32 : f32, i32, i32
+    %t0_t4_hb = scf.select %p0_th2, %t0_t4_hbr, %f0 : f32
+    %t0_t4_sb = vector.splat %t0_t4_hb : vector<4xf32>
+    %t0_t4_blo = vector.fmaf %t0_t4_sb, %t0_qlb, %t0_t4_alo : vector<4xf32>
+    %t0_t4_bhi = vector.fmaf %t0_t4_sb, %t0_qhb, %t0_t4_ahi : vector<4xf32>
+    %t0_t0_hcr, %_t0_t0_uc = kernel.subgroup.shuffle<index> %hv0_l, %p0_tc_i, %i32 : f32, i32, i32
+    %t0_t0_hc = scf.select %p0_th3, %t0_t0_hcr, %f0 : f32
+    %t0_t0_sc = vector.splat %t0_t0_hc : vector<4xf32>
+    %t0_t0_clo = vector.fmaf %t0_t0_sc, %t0_qlc, %t0_t0_blo : vector<4xf32>
+    %t0_t0_chi = vector.fmaf %t0_t0_sc, %t0_qhc, %t0_t0_bhi : vector<4xf32>
+    %t0_t1_hcr, %_t0_t1_uc = kernel.subgroup.shuffle<index> %hv1_l, %p0_tc_i, %i32 : f32, i32, i32
+    %t0_t1_hc = scf.select %p0_th3, %t0_t1_hcr, %f0 : f32
+    %t0_t1_sc = vector.splat %t0_t1_hc : vector<4xf32>
+    %t0_t1_clo = vector.fmaf %t0_t1_sc, %t0_qlc, %t0_t1_blo : vector<4xf32>
+    %t0_t1_chi = vector.fmaf %t0_t1_sc, %t0_qhc, %t0_t1_bhi : vector<4xf32>
+    %t0_t2_hcr, %_t0_t2_uc = kernel.subgroup.shuffle<index> %hv2_l, %p0_tc_i, %i32 : f32, i32, i32
+    %t0_t2_hc = scf.select %p0_th3, %t0_t2_hcr, %f0 : f32
+    %t0_t2_sc = vector.splat %t0_t2_hc : vector<4xf32>
+    %t0_t2_clo = vector.fmaf %t0_t2_sc, %t0_qlc, %t0_t2_blo : vector<4xf32>
+    %t0_t2_chi = vector.fmaf %t0_t2_sc, %t0_qhc, %t0_t2_bhi : vector<4xf32>
+    %t0_t3_hcr, %_t0_t3_uc = kernel.subgroup.shuffle<index> %hv3_l, %p0_tc_i, %i32 : f32, i32, i32
+    %t0_t3_hc = scf.select %p0_th3, %t0_t3_hcr, %f0 : f32
+    %t0_t3_sc = vector.splat %t0_t3_hc : vector<4xf32>
+    %t0_t3_clo = vector.fmaf %t0_t3_sc, %t0_qlc, %t0_t3_blo : vector<4xf32>
+    %t0_t3_chi = vector.fmaf %t0_t3_sc, %t0_qhc, %t0_t3_bhi : vector<4xf32>
+    %t0_t4_hcr, %_t0_t4_uc = kernel.subgroup.shuffle<index> %hv4_l, %p0_tc_i, %i32 : f32, i32, i32
+    %t0_t4_hc = scf.select %p0_th3, %t0_t4_hcr, %f0 : f32
+    %t0_t4_sc = vector.splat %t0_t4_hc : vector<4xf32>
+    %t0_t4_clo = vector.fmaf %t0_t4_sc, %t0_qlc, %t0_t4_blo : vector<4xf32>
+    %t0_t4_chi = vector.fmaf %t0_t4_sc, %t0_qhc, %t0_t4_bhi : vector<4xf32>
+    %t0_t0_hdr, %_t0_t0_ud = kernel.subgroup.shuffle<index> %hv0_l, %p0_td_i, %i32 : f32, i32, i32
+    %t0_t0_hd = scf.select %p0_th4, %t0_t0_hdr, %f0 : f32
+    %t0_t0_sd = vector.splat %t0_t0_hd : vector<4xf32>
+    %t0_t0_dlo = vector.fmaf %t0_t0_sd, %t0_qld, %t0_t0_clo : vector<4xf32>
+    %t0_t0_dhi = vector.fmaf %t0_t0_sd, %t0_qhd, %t0_t0_chi : vector<4xf32>
+    %t0_t1_hdr, %_t0_t1_ud = kernel.subgroup.shuffle<index> %hv1_l, %p0_td_i, %i32 : f32, i32, i32
+    %t0_t1_hd = scf.select %p0_th4, %t0_t1_hdr, %f0 : f32
+    %t0_t1_sd = vector.splat %t0_t1_hd : vector<4xf32>
+    %t0_t1_dlo = vector.fmaf %t0_t1_sd, %t0_qld, %t0_t1_clo : vector<4xf32>
+    %t0_t1_dhi = vector.fmaf %t0_t1_sd, %t0_qhd, %t0_t1_chi : vector<4xf32>
+    %t0_t2_hdr, %_t0_t2_ud = kernel.subgroup.shuffle<index> %hv2_l, %p0_td_i, %i32 : f32, i32, i32
+    %t0_t2_hd = scf.select %p0_th4, %t0_t2_hdr, %f0 : f32
+    %t0_t2_sd = vector.splat %t0_t2_hd : vector<4xf32>
+    %t0_t2_dlo = vector.fmaf %t0_t2_sd, %t0_qld, %t0_t2_clo : vector<4xf32>
+    %t0_t2_dhi = vector.fmaf %t0_t2_sd, %t0_qhd, %t0_t2_chi : vector<4xf32>
+    %t0_t3_hdr, %_t0_t3_ud = kernel.subgroup.shuffle<index> %hv3_l, %p0_td_i, %i32 : f32, i32, i32
+    %t0_t3_hd = scf.select %p0_th4, %t0_t3_hdr, %f0 : f32
+    %t0_t3_sd = vector.splat %t0_t3_hd : vector<4xf32>
+    %t0_t3_dlo = vector.fmaf %t0_t3_sd, %t0_qld, %t0_t3_clo : vector<4xf32>
+    %t0_t3_dhi = vector.fmaf %t0_t3_sd, %t0_qhd, %t0_t3_chi : vector<4xf32>
+    %t0_t4_hdr, %_t0_t4_ud = kernel.subgroup.shuffle<index> %hv4_l, %p0_td_i, %i32 : f32, i32, i32
+    %t0_t4_hd = scf.select %p0_th4, %t0_t4_hdr, %f0 : f32
+    %t0_t4_sd = vector.splat %t0_t4_hd : vector<4xf32>
+    %t0_t4_dlo = vector.fmaf %t0_t4_sd, %t0_qld, %t0_t4_clo : vector<4xf32>
+    %t0_t4_dhi = vector.fmaf %t0_t4_sd, %t0_qhd, %t0_t4_chi : vector<4xf32>
+  %end_cm, %end_nm, %end_qa, %end_qb, %end_qc, %end_qd, %pw_lo0, %pw_hi0, %pw_lo1, %pw_hi1, %pw_lo2, %pw_hi2, %pw_lo3, %pw_hi3, %pw_lo4, %pw_hi4 = scf.while (%wcm = %p0_tm4 : i32, %wnm = %p_tm4 : i32, %wqa = %p_qa0 : i32, %wqb = %p_qb0 : i32, %wqc = %p_qc0 : i32, %wqd = %p_qd0 : i32, %c_0_lo = %t0_t0_dlo : vector<4xf32>, %c_0_hi = %t0_t0_dhi : vector<4xf32>, %c_1_lo = %t0_t1_dlo : vector<4xf32>, %c_1_hi = %t0_t1_dhi : vector<4xf32>, %c_2_lo = %t0_t2_dlo : vector<4xf32>, %c_2_hi = %t0_t2_dhi : vector<4xf32>, %c_3_lo = %t0_t3_dlo : vector<4xf32>, %c_3_hi = %t0_t3_dhi : vector<4xf32>, %c_4_lo = %t0_t4_dlo : vector<4xf32>, %c_4_hi = %t0_t4_dhi : vector<4xf32>) -> (i32, i32, i32, i32, i32, i32, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>) {
+    %ok = scalar.cmpi ne, %wnm, %i0 : i32
+    scf.condition %ok, %wcm, %wnm, %wqa, %wqb, %wqc, %wqd, %c_0_lo, %c_0_hi, %c_1_lo, %c_1_hi, %c_2_lo, %c_2_hi, %c_3_lo, %c_3_hi, %c_4_lo, %c_4_hi : i1, i32, i32, i32, i32, i32, i32, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>
+  } do (%ccm: i32, %cnm: i32, %cqa: i32, %cqb: i32, %cqc: i32, %cqd: i32, %ca_0_lo: vector<4xf32>, %ca_0_hi: vector<4xf32>, %ca_1_lo: vector<4xf32>, %ca_1_hi: vector<4xf32>, %ca_2_lo: vector<4xf32>, %ca_2_hi: vector<4xf32>, %ca_3_lo: vector<4xf32>, %ca_3_hi: vector<4xf32>, %ca_4_lo: vector<4xf32>, %ca_4_hi: vector<4xf32>) {
+    %tn_ta_i = func.call @qt_km_dec_ctz32(%cnm) : (i32) -> (i32)
+    %tn_tm1_s = scalar.subi %cnm, %i1 : i32
+    %tn_tm1 = scalar.andi %cnm, %tn_tm1_s : i32
+    %tn_th2 = scalar.cmpi ne, %tn_tm1, %i0 : i32
+    %tn_tb_raw = func.call @qt_km_dec_ctz32(%tn_tm1) : (i32) -> (i32)
+    %tn_tb_i = scf.select %tn_th2, %tn_tb_raw, %tn_ta_i : i32
+    %tn_tm2_s = scalar.subi %tn_tm1, %i1 : i32
+    %tn_tm2_r = scalar.andi %tn_tm1, %tn_tm2_s : i32
+    %tn_tm2 = scf.select %tn_th2, %tn_tm2_r, %i0 : i32
+    %tn_th3 = scalar.cmpi ne, %tn_tm2, %i0 : i32
+    %tn_tc_raw = func.call @qt_km_dec_ctz32(%tn_tm2) : (i32) -> (i32)
+    %tn_tc_i = scf.select %tn_th3, %tn_tc_raw, %tn_tb_i : i32
+    %tn_tm3_s = scalar.subi %tn_tm2, %i1 : i32
+    %tn_tm3_r = scalar.andi %tn_tm2, %tn_tm3_s : i32
+    %tn_tm3 = scf.select %tn_th3, %tn_tm3_r, %i0 : i32
+    %tn_th4 = scalar.cmpi ne, %tn_tm3, %i0 : i32
+    %tn_td_raw = func.call @qt_km_dec_ctz32(%tn_tm3) : (i32) -> (i32)
+    %tn_td_i = scf.select %tn_th4, %tn_td_raw, %tn_tc_i : i32
+    %tn_tm4_s = scalar.subi %tn_tm3, %i1 : i32
+    %tn_tm4_r = scalar.andi %tn_tm3, %tn_tm4_s : i32
+    %tn_tm4 = scf.select %tn_th4, %tn_tm4_r, %i0 : i32
+    %tn_ta_c = index.cast %tn_ta_i : i32 to index
+    %tn_ta = index.assume %tn_ta_c [range(%tn_ta_c, 0, 31)] : index
+    %tn_kra = index.scale %tn_ta, %o384 : index, offset -> offset
+    %tn_qoa = index.add %q_base, %tn_kra : offset
+    %tn_qva = buffer.view %packed[%tn_qoa] : buffer -> view<1xi32>
+    %tn_qa = view.load %tn_qva[%c0] : view<1xi32> -> i32
+    %tn_tb_c = index.cast %tn_tb_i : i32 to index
+    %tn_tb = index.assume %tn_tb_c [range(%tn_tb_c, 0, 31)] : index
+    %tn_krb = index.scale %tn_tb, %o384 : index, offset -> offset
+    %tn_qob = index.add %q_base, %tn_krb : offset
+    %tn_qvb = buffer.view %packed[%tn_qob] : buffer -> view<1xi32>
+    %tn_qb = view.load %tn_qvb[%c0] : view<1xi32> -> i32
+    %tn_tc_c = index.cast %tn_tc_i : i32 to index
+    %tn_tc = index.assume %tn_tc_c [range(%tn_tc_c, 0, 31)] : index
+    %tn_krc = index.scale %tn_tc, %o384 : index, offset -> offset
+    %tn_qoc = index.add %q_base, %tn_krc : offset
+    %tn_qvc = buffer.view %packed[%tn_qoc] : buffer -> view<1xi32>
+    %tn_qc = view.load %tn_qvc[%c0] : view<1xi32> -> i32
+    %tn_td_c = index.cast %tn_td_i : i32 to index
+    %tn_td = index.assume %tn_td_c [range(%tn_td_c, 0, 31)] : index
+    %tn_krd = index.scale %tn_td, %o384 : index, offset -> offset
+    %tn_qod = index.add %q_base, %tn_krd : offset
+    %tn_qvd = buffer.view %packed[%tn_qod] : buffer -> view<1xi32>
+    %tn_qd = view.load %tn_qvd[%c0] : view<1xi32> -> i32
+    %tc_ta_i = func.call @qt_km_dec_ctz32(%ccm) : (i32) -> (i32)
+    %tc_tm1_s = scalar.subi %ccm, %i1 : i32
+    %tc_tm1 = scalar.andi %ccm, %tc_tm1_s : i32
+    %tc_th2 = scalar.cmpi ne, %tc_tm1, %i0 : i32
+    %tc_tb_raw = func.call @qt_km_dec_ctz32(%tc_tm1) : (i32) -> (i32)
+    %tc_tb_i = scf.select %tc_th2, %tc_tb_raw, %tc_ta_i : i32
+    %tc_tm2_s = scalar.subi %tc_tm1, %i1 : i32
+    %tc_tm2_r = scalar.andi %tc_tm1, %tc_tm2_s : i32
+    %tc_tm2 = scf.select %tc_th2, %tc_tm2_r, %i0 : i32
+    %tc_th3 = scalar.cmpi ne, %tc_tm2, %i0 : i32
+    %tc_tc_raw = func.call @qt_km_dec_ctz32(%tc_tm2) : (i32) -> (i32)
+    %tc_tc_i = scf.select %tc_th3, %tc_tc_raw, %tc_tb_i : i32
+    %tc_tm3_s = scalar.subi %tc_tm2, %i1 : i32
+    %tc_tm3_r = scalar.andi %tc_tm2, %tc_tm3_s : i32
+    %tc_tm3 = scf.select %tc_th3, %tc_tm3_r, %i0 : i32
+    %tc_th4 = scalar.cmpi ne, %tc_tm3, %i0 : i32
+    %tc_td_raw = func.call @qt_km_dec_ctz32(%tc_tm3) : (i32) -> (i32)
+    %tc_td_i = scf.select %tc_th4, %tc_td_raw, %tc_tc_i : i32
+    %tc_tm4_s = scalar.subi %tc_tm3, %i1 : i32
+    %tc_tm4_r = scalar.andi %tc_tm3, %tc_tm4_s : i32
+    %tc_tm4 = scf.select %tc_th4, %tc_tm4_r, %i0 : i32
+    %tcc_qla, %tcc_qha = func.call @qt_km_dec_deq4_f32(%cqa) : (i32) -> (vector<4xf32>, vector<4xf32>)
+    %tcc_qlb, %tcc_qhb = func.call @qt_km_dec_deq4_f32(%cqb) : (i32) -> (vector<4xf32>, vector<4xf32>)
+    %tcc_qlc, %tcc_qhc = func.call @qt_km_dec_deq4_f32(%cqc) : (i32) -> (vector<4xf32>, vector<4xf32>)
+    %tcc_qld, %tcc_qhd = func.call @qt_km_dec_deq4_f32(%cqd) : (i32) -> (vector<4xf32>, vector<4xf32>)
+    %tcc_t0_ha, %_tcc_t0_ua = kernel.subgroup.shuffle<index> %hv0_l, %tc_ta_i, %i32 : f32, i32, i32
+    %tcc_t0_sa = vector.splat %tcc_t0_ha : vector<4xf32>
+    %tcc_t0_alo = vector.fmaf %tcc_t0_sa, %tcc_qla, %ca_0_lo : vector<4xf32>
+    %tcc_t0_ahi = vector.fmaf %tcc_t0_sa, %tcc_qha, %ca_0_hi : vector<4xf32>
+    %tcc_t1_ha, %_tcc_t1_ua = kernel.subgroup.shuffle<index> %hv1_l, %tc_ta_i, %i32 : f32, i32, i32
+    %tcc_t1_sa = vector.splat %tcc_t1_ha : vector<4xf32>
+    %tcc_t1_alo = vector.fmaf %tcc_t1_sa, %tcc_qla, %ca_1_lo : vector<4xf32>
+    %tcc_t1_ahi = vector.fmaf %tcc_t1_sa, %tcc_qha, %ca_1_hi : vector<4xf32>
+    %tcc_t2_ha, %_tcc_t2_ua = kernel.subgroup.shuffle<index> %hv2_l, %tc_ta_i, %i32 : f32, i32, i32
+    %tcc_t2_sa = vector.splat %tcc_t2_ha : vector<4xf32>
+    %tcc_t2_alo = vector.fmaf %tcc_t2_sa, %tcc_qla, %ca_2_lo : vector<4xf32>
+    %tcc_t2_ahi = vector.fmaf %tcc_t2_sa, %tcc_qha, %ca_2_hi : vector<4xf32>
+    %tcc_t3_ha, %_tcc_t3_ua = kernel.subgroup.shuffle<index> %hv3_l, %tc_ta_i, %i32 : f32, i32, i32
+    %tcc_t3_sa = vector.splat %tcc_t3_ha : vector<4xf32>
+    %tcc_t3_alo = vector.fmaf %tcc_t3_sa, %tcc_qla, %ca_3_lo : vector<4xf32>
+    %tcc_t3_ahi = vector.fmaf %tcc_t3_sa, %tcc_qha, %ca_3_hi : vector<4xf32>
+    %tcc_t4_ha, %_tcc_t4_ua = kernel.subgroup.shuffle<index> %hv4_l, %tc_ta_i, %i32 : f32, i32, i32
+    %tcc_t4_sa = vector.splat %tcc_t4_ha : vector<4xf32>
+    %tcc_t4_alo = vector.fmaf %tcc_t4_sa, %tcc_qla, %ca_4_lo : vector<4xf32>
+    %tcc_t4_ahi = vector.fmaf %tcc_t4_sa, %tcc_qha, %ca_4_hi : vector<4xf32>
+    %tcc_t0_hbr, %_tcc_t0_ub = kernel.subgroup.shuffle<index> %hv0_l, %tc_tb_i, %i32 : f32, i32, i32
+    %tcc_t0_hb = scf.select %tc_th2, %tcc_t0_hbr, %f0 : f32
+    %tcc_t0_sb = vector.splat %tcc_t0_hb : vector<4xf32>
+    %tcc_t0_blo = vector.fmaf %tcc_t0_sb, %tcc_qlb, %tcc_t0_alo : vector<4xf32>
+    %tcc_t0_bhi = vector.fmaf %tcc_t0_sb, %tcc_qhb, %tcc_t0_ahi : vector<4xf32>
+    %tcc_t1_hbr, %_tcc_t1_ub = kernel.subgroup.shuffle<index> %hv1_l, %tc_tb_i, %i32 : f32, i32, i32
+    %tcc_t1_hb = scf.select %tc_th2, %tcc_t1_hbr, %f0 : f32
+    %tcc_t1_sb = vector.splat %tcc_t1_hb : vector<4xf32>
+    %tcc_t1_blo = vector.fmaf %tcc_t1_sb, %tcc_qlb, %tcc_t1_alo : vector<4xf32>
+    %tcc_t1_bhi = vector.fmaf %tcc_t1_sb, %tcc_qhb, %tcc_t1_ahi : vector<4xf32>
+    %tcc_t2_hbr, %_tcc_t2_ub = kernel.subgroup.shuffle<index> %hv2_l, %tc_tb_i, %i32 : f32, i32, i32
+    %tcc_t2_hb = scf.select %tc_th2, %tcc_t2_hbr, %f0 : f32
+    %tcc_t2_sb = vector.splat %tcc_t2_hb : vector<4xf32>
+    %tcc_t2_blo = vector.fmaf %tcc_t2_sb, %tcc_qlb, %tcc_t2_alo : vector<4xf32>
+    %tcc_t2_bhi = vector.fmaf %tcc_t2_sb, %tcc_qhb, %tcc_t2_ahi : vector<4xf32>
+    %tcc_t3_hbr, %_tcc_t3_ub = kernel.subgroup.shuffle<index> %hv3_l, %tc_tb_i, %i32 : f32, i32, i32
+    %tcc_t3_hb = scf.select %tc_th2, %tcc_t3_hbr, %f0 : f32
+    %tcc_t3_sb = vector.splat %tcc_t3_hb : vector<4xf32>
+    %tcc_t3_blo = vector.fmaf %tcc_t3_sb, %tcc_qlb, %tcc_t3_alo : vector<4xf32>
+    %tcc_t3_bhi = vector.fmaf %tcc_t3_sb, %tcc_qhb, %tcc_t3_ahi : vector<4xf32>
+    %tcc_t4_hbr, %_tcc_t4_ub = kernel.subgroup.shuffle<index> %hv4_l, %tc_tb_i, %i32 : f32, i32, i32
+    %tcc_t4_hb = scf.select %tc_th2, %tcc_t4_hbr, %f0 : f32
+    %tcc_t4_sb = vector.splat %tcc_t4_hb : vector<4xf32>
+    %tcc_t4_blo = vector.fmaf %tcc_t4_sb, %tcc_qlb, %tcc_t4_alo : vector<4xf32>
+    %tcc_t4_bhi = vector.fmaf %tcc_t4_sb, %tcc_qhb, %tcc_t4_ahi : vector<4xf32>
+    %tcc_t0_hcr, %_tcc_t0_uc = kernel.subgroup.shuffle<index> %hv0_l, %tc_tc_i, %i32 : f32, i32, i32
+    %tcc_t0_hc = scf.select %tc_th3, %tcc_t0_hcr, %f0 : f32
+    %tcc_t0_sc = vector.splat %tcc_t0_hc : vector<4xf32>
+    %tcc_t0_clo = vector.fmaf %tcc_t0_sc, %tcc_qlc, %tcc_t0_blo : vector<4xf32>
+    %tcc_t0_chi = vector.fmaf %tcc_t0_sc, %tcc_qhc, %tcc_t0_bhi : vector<4xf32>
+    %tcc_t1_hcr, %_tcc_t1_uc = kernel.subgroup.shuffle<index> %hv1_l, %tc_tc_i, %i32 : f32, i32, i32
+    %tcc_t1_hc = scf.select %tc_th3, %tcc_t1_hcr, %f0 : f32
+    %tcc_t1_sc = vector.splat %tcc_t1_hc : vector<4xf32>
+    %tcc_t1_clo = vector.fmaf %tcc_t1_sc, %tcc_qlc, %tcc_t1_blo : vector<4xf32>
+    %tcc_t1_chi = vector.fmaf %tcc_t1_sc, %tcc_qhc, %tcc_t1_bhi : vector<4xf32>
+    %tcc_t2_hcr, %_tcc_t2_uc = kernel.subgroup.shuffle<index> %hv2_l, %tc_tc_i, %i32 : f32, i32, i32
+    %tcc_t2_hc = scf.select %tc_th3, %tcc_t2_hcr, %f0 : f32
+    %tcc_t2_sc = vector.splat %tcc_t2_hc : vector<4xf32>
+    %tcc_t2_clo = vector.fmaf %tcc_t2_sc, %tcc_qlc, %tcc_t2_blo : vector<4xf32>
+    %tcc_t2_chi = vector.fmaf %tcc_t2_sc, %tcc_qhc, %tcc_t2_bhi : vector<4xf32>
+    %tcc_t3_hcr, %_tcc_t3_uc = kernel.subgroup.shuffle<index> %hv3_l, %tc_tc_i, %i32 : f32, i32, i32
+    %tcc_t3_hc = scf.select %tc_th3, %tcc_t3_hcr, %f0 : f32
+    %tcc_t3_sc = vector.splat %tcc_t3_hc : vector<4xf32>
+    %tcc_t3_clo = vector.fmaf %tcc_t3_sc, %tcc_qlc, %tcc_t3_blo : vector<4xf32>
+    %tcc_t3_chi = vector.fmaf %tcc_t3_sc, %tcc_qhc, %tcc_t3_bhi : vector<4xf32>
+    %tcc_t4_hcr, %_tcc_t4_uc = kernel.subgroup.shuffle<index> %hv4_l, %tc_tc_i, %i32 : f32, i32, i32
+    %tcc_t4_hc = scf.select %tc_th3, %tcc_t4_hcr, %f0 : f32
+    %tcc_t4_sc = vector.splat %tcc_t4_hc : vector<4xf32>
+    %tcc_t4_clo = vector.fmaf %tcc_t4_sc, %tcc_qlc, %tcc_t4_blo : vector<4xf32>
+    %tcc_t4_chi = vector.fmaf %tcc_t4_sc, %tcc_qhc, %tcc_t4_bhi : vector<4xf32>
+    %tcc_t0_hdr, %_tcc_t0_ud = kernel.subgroup.shuffle<index> %hv0_l, %tc_td_i, %i32 : f32, i32, i32
+    %tcc_t0_hd = scf.select %tc_th4, %tcc_t0_hdr, %f0 : f32
+    %tcc_t0_sd = vector.splat %tcc_t0_hd : vector<4xf32>
+    %tcc_t0_dlo = vector.fmaf %tcc_t0_sd, %tcc_qld, %tcc_t0_clo : vector<4xf32>
+    %tcc_t0_dhi = vector.fmaf %tcc_t0_sd, %tcc_qhd, %tcc_t0_chi : vector<4xf32>
+    %tcc_t1_hdr, %_tcc_t1_ud = kernel.subgroup.shuffle<index> %hv1_l, %tc_td_i, %i32 : f32, i32, i32
+    %tcc_t1_hd = scf.select %tc_th4, %tcc_t1_hdr, %f0 : f32
+    %tcc_t1_sd = vector.splat %tcc_t1_hd : vector<4xf32>
+    %tcc_t1_dlo = vector.fmaf %tcc_t1_sd, %tcc_qld, %tcc_t1_clo : vector<4xf32>
+    %tcc_t1_dhi = vector.fmaf %tcc_t1_sd, %tcc_qhd, %tcc_t1_chi : vector<4xf32>
+    %tcc_t2_hdr, %_tcc_t2_ud = kernel.subgroup.shuffle<index> %hv2_l, %tc_td_i, %i32 : f32, i32, i32
+    %tcc_t2_hd = scf.select %tc_th4, %tcc_t2_hdr, %f0 : f32
+    %tcc_t2_sd = vector.splat %tcc_t2_hd : vector<4xf32>
+    %tcc_t2_dlo = vector.fmaf %tcc_t2_sd, %tcc_qld, %tcc_t2_clo : vector<4xf32>
+    %tcc_t2_dhi = vector.fmaf %tcc_t2_sd, %tcc_qhd, %tcc_t2_chi : vector<4xf32>
+    %tcc_t3_hdr, %_tcc_t3_ud = kernel.subgroup.shuffle<index> %hv3_l, %tc_td_i, %i32 : f32, i32, i32
+    %tcc_t3_hd = scf.select %tc_th4, %tcc_t3_hdr, %f0 : f32
+    %tcc_t3_sd = vector.splat %tcc_t3_hd : vector<4xf32>
+    %tcc_t3_dlo = vector.fmaf %tcc_t3_sd, %tcc_qld, %tcc_t3_clo : vector<4xf32>
+    %tcc_t3_dhi = vector.fmaf %tcc_t3_sd, %tcc_qhd, %tcc_t3_chi : vector<4xf32>
+    %tcc_t4_hdr, %_tcc_t4_ud = kernel.subgroup.shuffle<index> %hv4_l, %tc_td_i, %i32 : f32, i32, i32
+    %tcc_t4_hd = scf.select %tc_th4, %tcc_t4_hdr, %f0 : f32
+    %tcc_t4_sd = vector.splat %tcc_t4_hd : vector<4xf32>
+    %tcc_t4_dlo = vector.fmaf %tcc_t4_sd, %tcc_qld, %tcc_t4_clo : vector<4xf32>
+    %tcc_t4_dhi = vector.fmaf %tcc_t4_sd, %tcc_qhd, %tcc_t4_chi : vector<4xf32>
+    scf.yield %cnm, %tn_tm4, %tn_qa, %tn_qb, %tn_qc, %tn_qd, %tcc_t0_dlo, %tcc_t0_dhi, %tcc_t1_dlo, %tcc_t1_dhi, %tcc_t2_dlo, %tcc_t2_dhi, %tcc_t3_dlo, %tcc_t3_dhi, %tcc_t4_dlo, %tcc_t4_dhi : i32, i32, i32, i32, i32, i32, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>
+  }
+  %has_end = scalar.cmpi ne, %end_cm, %i0 : i32
+  %bd_lo0, %bd_hi0, %bd_lo1, %bd_hi1, %bd_lo2, %bd_hi2, %bd_lo3, %bd_hi3, %bd_lo4, %bd_hi4 = scf.if %has_end -> (vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>) {
+    %te_ta_i = func.call @qt_km_dec_ctz32(%end_cm) : (i32) -> (i32)
+    %te_tm1_s = scalar.subi %end_cm, %i1 : i32
+    %te_tm1 = scalar.andi %end_cm, %te_tm1_s : i32
+    %te_th2 = scalar.cmpi ne, %te_tm1, %i0 : i32
+    %te_tb_raw = func.call @qt_km_dec_ctz32(%te_tm1) : (i32) -> (i32)
+    %te_tb_i = scf.select %te_th2, %te_tb_raw, %te_ta_i : i32
+    %te_tm2_s = scalar.subi %te_tm1, %i1 : i32
+    %te_tm2_r = scalar.andi %te_tm1, %te_tm2_s : i32
+    %te_tm2 = scf.select %te_th2, %te_tm2_r, %i0 : i32
+    %te_th3 = scalar.cmpi ne, %te_tm2, %i0 : i32
+    %te_tc_raw = func.call @qt_km_dec_ctz32(%te_tm2) : (i32) -> (i32)
+    %te_tc_i = scf.select %te_th3, %te_tc_raw, %te_tb_i : i32
+    %te_tm3_s = scalar.subi %te_tm2, %i1 : i32
+    %te_tm3_r = scalar.andi %te_tm2, %te_tm3_s : i32
+    %te_tm3 = scf.select %te_th3, %te_tm3_r, %i0 : i32
+    %te_th4 = scalar.cmpi ne, %te_tm3, %i0 : i32
+    %te_td_raw = func.call @qt_km_dec_ctz32(%te_tm3) : (i32) -> (i32)
+    %te_td_i = scf.select %te_th4, %te_td_raw, %te_tc_i : i32
+    %te_tm4_s = scalar.subi %te_tm3, %i1 : i32
+    %te_tm4_r = scalar.andi %te_tm3, %te_tm4_s : i32
+    %te_tm4 = scf.select %te_th4, %te_tm4_r, %i0 : i32
+    %tce_qla, %tce_qha = func.call @qt_km_dec_deq4_f32(%end_qa) : (i32) -> (vector<4xf32>, vector<4xf32>)
+    %tce_qlb, %tce_qhb = func.call @qt_km_dec_deq4_f32(%end_qb) : (i32) -> (vector<4xf32>, vector<4xf32>)
+    %tce_qlc, %tce_qhc = func.call @qt_km_dec_deq4_f32(%end_qc) : (i32) -> (vector<4xf32>, vector<4xf32>)
+    %tce_qld, %tce_qhd = func.call @qt_km_dec_deq4_f32(%end_qd) : (i32) -> (vector<4xf32>, vector<4xf32>)
+    %tce_t0_ha, %_tce_t0_ua = kernel.subgroup.shuffle<index> %hv0_l, %te_ta_i, %i32 : f32, i32, i32
+    %tce_t0_sa = vector.splat %tce_t0_ha : vector<4xf32>
+    %tce_t0_alo = vector.fmaf %tce_t0_sa, %tce_qla, %pw_lo0 : vector<4xf32>
+    %tce_t0_ahi = vector.fmaf %tce_t0_sa, %tce_qha, %pw_hi0 : vector<4xf32>
+    %tce_t1_ha, %_tce_t1_ua = kernel.subgroup.shuffle<index> %hv1_l, %te_ta_i, %i32 : f32, i32, i32
+    %tce_t1_sa = vector.splat %tce_t1_ha : vector<4xf32>
+    %tce_t1_alo = vector.fmaf %tce_t1_sa, %tce_qla, %pw_lo1 : vector<4xf32>
+    %tce_t1_ahi = vector.fmaf %tce_t1_sa, %tce_qha, %pw_hi1 : vector<4xf32>
+    %tce_t2_ha, %_tce_t2_ua = kernel.subgroup.shuffle<index> %hv2_l, %te_ta_i, %i32 : f32, i32, i32
+    %tce_t2_sa = vector.splat %tce_t2_ha : vector<4xf32>
+    %tce_t2_alo = vector.fmaf %tce_t2_sa, %tce_qla, %pw_lo2 : vector<4xf32>
+    %tce_t2_ahi = vector.fmaf %tce_t2_sa, %tce_qha, %pw_hi2 : vector<4xf32>
+    %tce_t3_ha, %_tce_t3_ua = kernel.subgroup.shuffle<index> %hv3_l, %te_ta_i, %i32 : f32, i32, i32
+    %tce_t3_sa = vector.splat %tce_t3_ha : vector<4xf32>
+    %tce_t3_alo = vector.fmaf %tce_t3_sa, %tce_qla, %pw_lo3 : vector<4xf32>
+    %tce_t3_ahi = vector.fmaf %tce_t3_sa, %tce_qha, %pw_hi3 : vector<4xf32>
+    %tce_t4_ha, %_tce_t4_ua = kernel.subgroup.shuffle<index> %hv4_l, %te_ta_i, %i32 : f32, i32, i32
+    %tce_t4_sa = vector.splat %tce_t4_ha : vector<4xf32>
+    %tce_t4_alo = vector.fmaf %tce_t4_sa, %tce_qla, %pw_lo4 : vector<4xf32>
+    %tce_t4_ahi = vector.fmaf %tce_t4_sa, %tce_qha, %pw_hi4 : vector<4xf32>
+    %tce_t0_hbr, %_tce_t0_ub = kernel.subgroup.shuffle<index> %hv0_l, %te_tb_i, %i32 : f32, i32, i32
+    %tce_t0_hb = scf.select %te_th2, %tce_t0_hbr, %f0 : f32
+    %tce_t0_sb = vector.splat %tce_t0_hb : vector<4xf32>
+    %tce_t0_blo = vector.fmaf %tce_t0_sb, %tce_qlb, %tce_t0_alo : vector<4xf32>
+    %tce_t0_bhi = vector.fmaf %tce_t0_sb, %tce_qhb, %tce_t0_ahi : vector<4xf32>
+    %tce_t1_hbr, %_tce_t1_ub = kernel.subgroup.shuffle<index> %hv1_l, %te_tb_i, %i32 : f32, i32, i32
+    %tce_t1_hb = scf.select %te_th2, %tce_t1_hbr, %f0 : f32
+    %tce_t1_sb = vector.splat %tce_t1_hb : vector<4xf32>
+    %tce_t1_blo = vector.fmaf %tce_t1_sb, %tce_qlb, %tce_t1_alo : vector<4xf32>
+    %tce_t1_bhi = vector.fmaf %tce_t1_sb, %tce_qhb, %tce_t1_ahi : vector<4xf32>
+    %tce_t2_hbr, %_tce_t2_ub = kernel.subgroup.shuffle<index> %hv2_l, %te_tb_i, %i32 : f32, i32, i32
+    %tce_t2_hb = scf.select %te_th2, %tce_t2_hbr, %f0 : f32
+    %tce_t2_sb = vector.splat %tce_t2_hb : vector<4xf32>
+    %tce_t2_blo = vector.fmaf %tce_t2_sb, %tce_qlb, %tce_t2_alo : vector<4xf32>
+    %tce_t2_bhi = vector.fmaf %tce_t2_sb, %tce_qhb, %tce_t2_ahi : vector<4xf32>
+    %tce_t3_hbr, %_tce_t3_ub = kernel.subgroup.shuffle<index> %hv3_l, %te_tb_i, %i32 : f32, i32, i32
+    %tce_t3_hb = scf.select %te_th2, %tce_t3_hbr, %f0 : f32
+    %tce_t3_sb = vector.splat %tce_t3_hb : vector<4xf32>
+    %tce_t3_blo = vector.fmaf %tce_t3_sb, %tce_qlb, %tce_t3_alo : vector<4xf32>
+    %tce_t3_bhi = vector.fmaf %tce_t3_sb, %tce_qhb, %tce_t3_ahi : vector<4xf32>
+    %tce_t4_hbr, %_tce_t4_ub = kernel.subgroup.shuffle<index> %hv4_l, %te_tb_i, %i32 : f32, i32, i32
+    %tce_t4_hb = scf.select %te_th2, %tce_t4_hbr, %f0 : f32
+    %tce_t4_sb = vector.splat %tce_t4_hb : vector<4xf32>
+    %tce_t4_blo = vector.fmaf %tce_t4_sb, %tce_qlb, %tce_t4_alo : vector<4xf32>
+    %tce_t4_bhi = vector.fmaf %tce_t4_sb, %tce_qhb, %tce_t4_ahi : vector<4xf32>
+    %tce_t0_hcr, %_tce_t0_uc = kernel.subgroup.shuffle<index> %hv0_l, %te_tc_i, %i32 : f32, i32, i32
+    %tce_t0_hc = scf.select %te_th3, %tce_t0_hcr, %f0 : f32
+    %tce_t0_sc = vector.splat %tce_t0_hc : vector<4xf32>
+    %tce_t0_clo = vector.fmaf %tce_t0_sc, %tce_qlc, %tce_t0_blo : vector<4xf32>
+    %tce_t0_chi = vector.fmaf %tce_t0_sc, %tce_qhc, %tce_t0_bhi : vector<4xf32>
+    %tce_t1_hcr, %_tce_t1_uc = kernel.subgroup.shuffle<index> %hv1_l, %te_tc_i, %i32 : f32, i32, i32
+    %tce_t1_hc = scf.select %te_th3, %tce_t1_hcr, %f0 : f32
+    %tce_t1_sc = vector.splat %tce_t1_hc : vector<4xf32>
+    %tce_t1_clo = vector.fmaf %tce_t1_sc, %tce_qlc, %tce_t1_blo : vector<4xf32>
+    %tce_t1_chi = vector.fmaf %tce_t1_sc, %tce_qhc, %tce_t1_bhi : vector<4xf32>
+    %tce_t2_hcr, %_tce_t2_uc = kernel.subgroup.shuffle<index> %hv2_l, %te_tc_i, %i32 : f32, i32, i32
+    %tce_t2_hc = scf.select %te_th3, %tce_t2_hcr, %f0 : f32
+    %tce_t2_sc = vector.splat %tce_t2_hc : vector<4xf32>
+    %tce_t2_clo = vector.fmaf %tce_t2_sc, %tce_qlc, %tce_t2_blo : vector<4xf32>
+    %tce_t2_chi = vector.fmaf %tce_t2_sc, %tce_qhc, %tce_t2_bhi : vector<4xf32>
+    %tce_t3_hcr, %_tce_t3_uc = kernel.subgroup.shuffle<index> %hv3_l, %te_tc_i, %i32 : f32, i32, i32
+    %tce_t3_hc = scf.select %te_th3, %tce_t3_hcr, %f0 : f32
+    %tce_t3_sc = vector.splat %tce_t3_hc : vector<4xf32>
+    %tce_t3_clo = vector.fmaf %tce_t3_sc, %tce_qlc, %tce_t3_blo : vector<4xf32>
+    %tce_t3_chi = vector.fmaf %tce_t3_sc, %tce_qhc, %tce_t3_bhi : vector<4xf32>
+    %tce_t4_hcr, %_tce_t4_uc = kernel.subgroup.shuffle<index> %hv4_l, %te_tc_i, %i32 : f32, i32, i32
+    %tce_t4_hc = scf.select %te_th3, %tce_t4_hcr, %f0 : f32
+    %tce_t4_sc = vector.splat %tce_t4_hc : vector<4xf32>
+    %tce_t4_clo = vector.fmaf %tce_t4_sc, %tce_qlc, %tce_t4_blo : vector<4xf32>
+    %tce_t4_chi = vector.fmaf %tce_t4_sc, %tce_qhc, %tce_t4_bhi : vector<4xf32>
+    %tce_t0_hdr, %_tce_t0_ud = kernel.subgroup.shuffle<index> %hv0_l, %te_td_i, %i32 : f32, i32, i32
+    %tce_t0_hd = scf.select %te_th4, %tce_t0_hdr, %f0 : f32
+    %tce_t0_sd = vector.splat %tce_t0_hd : vector<4xf32>
+    %tce_t0_dlo = vector.fmaf %tce_t0_sd, %tce_qld, %tce_t0_clo : vector<4xf32>
+    %tce_t0_dhi = vector.fmaf %tce_t0_sd, %tce_qhd, %tce_t0_chi : vector<4xf32>
+    %tce_t1_hdr, %_tce_t1_ud = kernel.subgroup.shuffle<index> %hv1_l, %te_td_i, %i32 : f32, i32, i32
+    %tce_t1_hd = scf.select %te_th4, %tce_t1_hdr, %f0 : f32
+    %tce_t1_sd = vector.splat %tce_t1_hd : vector<4xf32>
+    %tce_t1_dlo = vector.fmaf %tce_t1_sd, %tce_qld, %tce_t1_clo : vector<4xf32>
+    %tce_t1_dhi = vector.fmaf %tce_t1_sd, %tce_qhd, %tce_t1_chi : vector<4xf32>
+    %tce_t2_hdr, %_tce_t2_ud = kernel.subgroup.shuffle<index> %hv2_l, %te_td_i, %i32 : f32, i32, i32
+    %tce_t2_hd = scf.select %te_th4, %tce_t2_hdr, %f0 : f32
+    %tce_t2_sd = vector.splat %tce_t2_hd : vector<4xf32>
+    %tce_t2_dlo = vector.fmaf %tce_t2_sd, %tce_qld, %tce_t2_clo : vector<4xf32>
+    %tce_t2_dhi = vector.fmaf %tce_t2_sd, %tce_qhd, %tce_t2_chi : vector<4xf32>
+    %tce_t3_hdr, %_tce_t3_ud = kernel.subgroup.shuffle<index> %hv3_l, %te_td_i, %i32 : f32, i32, i32
+    %tce_t3_hd = scf.select %te_th4, %tce_t3_hdr, %f0 : f32
+    %tce_t3_sd = vector.splat %tce_t3_hd : vector<4xf32>
+    %tce_t3_dlo = vector.fmaf %tce_t3_sd, %tce_qld, %tce_t3_clo : vector<4xf32>
+    %tce_t3_dhi = vector.fmaf %tce_t3_sd, %tce_qhd, %tce_t3_chi : vector<4xf32>
+    %tce_t4_hdr, %_tce_t4_ud = kernel.subgroup.shuffle<index> %hv4_l, %te_td_i, %i32 : f32, i32, i32
+    %tce_t4_hd = scf.select %te_th4, %tce_t4_hdr, %f0 : f32
+    %tce_t4_sd = vector.splat %tce_t4_hd : vector<4xf32>
+    %tce_t4_dlo = vector.fmaf %tce_t4_sd, %tce_qld, %tce_t4_clo : vector<4xf32>
+    %tce_t4_dhi = vector.fmaf %tce_t4_sd, %tce_qhd, %tce_t4_chi : vector<4xf32>
+    scf.yield %tce_t0_dlo, %tce_t0_dhi, %tce_t1_dlo, %tce_t1_dhi, %tce_t2_dlo, %tce_t2_dhi, %tce_t3_dlo, %tce_t3_dhi, %tce_t4_dlo, %tce_t4_dhi : vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>
+  } else {
+    scf.yield %pw_lo0, %pw_hi0, %pw_lo1, %pw_hi1, %pw_lo2, %pw_hi2, %pw_lo3, %pw_hi3, %pw_lo4, %pw_hi4 : vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>
+  }
+  %sa = vector.extract %s_pair[0] : vector<2xi32> -> i32
+  %sb = vector.extract %s_pair[1] : vector<2xi32> -> i32
+  %send = scf.select %is_odd, %sa, %sb : i32
+  %peer, %_us = kernel.subgroup.shuffle<xor> %send, %i1, %i32 : i32, i32, i32
+  %slo_p = scf.select %is_odd, %peer, %sa : i32
+  %shi_p = scf.select %is_odd, %sb, %peer : i32
+  %d_lo = func.call @qt_km_dec_e8m0_i32(%slo_p) : (i32) -> (vector<4xf32>)
+  %d_hi = func.call @qt_km_dec_e8m0_i32(%shi_p) : (i32) -> (vector<4xf32>)
+  %ulo0 = vector.fmaf %d_lo, %bd_lo0, %alo0 : vector<4xf32>
+  %uhi0 = vector.fmaf %d_hi, %bd_hi0, %ahi0 : vector<4xf32>
+  %ulo1 = vector.fmaf %d_lo, %bd_lo1, %alo1 : vector<4xf32>
+  %uhi1 = vector.fmaf %d_hi, %bd_hi1, %ahi1 : vector<4xf32>
+  %ulo2 = vector.fmaf %d_lo, %bd_lo2, %alo2 : vector<4xf32>
+  %uhi2 = vector.fmaf %d_hi, %bd_hi2, %ahi2 : vector<4xf32>
+  %ulo3 = vector.fmaf %d_lo, %bd_lo3, %alo3 : vector<4xf32>
+  %uhi3 = vector.fmaf %d_hi, %bd_hi3, %ahi3 : vector<4xf32>
+  %ulo4 = vector.fmaf %d_lo, %bd_lo4, %alo4 : vector<4xf32>
+  %uhi4 = vector.fmaf %d_hi, %bd_hi4, %ahi4 : vector<4xf32>
+  func.return %ulo0, %uhi0, %ulo1, %uhi1, %ulo2, %uhi2, %ulo3, %uhi3, %ulo4, %uhi4 : vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>
+}
+
+kernel.def target(@qt_km_dec_w32) export("v16_moe_w2_sp5") @v16_moe_w2_sp5(%lc_cnt: buffer) {
+  %lc_o = index.constant 0 : offset
+  %lc_v = buffer.view %lc_cnt[%lc_o] : buffer -> view<4xi32>
+  %lc_w3 = view.load %lc_v[3] : view<4xi32> -> i32
+  %lc_s16 = scalar.constant 16 : i32
+  %lc_raw = scalar.shrui %lc_w3, %lc_s16 : i32
+  %lc_z = scalar.constant 0 : i32
+  %lc_1 = scalar.constant 1 : i32
+  %lc_max = scalar.constant 40 : i32
+  %lc_c0 = scalar.maxsi %lc_raw, %lc_z : i32
+  %lc_c1 = scalar.minsi %lc_c0, %lc_max : i32
+  %lc_nz = scalar.cmpi sgt, %lc_c1, %lc_z : i32
+  %lc_nx = scalar.constant 6 : i32
+  %lc_gx32 = scf.select %lc_nz, %lc_nx, %lc_z : i32
+  %lc_gy32 = scf.select %lc_nz, %lc_c1, %lc_1 : i32
+  %lc_gxb = scalar.assume %lc_gx32 [range(%lc_gx32, 0, 6)] : i32
+  %lc_gyb = scalar.assume %lc_gy32 [range(%lc_gy32, 1, 40)] : i32
+  %nx = index.cast %lc_gxb : i32 to index
+  %ny = index.cast %lc_gyb : i32 to index
+  %nt = index.constant 128 : index
+  %c1_cfg = index.constant 1 : index
+  kernel.launch.config workgroups(%nx, %ny, %c1_cfg) workgroup_size(%nt, %c1_cfg, %c1_cfg) : index
+} launch(%input_a: buffer, %packed_a: buffer, %scales_a: buffer, %cache_a: buffer, %plan_a: buffer, %cnt_a: buffer, %output_a: buffer) {
+  %input, %packed, %scales, %cache, %plan, %cnt_buf, %output = buffer.assume.noalias %input_a, %packed_a, %scales_a, %cache_a, %plan_a, %cnt_a, %output_a : buffer, buffer, buffer, buffer, buffer, buffer, buffer
+  %o_lds_top = index.constant 20480 : offset
+  %lds = buffer.alloca<workgroup> align(16) %o_lds_top : buffer
+  %gx_r = kernel.workgroup.id<x> : index
+  %gx = index.assume %gx_r [range(%gx_r, 0, 5)] : index
+  %u_rel = kernel.workgroup.id<y> : index
+  %o0 = index.constant 0 : offset
+  %cv = buffer.view %cnt_buf[%o0] : buffer -> view<4xi32>
+  %w3_32 = view.load %cv[3] : view<4xi32> -> i32
+  %m_lo16 = scalar.constant 65535 : i32
+  %sh_16 = scalar.constant 16 : i32
+  %nw2_32 = scalar.andi %w3_32, %m_lo16 : i32
+  %nsp5_32 = scalar.shrui %w3_32, %sh_16 : i32
+  %end_sp5_32 = scalar.addi %nw2_32, %nsp5_32 : i32
+  %z32 = scalar.constant 0 : i32
+  %nw2_cl0 = scalar.maxsi %nw2_32, %z32 : i32
+  %nw2_i = index.cast %nw2_cl0 : i32 to index
+  %u_abs_r = index.add %nw2_i, %u_rel : index
+  %nh_cl0 = scalar.maxsi %end_sp5_32, %z32 : i32
+  %nh_max = scalar.constant 40 : i32
+  %nh_cl1 = scalar.minsi %nh_cl0, %nh_max : i32
+  %nh_i = index.cast %nh_cl1 : i32 to index
+  %in_range = index.cmp ult, %u_abs_r, %nh_i : index
+  scf.if %in_range {
+    %u = index.assume %u_abs_r [range(%u_abs_r, 0, 39)] : index
+    %pl = buffer.view %plan[%o0] : buffer -> view<40x18xi32>
+    %e32 = view.load %pl[%u, 0] : view<40x18xi32> -> i32
+    %cnt32 = view.load %pl[%u, 1] : view<40x18xi32> -> i32
+    %c5_chk = scalar.constant 5 : i32
+    %has_e = scalar.cmpi sge, %e32, %z32 : i32
+    %is_c5 = scalar.cmpi eq, %cnt32, %c5_chk : i32
+    %active = scalar.andi %has_e, %is_c5 : i1
+    scf.if %active {
+      %e_r = index.cast %e32 : i32 to index
+      %e = index.assume %e_r [range(%e_r, 0, 511)] : index
+      %sh4 = scalar.constant 4 : i32
+      %m15 = scalar.constant 15 : i32
+      %i0 = scalar.constant 0 : i32
+      %i1 = scalar.constant 1 : i32
+      %c2_32 = scalar.constant 2 : i32
+      %c4_32 = scalar.constant 4 : i32
+      %c8_32 = scalar.constant 8 : i32
+      %c0 = index.constant 0 : index
+      %c1 = index.constant 1 : index
+      %c2 = index.constant 2 : index
+      %c3 = index.constant 3 : index
+      %c4 = index.constant 4 : index
+      %c8i = index.constant 8 : index
+      %c16 = index.constant 16 : index
+      %c64 = index.constant 64 : index
+      %c256 = index.constant 256 : index
+      %o128 = index.constant 128 : offset
+      %o256 = index.constant 256 : offset
+      %o4 = index.constant 4 : offset
+      %o8 = index.constant 8 : offset
+      %o_exp_q = index.constant 1572864 : offset
+      %o_exp_s = index.constant 98304 : offset
+      %f0 = scalar.constant 0.0 : f32
+      %z4 = vector.splatf 0.0 : vector<4xf32>
+      %wave_r = kernel.subgroup.id : index
+      %wave = index.assume %wave_r [range(%wave_r, 0, 3)] : index
+      %lane_r = kernel.subgroup.lane.id : index
+      %lane = index.assume %lane_r [range(%lane_r, 0, 31)] : index
+      %lv = buffer.view %lds[%o0] : buffer -> view<5x4x32x8xf32>
+      %lane_i32 = index.cast %lane : index to i32
+      %lbit = scalar.shli %i1, %lane_i32 : i32
+      %wg_n_r = index.rem %gx, %c3 : index
+      %wg_k_r = index.div %gx, %c3 : index
+      %wg_n = index.assume %wg_n_r [range(%wg_n_r, 0, 2)] : index
+      %wg_k = index.assume %wg_k_r [range(%wg_k_r, 0, 1)] : index
+      %kb_half_0 = index.mul %wg_k, %c64 : index
+      %kb_w_off = index.mul %wave, %c4 : index
+      %kb_half_base = index.add %kb_half_0, %kb_w_off : index
+      %wt_l = index.div %lane, %c2 : index
+      %half = index.rem %lane, %c2 : index
+      %is_odd = index.cmp eq, %half, %c1 : index
+      %wg_n0 = index.mul %wg_n, %c256 : index
+      %wt_n0 = index.mul %wt_l, %c16 : index
+      %hf_n0 = index.mul %half, %c4 : index
+      %n_lo0 = index.add %wg_n0, %wt_n0 : index
+      %n_lo_r = index.add %n_lo0, %hf_n0 : index
+      %n_hi_r = index.add %n_lo_r, %c8i : index
+      %n_lo = index.assume %n_lo_r [range(%n_lo_r, 0, 764)] : index
+      %n_hi = index.assume %n_hi_r [range(%n_hi_r, 0, 764)] : index
+      %wg_sc_rel = index.scale %wg_n, %o256 : index, offset -> offset
+      %ln_sc_rel = index.scale %lane, %o8 : index, offset -> offset
+      %sc_rel = index.add %wg_sc_rel, %ln_sc_rel : offset
+      %wg_q_rel = index.scale %wg_n, %o128 : index, offset -> offset
+      %ln_q_rel = index.scale %lane, %o4 : index, offset -> offset
+      %lane_q_off = index.add %wg_q_rel, %ln_q_rel : offset
+      %x = buffer.view %input[%o0] : buffer -> view<16x10x128x32xbf16>
+      %y = buffer.view %output[%o0] : buffer -> view<16x2x10x768xf32>
+      %be_eq = index.scale %e, %o_exp_q : index, offset -> offset
+      %be_bq = index.add %be_eq, %lane_q_off : offset
+      %be_es = index.scale %e, %o_exp_s : index, offset -> offset
+      %be_bs = index.add %be_es, %sc_rel : offset
+      %wc_flg_o = index.constant 50331648 : offset
+      %wc_flg_v = buffer.view %cache[%wc_flg_o] : buffer -> view<512xi32>
+      %wc_flg_w = view.load %wc_flg_v[%e] : view<512xi32> -> i32
+      %wc_raw = scalar.cmpi ne, %wc_flg_w, %i0 : i32
+      %wc_tail_o = index.constant 73728 : offset
+      %wc_tail = index.add %be_es, %wc_tail_o : offset
+      %wc_t64 = index.constant 64 : offset
+      %wc_l2 = index.constant 2 : offset
+      %wc_tc = index.scale %wg_n, %wc_t64 : index, offset -> offset
+      %wc_lc = index.scale %lane, %wc_l2 : index, offset -> offset
+      %wc_td = index.add %wc_tc, %wc_lc : offset
+      %wc_base = index.add %wc_tail, %wc_td : offset
+      %p_0_pk = view.load %pl[%u, 2] : view<40x18xi32> -> i32
+      %p_0_tr = scalar.shrui %p_0_pk, %sh4 : i32
+      %p_0_sr = scalar.andi %p_0_pk, %m15 : i32
+      %p_0_ti = index.cast %p_0_tr : i32 to index
+      %p_0_t = index.assume %p_0_ti [range(%p_0_ti, 0, 15)] : index
+      %p_0_si = index.cast %p_0_sr : i32 to index
+      %p_0_s = index.assume %p_0_si [range(%p_0_si, 0, 9)] : index
+      %p_1_pk = view.load %pl[%u, 3] : view<40x18xi32> -> i32
+      %p_1_tr = scalar.shrui %p_1_pk, %sh4 : i32
+      %p_1_sr = scalar.andi %p_1_pk, %m15 : i32
+      %p_1_ti = index.cast %p_1_tr : i32 to index
+      %p_1_t = index.assume %p_1_ti [range(%p_1_ti, 0, 15)] : index
+      %p_1_si = index.cast %p_1_sr : i32 to index
+      %p_1_s = index.assume %p_1_si [range(%p_1_si, 0, 9)] : index
+      %p_2_pk = view.load %pl[%u, 4] : view<40x18xi32> -> i32
+      %p_2_tr = scalar.shrui %p_2_pk, %sh4 : i32
+      %p_2_sr = scalar.andi %p_2_pk, %m15 : i32
+      %p_2_ti = index.cast %p_2_tr : i32 to index
+      %p_2_t = index.assume %p_2_ti [range(%p_2_ti, 0, 15)] : index
+      %p_2_si = index.cast %p_2_sr : i32 to index
+      %p_2_s = index.assume %p_2_si [range(%p_2_si, 0, 9)] : index
+      %p_3_pk = view.load %pl[%u, 5] : view<40x18xi32> -> i32
+      %p_3_tr = scalar.shrui %p_3_pk, %sh4 : i32
+      %p_3_sr = scalar.andi %p_3_pk, %m15 : i32
+      %p_3_ti = index.cast %p_3_tr : i32 to index
+      %p_3_t = index.assume %p_3_ti [range(%p_3_ti, 0, 15)] : index
+      %p_3_si = index.cast %p_3_sr : i32 to index
+      %p_3_s = index.assume %p_3_si [range(%p_3_si, 0, 9)] : index
+      %p_4_pk = view.load %pl[%u, 6] : view<40x18xi32> -> i32
+      %p_4_tr = scalar.shrui %p_4_pk, %sh4 : i32
+      %p_4_sr = scalar.andi %p_4_pk, %m15 : i32
+      %p_4_ti = index.cast %p_4_tr : i32 to index
+      %p_4_t = index.assume %p_4_ti [range(%p_4_ti, 0, 15)] : index
+      %p_4_si = index.cast %p_4_sr : i32 to index
+      %p_4_s = index.assume %p_4_si [range(%p_4_si, 0, 9)] : index
+      %flo0, %fhi0, %flo1, %fhi1, %flo2, %fhi2, %flo3, %fhi3, %flo4, %fhi4 = scf.for %g = [%c0 to %c4 step %c1](%glo0 = %z4 : vector<4xf32>, %ghi0 = %z4 : vector<4xf32>, %glo1 = %z4 : vector<4xf32>, %ghi1 = %z4 : vector<4xf32>, %glo2 = %z4 : vector<4xf32>, %ghi2 = %z4 : vector<4xf32>, %glo3 = %z4 : vector<4xf32>, %ghi3 = %z4 : vector<4xf32>, %glo4 = %z4 : vector<4xf32>, %ghi4 = %z4 : vector<4xf32>) -> (vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>) {
+        %g16 = index.mul %g, %c16 : index
+        %kb0_r = index.add %kb_half_base, %g16 : index
+        %kb1_r = index.add %kb0_r, %c1 : index
+        %kb2_r = index.add %kb0_r, %c2 : index
+        %kb3_r = index.add %kb0_r, %c3 : index
+        %kb0 = index.assume %kb0_r [range(%kb0_r, 0, 127)] : index
+        %kb1 = index.assume %kb1_r [range(%kb1_r, 0, 127)] : index
+        %kb2 = index.assume %kb2_r [range(%kb2_r, 0, 127)] : index
+        %kb3 = index.assume %kb3_r [range(%kb3_r, 0, 127)] : index
+        %xbf0_0 = view.load %x[%p_0_t, %p_0_s, %kb0, %lane] : view<16x10x128x32xbf16> -> bf16
+        %hv0_0 = scalar.extf %xbf0_0 : bf16 to f32
+        %xbf0_1 = view.load %x[%p_1_t, %p_1_s, %kb0, %lane] : view<16x10x128x32xbf16> -> bf16
+        %hv0_1 = scalar.extf %xbf0_1 : bf16 to f32
+        %xbf0_2 = view.load %x[%p_2_t, %p_2_s, %kb0, %lane] : view<16x10x128x32xbf16> -> bf16
+        %hv0_2 = scalar.extf %xbf0_2 : bf16 to f32
+        %xbf0_3 = view.load %x[%p_3_t, %p_3_s, %kb0, %lane] : view<16x10x128x32xbf16> -> bf16
+        %hv0_3 = scalar.extf %xbf0_3 : bf16 to f32
+        %xbf0_4 = view.load %x[%p_4_t, %p_4_s, %kb0, %lane] : view<16x10x128x32xbf16> -> bf16
+        %hv0_4 = scalar.extf %xbf0_4 : bf16 to f32
+        %nz0_0 = scalar.cmpf one, %hv0_0, %f0 : f32
+        %nz0_1_s = scalar.cmpf one, %hv0_1, %f0 : f32
+        %nz0_1 = scalar.ori %nz0_0, %nz0_1_s : i1
+        %nz0_2_s = scalar.cmpf one, %hv0_2, %f0 : f32
+        %nz0_2 = scalar.ori %nz0_1, %nz0_2_s : i1
+        %nz0_3_s = scalar.cmpf one, %hv0_3, %f0 : f32
+        %nz0_3 = scalar.ori %nz0_2, %nz0_3_s : i1
+        %nz0_4_s = scalar.cmpf one, %hv0_4, %f0 : f32
+        %nz0_4 = scalar.ori %nz0_3, %nz0_4_s : i1
+        %bt0 = scf.select %nz0_4, %lbit, %i0 : i32
+        %mk_0 = kernel.subgroup.reduce<addi> %bt0 : i32
+        %nzb_0 = scalar.cmpi ne, %mk_0, %i0 : i32
+        %xbf1_0 = view.load %x[%p_0_t, %p_0_s, %kb1, %lane] : view<16x10x128x32xbf16> -> bf16
+        %hv1_0 = scalar.extf %xbf1_0 : bf16 to f32
+        %xbf1_1 = view.load %x[%p_1_t, %p_1_s, %kb1, %lane] : view<16x10x128x32xbf16> -> bf16
+        %hv1_1 = scalar.extf %xbf1_1 : bf16 to f32
+        %xbf1_2 = view.load %x[%p_2_t, %p_2_s, %kb1, %lane] : view<16x10x128x32xbf16> -> bf16
+        %hv1_2 = scalar.extf %xbf1_2 : bf16 to f32
+        %xbf1_3 = view.load %x[%p_3_t, %p_3_s, %kb1, %lane] : view<16x10x128x32xbf16> -> bf16
+        %hv1_3 = scalar.extf %xbf1_3 : bf16 to f32
+        %xbf1_4 = view.load %x[%p_4_t, %p_4_s, %kb1, %lane] : view<16x10x128x32xbf16> -> bf16
+        %hv1_4 = scalar.extf %xbf1_4 : bf16 to f32
+        %nz1_0 = scalar.cmpf one, %hv1_0, %f0 : f32
+        %nz1_1_s = scalar.cmpf one, %hv1_1, %f0 : f32
+        %nz1_1 = scalar.ori %nz1_0, %nz1_1_s : i1
+        %nz1_2_s = scalar.cmpf one, %hv1_2, %f0 : f32
+        %nz1_2 = scalar.ori %nz1_1, %nz1_2_s : i1
+        %nz1_3_s = scalar.cmpf one, %hv1_3, %f0 : f32
+        %nz1_3 = scalar.ori %nz1_2, %nz1_3_s : i1
+        %nz1_4_s = scalar.cmpf one, %hv1_4, %f0 : f32
+        %nz1_4 = scalar.ori %nz1_3, %nz1_4_s : i1
+        %bt1 = scf.select %nz1_4, %lbit, %i0 : i32
+        %mk_1 = kernel.subgroup.reduce<addi> %bt1 : i32
+        %nzb_1 = scalar.cmpi ne, %mk_1, %i0 : i32
+        %xbf2_0 = view.load %x[%p_0_t, %p_0_s, %kb2, %lane] : view<16x10x128x32xbf16> -> bf16
+        %hv2_0 = scalar.extf %xbf2_0 : bf16 to f32
+        %xbf2_1 = view.load %x[%p_1_t, %p_1_s, %kb2, %lane] : view<16x10x128x32xbf16> -> bf16
+        %hv2_1 = scalar.extf %xbf2_1 : bf16 to f32
+        %xbf2_2 = view.load %x[%p_2_t, %p_2_s, %kb2, %lane] : view<16x10x128x32xbf16> -> bf16
+        %hv2_2 = scalar.extf %xbf2_2 : bf16 to f32
+        %xbf2_3 = view.load %x[%p_3_t, %p_3_s, %kb2, %lane] : view<16x10x128x32xbf16> -> bf16
+        %hv2_3 = scalar.extf %xbf2_3 : bf16 to f32
+        %xbf2_4 = view.load %x[%p_4_t, %p_4_s, %kb2, %lane] : view<16x10x128x32xbf16> -> bf16
+        %hv2_4 = scalar.extf %xbf2_4 : bf16 to f32
+        %nz2_0 = scalar.cmpf one, %hv2_0, %f0 : f32
+        %nz2_1_s = scalar.cmpf one, %hv2_1, %f0 : f32
+        %nz2_1 = scalar.ori %nz2_0, %nz2_1_s : i1
+        %nz2_2_s = scalar.cmpf one, %hv2_2, %f0 : f32
+        %nz2_2 = scalar.ori %nz2_1, %nz2_2_s : i1
+        %nz2_3_s = scalar.cmpf one, %hv2_3, %f0 : f32
+        %nz2_3 = scalar.ori %nz2_2, %nz2_3_s : i1
+        %nz2_4_s = scalar.cmpf one, %hv2_4, %f0 : f32
+        %nz2_4 = scalar.ori %nz2_3, %nz2_4_s : i1
+        %bt2 = scf.select %nz2_4, %lbit, %i0 : i32
+        %mk_2 = kernel.subgroup.reduce<addi> %bt2 : i32
+        %nzb_2 = scalar.cmpi ne, %mk_2, %i0 : i32
+        %xbf3_0 = view.load %x[%p_0_t, %p_0_s, %kb3, %lane] : view<16x10x128x32xbf16> -> bf16
+        %hv3_0 = scalar.extf %xbf3_0 : bf16 to f32
+        %xbf3_1 = view.load %x[%p_1_t, %p_1_s, %kb3, %lane] : view<16x10x128x32xbf16> -> bf16
+        %hv3_1 = scalar.extf %xbf3_1 : bf16 to f32
+        %xbf3_2 = view.load %x[%p_2_t, %p_2_s, %kb3, %lane] : view<16x10x128x32xbf16> -> bf16
+        %hv3_2 = scalar.extf %xbf3_2 : bf16 to f32
+        %xbf3_3 = view.load %x[%p_3_t, %p_3_s, %kb3, %lane] : view<16x10x128x32xbf16> -> bf16
+        %hv3_3 = scalar.extf %xbf3_3 : bf16 to f32
+        %xbf3_4 = view.load %x[%p_4_t, %p_4_s, %kb3, %lane] : view<16x10x128x32xbf16> -> bf16
+        %hv3_4 = scalar.extf %xbf3_4 : bf16 to f32
+        %nz3_0 = scalar.cmpf one, %hv3_0, %f0 : f32
+        %nz3_1_s = scalar.cmpf one, %hv3_1, %f0 : f32
+        %nz3_1 = scalar.ori %nz3_0, %nz3_1_s : i1
+        %nz3_2_s = scalar.cmpf one, %hv3_2, %f0 : f32
+        %nz3_2 = scalar.ori %nz3_1, %nz3_2_s : i1
+        %nz3_3_s = scalar.cmpf one, %hv3_3, %f0 : f32
+        %nz3_3 = scalar.ori %nz3_2, %nz3_3_s : i1
+        %nz3_4_s = scalar.cmpf one, %hv3_4, %f0 : f32
+        %nz3_4 = scalar.ori %nz3_3, %nz3_4_s : i1
+        %bt3 = scf.select %nz3_4, %lbit, %i0 : i32
+        %mk_3 = kernel.subgroup.reduce<addi> %bt3 : i32
+        %nzb_3 = scalar.cmpi ne, %mk_3, %i0 : i32
+        %ab_0 = scf.select %nzb_0, %i1, %i0 : i32
+        %ab_1 = scf.select %nzb_1, %c2_32, %i0 : i32
+        %ab_2 = scf.select %nzb_2, %c4_32, %i0 : i32
+        %ab_3 = scf.select %nzb_3, %c8_32, %i0 : i32
+        %am01 = scalar.ori %ab_0, %ab_1 : i32
+        %am23 = scalar.ori %ab_2, %ab_3 : i32
+        %am = scalar.ori %am01, %am23 : i32
+        %anyb = scalar.cmpi ne, %am, %i0 : i32
+        %slo0, %shi0, %slo1, %shi1, %slo2, %shi2, %slo3, %shi3, %slo4, %shi4 = scf.if %anyb -> (vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>) {
+          %p_i0 = func.call @qt_km_dec_ctz32(%am) : (i32) -> (i32)
+          %p_r0_s = scalar.subi %am, %i1 : i32
+          %p_r0 = scalar.andi %am, %p_r0_s : i32
+          %p_pkb_is0 = scalar.cmpi eq, %p_i0, %i0 : i32
+          %p_pkb_is2 = scalar.cmpi eq, %p_i0, %c2_32 : i32
+          %p_pkb_lt2 = scalar.cmpi ult, %p_i0, %c2_32 : i32
+          %p_pkb_a = scf.select %p_pkb_is0, %kb0, %kb1 : index
+          %p_pkb_b = scf.select %p_pkb_is2, %kb2, %kb3 : index
+          %p_pkb_r = scf.select %p_pkb_lt2, %p_pkb_a, %p_pkb_b : index
+          %p_pkb = index.assume %p_pkb_r [range(%p_pkb_r, 0, 127)] : index
+          %p_pmk_a = scf.select %p_pkb_is0, %mk_0, %mk_1 : i32
+          %p_pmk_b = scf.select %p_pkb_is2, %mk_2, %mk_3 : i32
+          %p_pmk = scf.select %p_pkb_lt2, %p_pmk_a, %p_pmk_b : i32
+          %p_psp, %p_pq0, %p_pq1, %p_pq2, %p_pq3 = func.call @qt_km_dec_ld_q_nx3_cached(%packed, %scales, %be_bq, %be_bs, %cache, %wc_base, %wc_raw, %p_pkb, %p_pmk) : (buffer, buffer, offset, offset, buffer, offset, i1, index, i32) -> (vector<2xi32>, i32, i32, i32, i32)
+          %erem, %fidx, %fs, %fq0, %fq1, %fq2, %fq3, %falo0, %fahi0, %falo1, %fahi1, %falo2, %fahi2, %falo3, %fahi3, %falo4, %fahi4 = scf.while (%wr = %p_r0 : i32, %wi = %p_i0 : i32, %ws = %p_psp : vector<2xi32>, %wq0 = %p_pq0 : i32, %wq1 = %p_pq1 : i32, %wq2 = %p_pq2 : i32, %wq3 = %p_pq3 : i32, %walo0 = %glo0 : vector<4xf32>, %wahi0 = %ghi0 : vector<4xf32>, %walo1 = %glo1 : vector<4xf32>, %wahi1 = %ghi1 : vector<4xf32>, %walo2 = %glo2 : vector<4xf32>, %wahi2 = %ghi2 : vector<4xf32>, %walo3 = %glo3 : vector<4xf32>, %wahi3 = %ghi3 : vector<4xf32>, %walo4 = %glo4 : vector<4xf32>, %wahi4 = %ghi4 : vector<4xf32>) -> (i32, i32, vector<2xi32>, i32, i32, i32, i32, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>) {
+            %ok = scalar.cmpi ne, %wr, %i0 : i32
+            scf.condition %ok, %wr, %wi, %ws, %wq0, %wq1, %wq2, %wq3, %walo0, %wahi0, %walo1, %wahi1, %walo2, %wahi2, %walo3, %wahi3, %walo4, %wahi4 : i1, i32, i32, vector<2xi32>, i32, i32, i32, i32, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>
+          } do (%cr: i32, %ci: i32, %cs: vector<2xi32>, %cq0: i32, %cq1: i32, %cq2: i32, %cq3: i32, %calo0: vector<4xf32>, %cahi0: vector<4xf32>, %calo1: vector<4xf32>, %cahi1: vector<4xf32>, %calo2: vector<4xf32>, %cahi2: vector<4xf32>, %calo3: vector<4xf32>, %cahi3: vector<4xf32>, %calo4: vector<4xf32>, %cahi4: vector<4xf32>) {
+            %ni = func.call @qt_km_dec_ctz32(%cr) : (i32) -> (i32)
+            %nr_s = scalar.subi %cr, %i1 : i32
+            %nr = scalar.andi %cr, %nr_s : i32
+            %ni_is0 = scalar.cmpi eq, %ni, %i0 : i32
+            %ni_is2 = scalar.cmpi eq, %ni, %c2_32 : i32
+            %ni_lt2 = scalar.cmpi ult, %ni, %c2_32 : i32
+            %nkb_a = scf.select %ni_is0, %kb0, %kb1 : index
+            %nkb_b = scf.select %ni_is2, %kb2, %kb3 : index
+            %nkb_r = scf.select %ni_lt2, %nkb_a, %nkb_b : index
+            %nkb = index.assume %nkb_r [range(%nkb_r, 0, 127)] : index
+            %nmk_a = scf.select %ni_is0, %mk_0, %mk_1 : i32
+            %nmk_b = scf.select %ni_is2, %mk_2, %mk_3 : i32
+            %nmk = scf.select %ni_lt2, %nmk_a, %nmk_b : i32
+            %ns, %nq0, %nq1, %nq2, %nq3 = func.call @qt_km_dec_ld_q_nx3_cached(%packed, %scales, %be_bq, %be_bs, %cache, %wc_base, %wc_raw, %nkb, %nmk) : (buffer, buffer, offset, offset, buffer, offset, i1, index, i32) -> (vector<2xi32>, i32, i32, i32, i32)
+            %ci_is0 = scalar.cmpi eq, %ci, %i0 : i32
+            %ci_is2 = scalar.cmpi eq, %ci, %c2_32 : i32
+            %ci_lt2 = scalar.cmpi ult, %ci, %c2_32 : i32
+            %ckb_a = scf.select %ci_is0, %kb0, %kb1 : index
+            %ckb_b = scf.select %ci_is2, %kb2, %kb3 : index
+            %ckb_r = scf.select %ci_lt2, %ckb_a, %ckb_b : index
+            %ckb = index.assume %ckb_r [range(%ckb_r, 0, 127)] : index
+            %cmk_a = scf.select %ci_is0, %mk_0, %mk_1 : i32
+            %cmk_b = scf.select %ci_is2, %mk_2, %mk_3 : i32
+            %cmk = scf.select %ci_lt2, %cmk_a, %cmk_b : i32
+            %chv0_a = scf.select %ci_is0, %hv0_0, %hv1_0 : f32
+            %chv0_b = scf.select %ci_is2, %hv2_0, %hv3_0 : f32
+            %chv0 = scf.select %ci_lt2, %chv0_a, %chv0_b : f32
+            %chv1_a = scf.select %ci_is0, %hv0_1, %hv1_1 : f32
+            %chv1_b = scf.select %ci_is2, %hv2_1, %hv3_1 : f32
+            %chv1 = scf.select %ci_lt2, %chv1_a, %chv1_b : f32
+            %chv2_a = scf.select %ci_is0, %hv0_2, %hv1_2 : f32
+            %chv2_b = scf.select %ci_is2, %hv2_2, %hv3_2 : f32
+            %chv2 = scf.select %ci_lt2, %chv2_a, %chv2_b : f32
+            %chv3_a = scf.select %ci_is0, %hv0_3, %hv1_3 : f32
+            %chv3_b = scf.select %ci_is2, %hv2_3, %hv3_3 : f32
+            %chv3 = scf.select %ci_lt2, %chv3_a, %chv3_b : f32
+            %chv4_a = scf.select %ci_is0, %hv0_4, %hv1_4 : f32
+            %chv4_b = scf.select %ci_is2, %hv2_4, %hv3_4 : f32
+            %chv4 = scf.select %ci_lt2, %chv4_a, %chv4_b : f32
+            %nalo0, %nahi0, %nalo1, %nahi1, %nalo2, %nahi2, %nalo3, %nahi3, %nalo4, %nahi4 = func.call @cons4_sp_c5(%packed, %be_bq, %ckb, %is_odd, %chv0, %chv1, %chv2, %chv3, %chv4, %cmk, %cs, %cq0, %cq1, %cq2, %cq3, %calo0, %cahi0, %calo1, %cahi1, %calo2, %cahi2, %calo3, %cahi3, %calo4, %cahi4) : (buffer, offset, index, i1, f32, f32, f32, f32, f32, i32, vector<2xi32>, i32, i32, i32, i32, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>) -> (vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>)
+            scf.yield %nr, %ni, %ns, %nq0, %nq1, %nq2, %nq3, %nalo0, %nahi0, %nalo1, %nahi1, %nalo2, %nahi2, %nalo3, %nahi3, %nalo4, %nahi4 : i32, i32, vector<2xi32>, i32, i32, i32, i32, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>
+          }
+          %fi_is0 = scalar.cmpi eq, %fidx, %i0 : i32
+          %fi_is2 = scalar.cmpi eq, %fidx, %c2_32 : i32
+          %fi_lt2 = scalar.cmpi ult, %fidx, %c2_32 : i32
+          %ekb_a = scf.select %fi_is0, %kb0, %kb1 : index
+          %ekb_b = scf.select %fi_is2, %kb2, %kb3 : index
+          %ekb_r = scf.select %fi_lt2, %ekb_a, %ekb_b : index
+          %ekb = index.assume %ekb_r [range(%ekb_r, 0, 127)] : index
+          %emk_a = scf.select %fi_is0, %mk_0, %mk_1 : i32
+          %emk_b = scf.select %fi_is2, %mk_2, %mk_3 : i32
+          %emk = scf.select %fi_lt2, %emk_a, %emk_b : i32
+          %ehv0_a = scf.select %fi_is0, %hv0_0, %hv1_0 : f32
+          %ehv0_b = scf.select %fi_is2, %hv2_0, %hv3_0 : f32
+          %ehv0 = scf.select %fi_lt2, %ehv0_a, %ehv0_b : f32
+          %ehv1_a = scf.select %fi_is0, %hv0_1, %hv1_1 : f32
+          %ehv1_b = scf.select %fi_is2, %hv2_1, %hv3_1 : f32
+          %ehv1 = scf.select %fi_lt2, %ehv1_a, %ehv1_b : f32
+          %ehv2_a = scf.select %fi_is0, %hv0_2, %hv1_2 : f32
+          %ehv2_b = scf.select %fi_is2, %hv2_2, %hv3_2 : f32
+          %ehv2 = scf.select %fi_lt2, %ehv2_a, %ehv2_b : f32
+          %ehv3_a = scf.select %fi_is0, %hv0_3, %hv1_3 : f32
+          %ehv3_b = scf.select %fi_is2, %hv2_3, %hv3_3 : f32
+          %ehv3 = scf.select %fi_lt2, %ehv3_a, %ehv3_b : f32
+          %ehv4_a = scf.select %fi_is0, %hv0_4, %hv1_4 : f32
+          %ehv4_b = scf.select %fi_is2, %hv2_4, %hv3_4 : f32
+          %ehv4 = scf.select %fi_lt2, %ehv4_a, %ehv4_b : f32
+          %ealo0, %eahi0, %ealo1, %eahi1, %ealo2, %eahi2, %ealo3, %eahi3, %ealo4, %eahi4 = func.call @cons4_sp_c5(%packed, %be_bq, %ekb, %is_odd, %ehv0, %ehv1, %ehv2, %ehv3, %ehv4, %emk, %fs, %fq0, %fq1, %fq2, %fq3, %falo0, %fahi0, %falo1, %fahi1, %falo2, %fahi2, %falo3, %fahi3, %falo4, %fahi4) : (buffer, offset, index, i1, f32, f32, f32, f32, f32, i32, vector<2xi32>, i32, i32, i32, i32, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>) -> (vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>)
+          scf.yield %ealo0, %eahi0, %ealo1, %eahi1, %ealo2, %eahi2, %ealo3, %eahi3, %ealo4, %eahi4 : vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>
+        } else {
+          scf.yield %glo0, %ghi0, %glo1, %ghi1, %glo2, %ghi2, %glo3, %ghi3, %glo4, %ghi4 : vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>
+        }
+        scf.yield %slo0, %shi0, %slo1, %shi1, %slo2, %shi2, %slo3, %shi3, %slo4, %shi4 : vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>
+      }
+      vector.store %flo0, %lv[0, %wave, %lane, 0] : vector<4xf32>, view<5x4x32x8xf32>
+      vector.store %fhi0, %lv[0, %wave, %lane, 4] : vector<4xf32>, view<5x4x32x8xf32>
+      vector.store %flo1, %lv[1, %wave, %lane, 0] : vector<4xf32>, view<5x4x32x8xf32>
+      vector.store %fhi1, %lv[1, %wave, %lane, 4] : vector<4xf32>, view<5x4x32x8xf32>
+      vector.store %flo2, %lv[2, %wave, %lane, 0] : vector<4xf32>, view<5x4x32x8xf32>
+      vector.store %fhi2, %lv[2, %wave, %lane, 4] : vector<4xf32>, view<5x4x32x8xf32>
+      vector.store %flo3, %lv[3, %wave, %lane, 0] : vector<4xf32>, view<5x4x32x8xf32>
+      vector.store %fhi3, %lv[3, %wave, %lane, 4] : vector<4xf32>, view<5x4x32x8xf32>
+      vector.store %flo4, %lv[4, %wave, %lane, 0] : vector<4xf32>, view<5x4x32x8xf32>
+      vector.store %fhi4, %lv[4, %wave, %lane, 4] : vector<4xf32>, view<5x4x32x8xf32>
+      kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
+      %w0 = index.cmp eq, %wave, %c0 : index
+      scf.if %w0 {
+        %r_0_l0 = vector.load %lv[0, 0, %lane, 0] : view<5x4x32x8xf32> -> vector<4xf32>
+        %r_0_h0 = vector.load %lv[0, 0, %lane, 4] : view<5x4x32x8xf32> -> vector<4xf32>
+        %r_0_l1 = vector.load %lv[0, 1, %lane, 0] : view<5x4x32x8xf32> -> vector<4xf32>
+        %r_0_h1 = vector.load %lv[0, 1, %lane, 4] : view<5x4x32x8xf32> -> vector<4xf32>
+        %r_0_l2 = vector.load %lv[0, 2, %lane, 0] : view<5x4x32x8xf32> -> vector<4xf32>
+        %r_0_h2 = vector.load %lv[0, 2, %lane, 4] : view<5x4x32x8xf32> -> vector<4xf32>
+        %r_0_l3 = vector.load %lv[0, 3, %lane, 0] : view<5x4x32x8xf32> -> vector<4xf32>
+        %r_0_h3 = vector.load %lv[0, 3, %lane, 4] : view<5x4x32x8xf32> -> vector<4xf32>
+        %s_0_l01 = vector.addf %r_0_l0, %r_0_l1 : vector<4xf32>
+        %s_0_h01 = vector.addf %r_0_h0, %r_0_h1 : vector<4xf32>
+        %s_0_l23 = vector.addf %r_0_l2, %r_0_l3 : vector<4xf32>
+        %s_0_h23 = vector.addf %r_0_h2, %r_0_h3 : vector<4xf32>
+        %s_0_lo = vector.addf %s_0_l01, %s_0_l23 : vector<4xf32>
+        %s_0_hi = vector.addf %s_0_h01, %s_0_h23 : vector<4xf32>
+        vector.store %s_0_lo, %y[%p_0_t, %wg_k, %p_0_s, %n_lo] : vector<4xf32>, view<16x2x10x768xf32>
+        vector.store %s_0_hi, %y[%p_0_t, %wg_k, %p_0_s, %n_hi] : vector<4xf32>, view<16x2x10x768xf32>
+        %r_1_l0 = vector.load %lv[1, 0, %lane, 0] : view<5x4x32x8xf32> -> vector<4xf32>
+        %r_1_h0 = vector.load %lv[1, 0, %lane, 4] : view<5x4x32x8xf32> -> vector<4xf32>
+        %r_1_l1 = vector.load %lv[1, 1, %lane, 0] : view<5x4x32x8xf32> -> vector<4xf32>
+        %r_1_h1 = vector.load %lv[1, 1, %lane, 4] : view<5x4x32x8xf32> -> vector<4xf32>
+        %r_1_l2 = vector.load %lv[1, 2, %lane, 0] : view<5x4x32x8xf32> -> vector<4xf32>
+        %r_1_h2 = vector.load %lv[1, 2, %lane, 4] : view<5x4x32x8xf32> -> vector<4xf32>
+        %r_1_l3 = vector.load %lv[1, 3, %lane, 0] : view<5x4x32x8xf32> -> vector<4xf32>
+        %r_1_h3 = vector.load %lv[1, 3, %lane, 4] : view<5x4x32x8xf32> -> vector<4xf32>
+        %s_1_l01 = vector.addf %r_1_l0, %r_1_l1 : vector<4xf32>
+        %s_1_h01 = vector.addf %r_1_h0, %r_1_h1 : vector<4xf32>
+        %s_1_l23 = vector.addf %r_1_l2, %r_1_l3 : vector<4xf32>
+        %s_1_h23 = vector.addf %r_1_h2, %r_1_h3 : vector<4xf32>
+        %s_1_lo = vector.addf %s_1_l01, %s_1_l23 : vector<4xf32>
+        %s_1_hi = vector.addf %s_1_h01, %s_1_h23 : vector<4xf32>
+        vector.store %s_1_lo, %y[%p_1_t, %wg_k, %p_1_s, %n_lo] : vector<4xf32>, view<16x2x10x768xf32>
+        vector.store %s_1_hi, %y[%p_1_t, %wg_k, %p_1_s, %n_hi] : vector<4xf32>, view<16x2x10x768xf32>
+        %r_2_l0 = vector.load %lv[2, 0, %lane, 0] : view<5x4x32x8xf32> -> vector<4xf32>
+        %r_2_h0 = vector.load %lv[2, 0, %lane, 4] : view<5x4x32x8xf32> -> vector<4xf32>
+        %r_2_l1 = vector.load %lv[2, 1, %lane, 0] : view<5x4x32x8xf32> -> vector<4xf32>
+        %r_2_h1 = vector.load %lv[2, 1, %lane, 4] : view<5x4x32x8xf32> -> vector<4xf32>
+        %r_2_l2 = vector.load %lv[2, 2, %lane, 0] : view<5x4x32x8xf32> -> vector<4xf32>
+        %r_2_h2 = vector.load %lv[2, 2, %lane, 4] : view<5x4x32x8xf32> -> vector<4xf32>
+        %r_2_l3 = vector.load %lv[2, 3, %lane, 0] : view<5x4x32x8xf32> -> vector<4xf32>
+        %r_2_h3 = vector.load %lv[2, 3, %lane, 4] : view<5x4x32x8xf32> -> vector<4xf32>
+        %s_2_l01 = vector.addf %r_2_l0, %r_2_l1 : vector<4xf32>
+        %s_2_h01 = vector.addf %r_2_h0, %r_2_h1 : vector<4xf32>
+        %s_2_l23 = vector.addf %r_2_l2, %r_2_l3 : vector<4xf32>
+        %s_2_h23 = vector.addf %r_2_h2, %r_2_h3 : vector<4xf32>
+        %s_2_lo = vector.addf %s_2_l01, %s_2_l23 : vector<4xf32>
+        %s_2_hi = vector.addf %s_2_h01, %s_2_h23 : vector<4xf32>
+        vector.store %s_2_lo, %y[%p_2_t, %wg_k, %p_2_s, %n_lo] : vector<4xf32>, view<16x2x10x768xf32>
+        vector.store %s_2_hi, %y[%p_2_t, %wg_k, %p_2_s, %n_hi] : vector<4xf32>, view<16x2x10x768xf32>
+        %r_3_l0 = vector.load %lv[3, 0, %lane, 0] : view<5x4x32x8xf32> -> vector<4xf32>
+        %r_3_h0 = vector.load %lv[3, 0, %lane, 4] : view<5x4x32x8xf32> -> vector<4xf32>
+        %r_3_l1 = vector.load %lv[3, 1, %lane, 0] : view<5x4x32x8xf32> -> vector<4xf32>
+        %r_3_h1 = vector.load %lv[3, 1, %lane, 4] : view<5x4x32x8xf32> -> vector<4xf32>
+        %r_3_l2 = vector.load %lv[3, 2, %lane, 0] : view<5x4x32x8xf32> -> vector<4xf32>
+        %r_3_h2 = vector.load %lv[3, 2, %lane, 4] : view<5x4x32x8xf32> -> vector<4xf32>
+        %r_3_l3 = vector.load %lv[3, 3, %lane, 0] : view<5x4x32x8xf32> -> vector<4xf32>
+        %r_3_h3 = vector.load %lv[3, 3, %lane, 4] : view<5x4x32x8xf32> -> vector<4xf32>
+        %s_3_l01 = vector.addf %r_3_l0, %r_3_l1 : vector<4xf32>
+        %s_3_h01 = vector.addf %r_3_h0, %r_3_h1 : vector<4xf32>
+        %s_3_l23 = vector.addf %r_3_l2, %r_3_l3 : vector<4xf32>
+        %s_3_h23 = vector.addf %r_3_h2, %r_3_h3 : vector<4xf32>
+        %s_3_lo = vector.addf %s_3_l01, %s_3_l23 : vector<4xf32>
+        %s_3_hi = vector.addf %s_3_h01, %s_3_h23 : vector<4xf32>
+        vector.store %s_3_lo, %y[%p_3_t, %wg_k, %p_3_s, %n_lo] : vector<4xf32>, view<16x2x10x768xf32>
+        vector.store %s_3_hi, %y[%p_3_t, %wg_k, %p_3_s, %n_hi] : vector<4xf32>, view<16x2x10x768xf32>
+        %r_4_l0 = vector.load %lv[4, 0, %lane, 0] : view<5x4x32x8xf32> -> vector<4xf32>
+        %r_4_h0 = vector.load %lv[4, 0, %lane, 4] : view<5x4x32x8xf32> -> vector<4xf32>
+        %r_4_l1 = vector.load %lv[4, 1, %lane, 0] : view<5x4x32x8xf32> -> vector<4xf32>
+        %r_4_h1 = vector.load %lv[4, 1, %lane, 4] : view<5x4x32x8xf32> -> vector<4xf32>
+        %r_4_l2 = vector.load %lv[4, 2, %lane, 0] : view<5x4x32x8xf32> -> vector<4xf32>
+        %r_4_h2 = vector.load %lv[4, 2, %lane, 4] : view<5x4x32x8xf32> -> vector<4xf32>
+        %r_4_l3 = vector.load %lv[4, 3, %lane, 0] : view<5x4x32x8xf32> -> vector<4xf32>
+        %r_4_h3 = vector.load %lv[4, 3, %lane, 4] : view<5x4x32x8xf32> -> vector<4xf32>
+        %s_4_l01 = vector.addf %r_4_l0, %r_4_l1 : vector<4xf32>
+        %s_4_h01 = vector.addf %r_4_h0, %r_4_h1 : vector<4xf32>
+        %s_4_l23 = vector.addf %r_4_l2, %r_4_l3 : vector<4xf32>
+        %s_4_h23 = vector.addf %r_4_h2, %r_4_h3 : vector<4xf32>
+        %s_4_lo = vector.addf %s_4_l01, %s_4_l23 : vector<4xf32>
+        %s_4_hi = vector.addf %s_4_h01, %s_4_h23 : vector<4xf32>
+        vector.store %s_4_lo, %y[%p_4_t, %wg_k, %p_4_s, %n_lo] : vector<4xf32>, view<16x2x10x768xf32>
+        vector.store %s_4_hi, %y[%p_4_t, %wg_k, %p_4_s, %n_hi] : vector<4xf32>, view<16x2x10x768xf32>
+      }
+    }
+  }
+  kernel.return
+}
+
+kernel.def target(@qt_km_dec_w32) export("v32_moe_w2_sp5") @v32_moe_w2_sp5(%lc_cnt: buffer) {
+  %lc_o = index.constant 0 : offset
+  %lc_v = buffer.view %lc_cnt[%lc_o] : buffer -> view<4xi32>
+  %lc_w3 = view.load %lc_v[3] : view<4xi32> -> i32
+  %lc_s16 = scalar.constant 16 : i32
+  %lc_raw = scalar.shrui %lc_w3, %lc_s16 : i32
+  %lc_z = scalar.constant 0 : i32
+  %lc_1 = scalar.constant 1 : i32
+  %lc_max = scalar.constant 80 : i32
+  %lc_c0 = scalar.maxsi %lc_raw, %lc_z : i32
+  %lc_c1 = scalar.minsi %lc_c0, %lc_max : i32
+  %lc_nz = scalar.cmpi sgt, %lc_c1, %lc_z : i32
+  %lc_nx = scalar.constant 6 : i32
+  %lc_gx32 = scf.select %lc_nz, %lc_nx, %lc_z : i32
+  %lc_gy32 = scf.select %lc_nz, %lc_c1, %lc_1 : i32
+  %lc_gxb = scalar.assume %lc_gx32 [range(%lc_gx32, 0, 6)] : i32
+  %lc_gyb = scalar.assume %lc_gy32 [range(%lc_gy32, 1, 80)] : i32
+  %nx = index.cast %lc_gxb : i32 to index
+  %ny = index.cast %lc_gyb : i32 to index
+  %nt = index.constant 128 : index
+  %c1_cfg = index.constant 1 : index
+  kernel.launch.config workgroups(%nx, %ny, %c1_cfg) workgroup_size(%nt, %c1_cfg, %c1_cfg) : index
+} launch(%input_a: buffer, %packed_a: buffer, %scales_a: buffer, %cache_a: buffer, %plan_a: buffer, %cnt_a: buffer, %output_a: buffer) {
+  %input, %packed, %scales, %cache, %plan, %cnt_buf, %output = buffer.assume.noalias %input_a, %packed_a, %scales_a, %cache_a, %plan_a, %cnt_a, %output_a : buffer, buffer, buffer, buffer, buffer, buffer, buffer
+  %o_lds_top = index.constant 20480 : offset
+  %lds = buffer.alloca<workgroup> align(16) %o_lds_top : buffer
+  %gx_r = kernel.workgroup.id<x> : index
+  %gx = index.assume %gx_r [range(%gx_r, 0, 5)] : index
+  %u_rel = kernel.workgroup.id<y> : index
+  %o0 = index.constant 0 : offset
+  %cv = buffer.view %cnt_buf[%o0] : buffer -> view<4xi32>
+  %w3_32 = view.load %cv[3] : view<4xi32> -> i32
+  %m_lo16 = scalar.constant 65535 : i32
+  %sh_16 = scalar.constant 16 : i32
+  %nw2_32 = scalar.andi %w3_32, %m_lo16 : i32
+  %nsp5_32 = scalar.shrui %w3_32, %sh_16 : i32
+  %end_sp5_32 = scalar.addi %nw2_32, %nsp5_32 : i32
+  %z32 = scalar.constant 0 : i32
+  %nw2_cl0 = scalar.maxsi %nw2_32, %z32 : i32
+  %nw2_i = index.cast %nw2_cl0 : i32 to index
+  %u_abs_r = index.add %nw2_i, %u_rel : index
+  %nh_cl0 = scalar.maxsi %end_sp5_32, %z32 : i32
+  %nh_max = scalar.constant 80 : i32
+  %nh_cl1 = scalar.minsi %nh_cl0, %nh_max : i32
+  %nh_i = index.cast %nh_cl1 : i32 to index
+  %in_range = index.cmp ult, %u_abs_r, %nh_i : index
+  scf.if %in_range {
+    %u = index.assume %u_abs_r [range(%u_abs_r, 0, 79)] : index
+    %pl = buffer.view %plan[%o0] : buffer -> view<80x34xi32>
+    %e32 = view.load %pl[%u, 0] : view<80x34xi32> -> i32
+    %cnt32 = view.load %pl[%u, 1] : view<80x34xi32> -> i32
+    %c5_chk = scalar.constant 5 : i32
+    %has_e = scalar.cmpi sge, %e32, %z32 : i32
+    %is_c5 = scalar.cmpi eq, %cnt32, %c5_chk : i32
+    %active = scalar.andi %has_e, %is_c5 : i1
+    scf.if %active {
+      %e_r = index.cast %e32 : i32 to index
+      %e = index.assume %e_r [range(%e_r, 0, 511)] : index
+      %sh4 = scalar.constant 4 : i32
+      %m15 = scalar.constant 15 : i32
+      %i0 = scalar.constant 0 : i32
+      %i1 = scalar.constant 1 : i32
+      %c2_32 = scalar.constant 2 : i32
+      %c4_32 = scalar.constant 4 : i32
+      %c8_32 = scalar.constant 8 : i32
+      %c0 = index.constant 0 : index
+      %c1 = index.constant 1 : index
+      %c2 = index.constant 2 : index
+      %c3 = index.constant 3 : index
+      %c4 = index.constant 4 : index
+      %c8i = index.constant 8 : index
+      %c16 = index.constant 16 : index
+      %c64 = index.constant 64 : index
+      %c256 = index.constant 256 : index
+      %o128 = index.constant 128 : offset
+      %o256 = index.constant 256 : offset
+      %o4 = index.constant 4 : offset
+      %o8 = index.constant 8 : offset
+      %o_exp_q = index.constant 1572864 : offset
+      %o_exp_s = index.constant 98304 : offset
+      %f0 = scalar.constant 0.0 : f32
+      %z4 = vector.splatf 0.0 : vector<4xf32>
+      %wave_r = kernel.subgroup.id : index
+      %wave = index.assume %wave_r [range(%wave_r, 0, 3)] : index
+      %lane_r = kernel.subgroup.lane.id : index
+      %lane = index.assume %lane_r [range(%lane_r, 0, 31)] : index
+      %lv = buffer.view %lds[%o0] : buffer -> view<5x4x32x8xf32>
+      %lane_i32 = index.cast %lane : index to i32
+      %lbit = scalar.shli %i1, %lane_i32 : i32
+      %wg_n_r = index.rem %gx, %c3 : index
+      %wg_k_r = index.div %gx, %c3 : index
+      %wg_n = index.assume %wg_n_r [range(%wg_n_r, 0, 2)] : index
+      %wg_k = index.assume %wg_k_r [range(%wg_k_r, 0, 1)] : index
+      %kb_half_0 = index.mul %wg_k, %c64 : index
+      %kb_w_off = index.mul %wave, %c4 : index
+      %kb_half_base = index.add %kb_half_0, %kb_w_off : index
+      %wt_l = index.div %lane, %c2 : index
+      %half = index.rem %lane, %c2 : index
+      %is_odd = index.cmp eq, %half, %c1 : index
+      %wg_n0 = index.mul %wg_n, %c256 : index
+      %wt_n0 = index.mul %wt_l, %c16 : index
+      %hf_n0 = index.mul %half, %c4 : index
+      %n_lo0 = index.add %wg_n0, %wt_n0 : index
+      %n_lo_r = index.add %n_lo0, %hf_n0 : index
+      %n_hi_r = index.add %n_lo_r, %c8i : index
+      %n_lo = index.assume %n_lo_r [range(%n_lo_r, 0, 764)] : index
+      %n_hi = index.assume %n_hi_r [range(%n_hi_r, 0, 764)] : index
+      %wg_sc_rel = index.scale %wg_n, %o256 : index, offset -> offset
+      %ln_sc_rel = index.scale %lane, %o8 : index, offset -> offset
+      %sc_rel = index.add %wg_sc_rel, %ln_sc_rel : offset
+      %wg_q_rel = index.scale %wg_n, %o128 : index, offset -> offset
+      %ln_q_rel = index.scale %lane, %o4 : index, offset -> offset
+      %lane_q_off = index.add %wg_q_rel, %ln_q_rel : offset
+      %x = buffer.view %input[%o0] : buffer -> view<32x10x128x32xbf16>
+      %y = buffer.view %output[%o0] : buffer -> view<32x2x10x768xf32>
+      %be_eq = index.scale %e, %o_exp_q : index, offset -> offset
+      %be_bq = index.add %be_eq, %lane_q_off : offset
+      %be_es = index.scale %e, %o_exp_s : index, offset -> offset
+      %be_bs = index.add %be_es, %sc_rel : offset
+      %wc_flg_o = index.constant 50331648 : offset
+      %wc_flg_v = buffer.view %cache[%wc_flg_o] : buffer -> view<512xi32>
+      %wc_flg_w = view.load %wc_flg_v[%e] : view<512xi32> -> i32
+      %wc_raw = scalar.cmpi ne, %wc_flg_w, %i0 : i32
+      %wc_tail_o = index.constant 73728 : offset
+      %wc_tail = index.add %be_es, %wc_tail_o : offset
+      %wc_t64 = index.constant 64 : offset
+      %wc_l2 = index.constant 2 : offset
+      %wc_tc = index.scale %wg_n, %wc_t64 : index, offset -> offset
+      %wc_lc = index.scale %lane, %wc_l2 : index, offset -> offset
+      %wc_td = index.add %wc_tc, %wc_lc : offset
+      %wc_base = index.add %wc_tail, %wc_td : offset
+      %p_0_pk = view.load %pl[%u, 2] : view<80x34xi32> -> i32
+      %p_0_tr = scalar.shrui %p_0_pk, %sh4 : i32
+      %p_0_sr = scalar.andi %p_0_pk, %m15 : i32
+      %p_0_ti = index.cast %p_0_tr : i32 to index
+      %p_0_t = index.assume %p_0_ti [range(%p_0_ti, 0, 31)] : index
+      %p_0_si = index.cast %p_0_sr : i32 to index
+      %p_0_s = index.assume %p_0_si [range(%p_0_si, 0, 9)] : index
+      %p_1_pk = view.load %pl[%u, 3] : view<80x34xi32> -> i32
+      %p_1_tr = scalar.shrui %p_1_pk, %sh4 : i32
+      %p_1_sr = scalar.andi %p_1_pk, %m15 : i32
+      %p_1_ti = index.cast %p_1_tr : i32 to index
+      %p_1_t = index.assume %p_1_ti [range(%p_1_ti, 0, 31)] : index
+      %p_1_si = index.cast %p_1_sr : i32 to index
+      %p_1_s = index.assume %p_1_si [range(%p_1_si, 0, 9)] : index
+      %p_2_pk = view.load %pl[%u, 4] : view<80x34xi32> -> i32
+      %p_2_tr = scalar.shrui %p_2_pk, %sh4 : i32
+      %p_2_sr = scalar.andi %p_2_pk, %m15 : i32
+      %p_2_ti = index.cast %p_2_tr : i32 to index
+      %p_2_t = index.assume %p_2_ti [range(%p_2_ti, 0, 31)] : index
+      %p_2_si = index.cast %p_2_sr : i32 to index
+      %p_2_s = index.assume %p_2_si [range(%p_2_si, 0, 9)] : index
+      %p_3_pk = view.load %pl[%u, 5] : view<80x34xi32> -> i32
+      %p_3_tr = scalar.shrui %p_3_pk, %sh4 : i32
+      %p_3_sr = scalar.andi %p_3_pk, %m15 : i32
+      %p_3_ti = index.cast %p_3_tr : i32 to index
+      %p_3_t = index.assume %p_3_ti [range(%p_3_ti, 0, 31)] : index
+      %p_3_si = index.cast %p_3_sr : i32 to index
+      %p_3_s = index.assume %p_3_si [range(%p_3_si, 0, 9)] : index
+      %p_4_pk = view.load %pl[%u, 6] : view<80x34xi32> -> i32
+      %p_4_tr = scalar.shrui %p_4_pk, %sh4 : i32
+      %p_4_sr = scalar.andi %p_4_pk, %m15 : i32
+      %p_4_ti = index.cast %p_4_tr : i32 to index
+      %p_4_t = index.assume %p_4_ti [range(%p_4_ti, 0, 31)] : index
+      %p_4_si = index.cast %p_4_sr : i32 to index
+      %p_4_s = index.assume %p_4_si [range(%p_4_si, 0, 9)] : index
+      %flo0, %fhi0, %flo1, %fhi1, %flo2, %fhi2, %flo3, %fhi3, %flo4, %fhi4 = scf.for %g = [%c0 to %c4 step %c1](%glo0 = %z4 : vector<4xf32>, %ghi0 = %z4 : vector<4xf32>, %glo1 = %z4 : vector<4xf32>, %ghi1 = %z4 : vector<4xf32>, %glo2 = %z4 : vector<4xf32>, %ghi2 = %z4 : vector<4xf32>, %glo3 = %z4 : vector<4xf32>, %ghi3 = %z4 : vector<4xf32>, %glo4 = %z4 : vector<4xf32>, %ghi4 = %z4 : vector<4xf32>) -> (vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>) {
+        %g16 = index.mul %g, %c16 : index
+        %kb0_r = index.add %kb_half_base, %g16 : index
+        %kb1_r = index.add %kb0_r, %c1 : index
+        %kb2_r = index.add %kb0_r, %c2 : index
+        %kb3_r = index.add %kb0_r, %c3 : index
+        %kb0 = index.assume %kb0_r [range(%kb0_r, 0, 127)] : index
+        %kb1 = index.assume %kb1_r [range(%kb1_r, 0, 127)] : index
+        %kb2 = index.assume %kb2_r [range(%kb2_r, 0, 127)] : index
+        %kb3 = index.assume %kb3_r [range(%kb3_r, 0, 127)] : index
+        %xbf0_0 = view.load %x[%p_0_t, %p_0_s, %kb0, %lane] : view<32x10x128x32xbf16> -> bf16
+        %hv0_0 = scalar.extf %xbf0_0 : bf16 to f32
+        %xbf0_1 = view.load %x[%p_1_t, %p_1_s, %kb0, %lane] : view<32x10x128x32xbf16> -> bf16
+        %hv0_1 = scalar.extf %xbf0_1 : bf16 to f32
+        %xbf0_2 = view.load %x[%p_2_t, %p_2_s, %kb0, %lane] : view<32x10x128x32xbf16> -> bf16
+        %hv0_2 = scalar.extf %xbf0_2 : bf16 to f32
+        %xbf0_3 = view.load %x[%p_3_t, %p_3_s, %kb0, %lane] : view<32x10x128x32xbf16> -> bf16
+        %hv0_3 = scalar.extf %xbf0_3 : bf16 to f32
+        %xbf0_4 = view.load %x[%p_4_t, %p_4_s, %kb0, %lane] : view<32x10x128x32xbf16> -> bf16
+        %hv0_4 = scalar.extf %xbf0_4 : bf16 to f32
+        %nz0_0 = scalar.cmpf one, %hv0_0, %f0 : f32
+        %nz0_1_s = scalar.cmpf one, %hv0_1, %f0 : f32
+        %nz0_1 = scalar.ori %nz0_0, %nz0_1_s : i1
+        %nz0_2_s = scalar.cmpf one, %hv0_2, %f0 : f32
+        %nz0_2 = scalar.ori %nz0_1, %nz0_2_s : i1
+        %nz0_3_s = scalar.cmpf one, %hv0_3, %f0 : f32
+        %nz0_3 = scalar.ori %nz0_2, %nz0_3_s : i1
+        %nz0_4_s = scalar.cmpf one, %hv0_4, %f0 : f32
+        %nz0_4 = scalar.ori %nz0_3, %nz0_4_s : i1
+        %bt0 = scf.select %nz0_4, %lbit, %i0 : i32
+        %mk_0 = kernel.subgroup.reduce<addi> %bt0 : i32
+        %nzb_0 = scalar.cmpi ne, %mk_0, %i0 : i32
+        %xbf1_0 = view.load %x[%p_0_t, %p_0_s, %kb1, %lane] : view<32x10x128x32xbf16> -> bf16
+        %hv1_0 = scalar.extf %xbf1_0 : bf16 to f32
+        %xbf1_1 = view.load %x[%p_1_t, %p_1_s, %kb1, %lane] : view<32x10x128x32xbf16> -> bf16
+        %hv1_1 = scalar.extf %xbf1_1 : bf16 to f32
+        %xbf1_2 = view.load %x[%p_2_t, %p_2_s, %kb1, %lane] : view<32x10x128x32xbf16> -> bf16
+        %hv1_2 = scalar.extf %xbf1_2 : bf16 to f32
+        %xbf1_3 = view.load %x[%p_3_t, %p_3_s, %kb1, %lane] : view<32x10x128x32xbf16> -> bf16
+        %hv1_3 = scalar.extf %xbf1_3 : bf16 to f32
+        %xbf1_4 = view.load %x[%p_4_t, %p_4_s, %kb1, %lane] : view<32x10x128x32xbf16> -> bf16
+        %hv1_4 = scalar.extf %xbf1_4 : bf16 to f32
+        %nz1_0 = scalar.cmpf one, %hv1_0, %f0 : f32
+        %nz1_1_s = scalar.cmpf one, %hv1_1, %f0 : f32
+        %nz1_1 = scalar.ori %nz1_0, %nz1_1_s : i1
+        %nz1_2_s = scalar.cmpf one, %hv1_2, %f0 : f32
+        %nz1_2 = scalar.ori %nz1_1, %nz1_2_s : i1
+        %nz1_3_s = scalar.cmpf one, %hv1_3, %f0 : f32
+        %nz1_3 = scalar.ori %nz1_2, %nz1_3_s : i1
+        %nz1_4_s = scalar.cmpf one, %hv1_4, %f0 : f32
+        %nz1_4 = scalar.ori %nz1_3, %nz1_4_s : i1
+        %bt1 = scf.select %nz1_4, %lbit, %i0 : i32
+        %mk_1 = kernel.subgroup.reduce<addi> %bt1 : i32
+        %nzb_1 = scalar.cmpi ne, %mk_1, %i0 : i32
+        %xbf2_0 = view.load %x[%p_0_t, %p_0_s, %kb2, %lane] : view<32x10x128x32xbf16> -> bf16
+        %hv2_0 = scalar.extf %xbf2_0 : bf16 to f32
+        %xbf2_1 = view.load %x[%p_1_t, %p_1_s, %kb2, %lane] : view<32x10x128x32xbf16> -> bf16
+        %hv2_1 = scalar.extf %xbf2_1 : bf16 to f32
+        %xbf2_2 = view.load %x[%p_2_t, %p_2_s, %kb2, %lane] : view<32x10x128x32xbf16> -> bf16
+        %hv2_2 = scalar.extf %xbf2_2 : bf16 to f32
+        %xbf2_3 = view.load %x[%p_3_t, %p_3_s, %kb2, %lane] : view<32x10x128x32xbf16> -> bf16
+        %hv2_3 = scalar.extf %xbf2_3 : bf16 to f32
+        %xbf2_4 = view.load %x[%p_4_t, %p_4_s, %kb2, %lane] : view<32x10x128x32xbf16> -> bf16
+        %hv2_4 = scalar.extf %xbf2_4 : bf16 to f32
+        %nz2_0 = scalar.cmpf one, %hv2_0, %f0 : f32
+        %nz2_1_s = scalar.cmpf one, %hv2_1, %f0 : f32
+        %nz2_1 = scalar.ori %nz2_0, %nz2_1_s : i1
+        %nz2_2_s = scalar.cmpf one, %hv2_2, %f0 : f32
+        %nz2_2 = scalar.ori %nz2_1, %nz2_2_s : i1
+        %nz2_3_s = scalar.cmpf one, %hv2_3, %f0 : f32
+        %nz2_3 = scalar.ori %nz2_2, %nz2_3_s : i1
+        %nz2_4_s = scalar.cmpf one, %hv2_4, %f0 : f32
+        %nz2_4 = scalar.ori %nz2_3, %nz2_4_s : i1
+        %bt2 = scf.select %nz2_4, %lbit, %i0 : i32
+        %mk_2 = kernel.subgroup.reduce<addi> %bt2 : i32
+        %nzb_2 = scalar.cmpi ne, %mk_2, %i0 : i32
+        %xbf3_0 = view.load %x[%p_0_t, %p_0_s, %kb3, %lane] : view<32x10x128x32xbf16> -> bf16
+        %hv3_0 = scalar.extf %xbf3_0 : bf16 to f32
+        %xbf3_1 = view.load %x[%p_1_t, %p_1_s, %kb3, %lane] : view<32x10x128x32xbf16> -> bf16
+        %hv3_1 = scalar.extf %xbf3_1 : bf16 to f32
+        %xbf3_2 = view.load %x[%p_2_t, %p_2_s, %kb3, %lane] : view<32x10x128x32xbf16> -> bf16
+        %hv3_2 = scalar.extf %xbf3_2 : bf16 to f32
+        %xbf3_3 = view.load %x[%p_3_t, %p_3_s, %kb3, %lane] : view<32x10x128x32xbf16> -> bf16
+        %hv3_3 = scalar.extf %xbf3_3 : bf16 to f32
+        %xbf3_4 = view.load %x[%p_4_t, %p_4_s, %kb3, %lane] : view<32x10x128x32xbf16> -> bf16
+        %hv3_4 = scalar.extf %xbf3_4 : bf16 to f32
+        %nz3_0 = scalar.cmpf one, %hv3_0, %f0 : f32
+        %nz3_1_s = scalar.cmpf one, %hv3_1, %f0 : f32
+        %nz3_1 = scalar.ori %nz3_0, %nz3_1_s : i1
+        %nz3_2_s = scalar.cmpf one, %hv3_2, %f0 : f32
+        %nz3_2 = scalar.ori %nz3_1, %nz3_2_s : i1
+        %nz3_3_s = scalar.cmpf one, %hv3_3, %f0 : f32
+        %nz3_3 = scalar.ori %nz3_2, %nz3_3_s : i1
+        %nz3_4_s = scalar.cmpf one, %hv3_4, %f0 : f32
+        %nz3_4 = scalar.ori %nz3_3, %nz3_4_s : i1
+        %bt3 = scf.select %nz3_4, %lbit, %i0 : i32
+        %mk_3 = kernel.subgroup.reduce<addi> %bt3 : i32
+        %nzb_3 = scalar.cmpi ne, %mk_3, %i0 : i32
+        %ab_0 = scf.select %nzb_0, %i1, %i0 : i32
+        %ab_1 = scf.select %nzb_1, %c2_32, %i0 : i32
+        %ab_2 = scf.select %nzb_2, %c4_32, %i0 : i32
+        %ab_3 = scf.select %nzb_3, %c8_32, %i0 : i32
+        %am01 = scalar.ori %ab_0, %ab_1 : i32
+        %am23 = scalar.ori %ab_2, %ab_3 : i32
+        %am = scalar.ori %am01, %am23 : i32
+        %anyb = scalar.cmpi ne, %am, %i0 : i32
+        %slo0, %shi0, %slo1, %shi1, %slo2, %shi2, %slo3, %shi3, %slo4, %shi4 = scf.if %anyb -> (vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>) {
+          %p_i0 = func.call @qt_km_dec_ctz32(%am) : (i32) -> (i32)
+          %p_r0_s = scalar.subi %am, %i1 : i32
+          %p_r0 = scalar.andi %am, %p_r0_s : i32
+          %p_pkb_is0 = scalar.cmpi eq, %p_i0, %i0 : i32
+          %p_pkb_is2 = scalar.cmpi eq, %p_i0, %c2_32 : i32
+          %p_pkb_lt2 = scalar.cmpi ult, %p_i0, %c2_32 : i32
+          %p_pkb_a = scf.select %p_pkb_is0, %kb0, %kb1 : index
+          %p_pkb_b = scf.select %p_pkb_is2, %kb2, %kb3 : index
+          %p_pkb_r = scf.select %p_pkb_lt2, %p_pkb_a, %p_pkb_b : index
+          %p_pkb = index.assume %p_pkb_r [range(%p_pkb_r, 0, 127)] : index
+          %p_pmk_a = scf.select %p_pkb_is0, %mk_0, %mk_1 : i32
+          %p_pmk_b = scf.select %p_pkb_is2, %mk_2, %mk_3 : i32
+          %p_pmk = scf.select %p_pkb_lt2, %p_pmk_a, %p_pmk_b : i32
+          %p_psp, %p_pq0, %p_pq1, %p_pq2, %p_pq3 = func.call @qt_km_dec_ld_q_nx3_cached(%packed, %scales, %be_bq, %be_bs, %cache, %wc_base, %wc_raw, %p_pkb, %p_pmk) : (buffer, buffer, offset, offset, buffer, offset, i1, index, i32) -> (vector<2xi32>, i32, i32, i32, i32)
+          %erem, %fidx, %fs, %fq0, %fq1, %fq2, %fq3, %falo0, %fahi0, %falo1, %fahi1, %falo2, %fahi2, %falo3, %fahi3, %falo4, %fahi4 = scf.while (%wr = %p_r0 : i32, %wi = %p_i0 : i32, %ws = %p_psp : vector<2xi32>, %wq0 = %p_pq0 : i32, %wq1 = %p_pq1 : i32, %wq2 = %p_pq2 : i32, %wq3 = %p_pq3 : i32, %walo0 = %glo0 : vector<4xf32>, %wahi0 = %ghi0 : vector<4xf32>, %walo1 = %glo1 : vector<4xf32>, %wahi1 = %ghi1 : vector<4xf32>, %walo2 = %glo2 : vector<4xf32>, %wahi2 = %ghi2 : vector<4xf32>, %walo3 = %glo3 : vector<4xf32>, %wahi3 = %ghi3 : vector<4xf32>, %walo4 = %glo4 : vector<4xf32>, %wahi4 = %ghi4 : vector<4xf32>) -> (i32, i32, vector<2xi32>, i32, i32, i32, i32, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>) {
+            %ok = scalar.cmpi ne, %wr, %i0 : i32
+            scf.condition %ok, %wr, %wi, %ws, %wq0, %wq1, %wq2, %wq3, %walo0, %wahi0, %walo1, %wahi1, %walo2, %wahi2, %walo3, %wahi3, %walo4, %wahi4 : i1, i32, i32, vector<2xi32>, i32, i32, i32, i32, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>
+          } do (%cr: i32, %ci: i32, %cs: vector<2xi32>, %cq0: i32, %cq1: i32, %cq2: i32, %cq3: i32, %calo0: vector<4xf32>, %cahi0: vector<4xf32>, %calo1: vector<4xf32>, %cahi1: vector<4xf32>, %calo2: vector<4xf32>, %cahi2: vector<4xf32>, %calo3: vector<4xf32>, %cahi3: vector<4xf32>, %calo4: vector<4xf32>, %cahi4: vector<4xf32>) {
+            %ni = func.call @qt_km_dec_ctz32(%cr) : (i32) -> (i32)
+            %nr_s = scalar.subi %cr, %i1 : i32
+            %nr = scalar.andi %cr, %nr_s : i32
+            %ni_is0 = scalar.cmpi eq, %ni, %i0 : i32
+            %ni_is2 = scalar.cmpi eq, %ni, %c2_32 : i32
+            %ni_lt2 = scalar.cmpi ult, %ni, %c2_32 : i32
+            %nkb_a = scf.select %ni_is0, %kb0, %kb1 : index
+            %nkb_b = scf.select %ni_is2, %kb2, %kb3 : index
+            %nkb_r = scf.select %ni_lt2, %nkb_a, %nkb_b : index
+            %nkb = index.assume %nkb_r [range(%nkb_r, 0, 127)] : index
+            %nmk_a = scf.select %ni_is0, %mk_0, %mk_1 : i32
+            %nmk_b = scf.select %ni_is2, %mk_2, %mk_3 : i32
+            %nmk = scf.select %ni_lt2, %nmk_a, %nmk_b : i32
+            %ns, %nq0, %nq1, %nq2, %nq3 = func.call @qt_km_dec_ld_q_nx3_cached(%packed, %scales, %be_bq, %be_bs, %cache, %wc_base, %wc_raw, %nkb, %nmk) : (buffer, buffer, offset, offset, buffer, offset, i1, index, i32) -> (vector<2xi32>, i32, i32, i32, i32)
+            %ci_is0 = scalar.cmpi eq, %ci, %i0 : i32
+            %ci_is2 = scalar.cmpi eq, %ci, %c2_32 : i32
+            %ci_lt2 = scalar.cmpi ult, %ci, %c2_32 : i32
+            %ckb_a = scf.select %ci_is0, %kb0, %kb1 : index
+            %ckb_b = scf.select %ci_is2, %kb2, %kb3 : index
+            %ckb_r = scf.select %ci_lt2, %ckb_a, %ckb_b : index
+            %ckb = index.assume %ckb_r [range(%ckb_r, 0, 127)] : index
+            %cmk_a = scf.select %ci_is0, %mk_0, %mk_1 : i32
+            %cmk_b = scf.select %ci_is2, %mk_2, %mk_3 : i32
+            %cmk = scf.select %ci_lt2, %cmk_a, %cmk_b : i32
+            %chv0_a = scf.select %ci_is0, %hv0_0, %hv1_0 : f32
+            %chv0_b = scf.select %ci_is2, %hv2_0, %hv3_0 : f32
+            %chv0 = scf.select %ci_lt2, %chv0_a, %chv0_b : f32
+            %chv1_a = scf.select %ci_is0, %hv0_1, %hv1_1 : f32
+            %chv1_b = scf.select %ci_is2, %hv2_1, %hv3_1 : f32
+            %chv1 = scf.select %ci_lt2, %chv1_a, %chv1_b : f32
+            %chv2_a = scf.select %ci_is0, %hv0_2, %hv1_2 : f32
+            %chv2_b = scf.select %ci_is2, %hv2_2, %hv3_2 : f32
+            %chv2 = scf.select %ci_lt2, %chv2_a, %chv2_b : f32
+            %chv3_a = scf.select %ci_is0, %hv0_3, %hv1_3 : f32
+            %chv3_b = scf.select %ci_is2, %hv2_3, %hv3_3 : f32
+            %chv3 = scf.select %ci_lt2, %chv3_a, %chv3_b : f32
+            %chv4_a = scf.select %ci_is0, %hv0_4, %hv1_4 : f32
+            %chv4_b = scf.select %ci_is2, %hv2_4, %hv3_4 : f32
+            %chv4 = scf.select %ci_lt2, %chv4_a, %chv4_b : f32
+            %nalo0, %nahi0, %nalo1, %nahi1, %nalo2, %nahi2, %nalo3, %nahi3, %nalo4, %nahi4 = func.call @cons4_sp_c5(%packed, %be_bq, %ckb, %is_odd, %chv0, %chv1, %chv2, %chv3, %chv4, %cmk, %cs, %cq0, %cq1, %cq2, %cq3, %calo0, %cahi0, %calo1, %cahi1, %calo2, %cahi2, %calo3, %cahi3, %calo4, %cahi4) : (buffer, offset, index, i1, f32, f32, f32, f32, f32, i32, vector<2xi32>, i32, i32, i32, i32, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>) -> (vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>)
+            scf.yield %nr, %ni, %ns, %nq0, %nq1, %nq2, %nq3, %nalo0, %nahi0, %nalo1, %nahi1, %nalo2, %nahi2, %nalo3, %nahi3, %nalo4, %nahi4 : i32, i32, vector<2xi32>, i32, i32, i32, i32, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>
+          }
+          %fi_is0 = scalar.cmpi eq, %fidx, %i0 : i32
+          %fi_is2 = scalar.cmpi eq, %fidx, %c2_32 : i32
+          %fi_lt2 = scalar.cmpi ult, %fidx, %c2_32 : i32
+          %ekb_a = scf.select %fi_is0, %kb0, %kb1 : index
+          %ekb_b = scf.select %fi_is2, %kb2, %kb3 : index
+          %ekb_r = scf.select %fi_lt2, %ekb_a, %ekb_b : index
+          %ekb = index.assume %ekb_r [range(%ekb_r, 0, 127)] : index
+          %emk_a = scf.select %fi_is0, %mk_0, %mk_1 : i32
+          %emk_b = scf.select %fi_is2, %mk_2, %mk_3 : i32
+          %emk = scf.select %fi_lt2, %emk_a, %emk_b : i32
+          %ehv0_a = scf.select %fi_is0, %hv0_0, %hv1_0 : f32
+          %ehv0_b = scf.select %fi_is2, %hv2_0, %hv3_0 : f32
+          %ehv0 = scf.select %fi_lt2, %ehv0_a, %ehv0_b : f32
+          %ehv1_a = scf.select %fi_is0, %hv0_1, %hv1_1 : f32
+          %ehv1_b = scf.select %fi_is2, %hv2_1, %hv3_1 : f32
+          %ehv1 = scf.select %fi_lt2, %ehv1_a, %ehv1_b : f32
+          %ehv2_a = scf.select %fi_is0, %hv0_2, %hv1_2 : f32
+          %ehv2_b = scf.select %fi_is2, %hv2_2, %hv3_2 : f32
+          %ehv2 = scf.select %fi_lt2, %ehv2_a, %ehv2_b : f32
+          %ehv3_a = scf.select %fi_is0, %hv0_3, %hv1_3 : f32
+          %ehv3_b = scf.select %fi_is2, %hv2_3, %hv3_3 : f32
+          %ehv3 = scf.select %fi_lt2, %ehv3_a, %ehv3_b : f32
+          %ehv4_a = scf.select %fi_is0, %hv0_4, %hv1_4 : f32
+          %ehv4_b = scf.select %fi_is2, %hv2_4, %hv3_4 : f32
+          %ehv4 = scf.select %fi_lt2, %ehv4_a, %ehv4_b : f32
+          %ealo0, %eahi0, %ealo1, %eahi1, %ealo2, %eahi2, %ealo3, %eahi3, %ealo4, %eahi4 = func.call @cons4_sp_c5(%packed, %be_bq, %ekb, %is_odd, %ehv0, %ehv1, %ehv2, %ehv3, %ehv4, %emk, %fs, %fq0, %fq1, %fq2, %fq3, %falo0, %fahi0, %falo1, %fahi1, %falo2, %fahi2, %falo3, %fahi3, %falo4, %fahi4) : (buffer, offset, index, i1, f32, f32, f32, f32, f32, i32, vector<2xi32>, i32, i32, i32, i32, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>) -> (vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>)
+          scf.yield %ealo0, %eahi0, %ealo1, %eahi1, %ealo2, %eahi2, %ealo3, %eahi3, %ealo4, %eahi4 : vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>
+        } else {
+          scf.yield %glo0, %ghi0, %glo1, %ghi1, %glo2, %ghi2, %glo3, %ghi3, %glo4, %ghi4 : vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>
+        }
+        scf.yield %slo0, %shi0, %slo1, %shi1, %slo2, %shi2, %slo3, %shi3, %slo4, %shi4 : vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>
+      }
+      vector.store %flo0, %lv[0, %wave, %lane, 0] : vector<4xf32>, view<5x4x32x8xf32>
+      vector.store %fhi0, %lv[0, %wave, %lane, 4] : vector<4xf32>, view<5x4x32x8xf32>
+      vector.store %flo1, %lv[1, %wave, %lane, 0] : vector<4xf32>, view<5x4x32x8xf32>
+      vector.store %fhi1, %lv[1, %wave, %lane, 4] : vector<4xf32>, view<5x4x32x8xf32>
+      vector.store %flo2, %lv[2, %wave, %lane, 0] : vector<4xf32>, view<5x4x32x8xf32>
+      vector.store %fhi2, %lv[2, %wave, %lane, 4] : vector<4xf32>, view<5x4x32x8xf32>
+      vector.store %flo3, %lv[3, %wave, %lane, 0] : vector<4xf32>, view<5x4x32x8xf32>
+      vector.store %fhi3, %lv[3, %wave, %lane, 4] : vector<4xf32>, view<5x4x32x8xf32>
+      vector.store %flo4, %lv[4, %wave, %lane, 0] : vector<4xf32>, view<5x4x32x8xf32>
+      vector.store %fhi4, %lv[4, %wave, %lane, 4] : vector<4xf32>, view<5x4x32x8xf32>
+      kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
+      %w0 = index.cmp eq, %wave, %c0 : index
+      scf.if %w0 {
+        %r_0_l0 = vector.load %lv[0, 0, %lane, 0] : view<5x4x32x8xf32> -> vector<4xf32>
+        %r_0_h0 = vector.load %lv[0, 0, %lane, 4] : view<5x4x32x8xf32> -> vector<4xf32>
+        %r_0_l1 = vector.load %lv[0, 1, %lane, 0] : view<5x4x32x8xf32> -> vector<4xf32>
+        %r_0_h1 = vector.load %lv[0, 1, %lane, 4] : view<5x4x32x8xf32> -> vector<4xf32>
+        %r_0_l2 = vector.load %lv[0, 2, %lane, 0] : view<5x4x32x8xf32> -> vector<4xf32>
+        %r_0_h2 = vector.load %lv[0, 2, %lane, 4] : view<5x4x32x8xf32> -> vector<4xf32>
+        %r_0_l3 = vector.load %lv[0, 3, %lane, 0] : view<5x4x32x8xf32> -> vector<4xf32>
+        %r_0_h3 = vector.load %lv[0, 3, %lane, 4] : view<5x4x32x8xf32> -> vector<4xf32>
+        %s_0_l01 = vector.addf %r_0_l0, %r_0_l1 : vector<4xf32>
+        %s_0_h01 = vector.addf %r_0_h0, %r_0_h1 : vector<4xf32>
+        %s_0_l23 = vector.addf %r_0_l2, %r_0_l3 : vector<4xf32>
+        %s_0_h23 = vector.addf %r_0_h2, %r_0_h3 : vector<4xf32>
+        %s_0_lo = vector.addf %s_0_l01, %s_0_l23 : vector<4xf32>
+        %s_0_hi = vector.addf %s_0_h01, %s_0_h23 : vector<4xf32>
+        vector.store %s_0_lo, %y[%p_0_t, %wg_k, %p_0_s, %n_lo] : vector<4xf32>, view<32x2x10x768xf32>
+        vector.store %s_0_hi, %y[%p_0_t, %wg_k, %p_0_s, %n_hi] : vector<4xf32>, view<32x2x10x768xf32>
+        %r_1_l0 = vector.load %lv[1, 0, %lane, 0] : view<5x4x32x8xf32> -> vector<4xf32>
+        %r_1_h0 = vector.load %lv[1, 0, %lane, 4] : view<5x4x32x8xf32> -> vector<4xf32>
+        %r_1_l1 = vector.load %lv[1, 1, %lane, 0] : view<5x4x32x8xf32> -> vector<4xf32>
+        %r_1_h1 = vector.load %lv[1, 1, %lane, 4] : view<5x4x32x8xf32> -> vector<4xf32>
+        %r_1_l2 = vector.load %lv[1, 2, %lane, 0] : view<5x4x32x8xf32> -> vector<4xf32>
+        %r_1_h2 = vector.load %lv[1, 2, %lane, 4] : view<5x4x32x8xf32> -> vector<4xf32>
+        %r_1_l3 = vector.load %lv[1, 3, %lane, 0] : view<5x4x32x8xf32> -> vector<4xf32>
+        %r_1_h3 = vector.load %lv[1, 3, %lane, 4] : view<5x4x32x8xf32> -> vector<4xf32>
+        %s_1_l01 = vector.addf %r_1_l0, %r_1_l1 : vector<4xf32>
+        %s_1_h01 = vector.addf %r_1_h0, %r_1_h1 : vector<4xf32>
+        %s_1_l23 = vector.addf %r_1_l2, %r_1_l3 : vector<4xf32>
+        %s_1_h23 = vector.addf %r_1_h2, %r_1_h3 : vector<4xf32>
+        %s_1_lo = vector.addf %s_1_l01, %s_1_l23 : vector<4xf32>
+        %s_1_hi = vector.addf %s_1_h01, %s_1_h23 : vector<4xf32>
+        vector.store %s_1_lo, %y[%p_1_t, %wg_k, %p_1_s, %n_lo] : vector<4xf32>, view<32x2x10x768xf32>
+        vector.store %s_1_hi, %y[%p_1_t, %wg_k, %p_1_s, %n_hi] : vector<4xf32>, view<32x2x10x768xf32>
+        %r_2_l0 = vector.load %lv[2, 0, %lane, 0] : view<5x4x32x8xf32> -> vector<4xf32>
+        %r_2_h0 = vector.load %lv[2, 0, %lane, 4] : view<5x4x32x8xf32> -> vector<4xf32>
+        %r_2_l1 = vector.load %lv[2, 1, %lane, 0] : view<5x4x32x8xf32> -> vector<4xf32>
+        %r_2_h1 = vector.load %lv[2, 1, %lane, 4] : view<5x4x32x8xf32> -> vector<4xf32>
+        %r_2_l2 = vector.load %lv[2, 2, %lane, 0] : view<5x4x32x8xf32> -> vector<4xf32>
+        %r_2_h2 = vector.load %lv[2, 2, %lane, 4] : view<5x4x32x8xf32> -> vector<4xf32>
+        %r_2_l3 = vector.load %lv[2, 3, %lane, 0] : view<5x4x32x8xf32> -> vector<4xf32>
+        %r_2_h3 = vector.load %lv[2, 3, %lane, 4] : view<5x4x32x8xf32> -> vector<4xf32>
+        %s_2_l01 = vector.addf %r_2_l0, %r_2_l1 : vector<4xf32>
+        %s_2_h01 = vector.addf %r_2_h0, %r_2_h1 : vector<4xf32>
+        %s_2_l23 = vector.addf %r_2_l2, %r_2_l3 : vector<4xf32>
+        %s_2_h23 = vector.addf %r_2_h2, %r_2_h3 : vector<4xf32>
+        %s_2_lo = vector.addf %s_2_l01, %s_2_l23 : vector<4xf32>
+        %s_2_hi = vector.addf %s_2_h01, %s_2_h23 : vector<4xf32>
+        vector.store %s_2_lo, %y[%p_2_t, %wg_k, %p_2_s, %n_lo] : vector<4xf32>, view<32x2x10x768xf32>
+        vector.store %s_2_hi, %y[%p_2_t, %wg_k, %p_2_s, %n_hi] : vector<4xf32>, view<32x2x10x768xf32>
+        %r_3_l0 = vector.load %lv[3, 0, %lane, 0] : view<5x4x32x8xf32> -> vector<4xf32>
+        %r_3_h0 = vector.load %lv[3, 0, %lane, 4] : view<5x4x32x8xf32> -> vector<4xf32>
+        %r_3_l1 = vector.load %lv[3, 1, %lane, 0] : view<5x4x32x8xf32> -> vector<4xf32>
+        %r_3_h1 = vector.load %lv[3, 1, %lane, 4] : view<5x4x32x8xf32> -> vector<4xf32>
+        %r_3_l2 = vector.load %lv[3, 2, %lane, 0] : view<5x4x32x8xf32> -> vector<4xf32>
+        %r_3_h2 = vector.load %lv[3, 2, %lane, 4] : view<5x4x32x8xf32> -> vector<4xf32>
+        %r_3_l3 = vector.load %lv[3, 3, %lane, 0] : view<5x4x32x8xf32> -> vector<4xf32>
+        %r_3_h3 = vector.load %lv[3, 3, %lane, 4] : view<5x4x32x8xf32> -> vector<4xf32>
+        %s_3_l01 = vector.addf %r_3_l0, %r_3_l1 : vector<4xf32>
+        %s_3_h01 = vector.addf %r_3_h0, %r_3_h1 : vector<4xf32>
+        %s_3_l23 = vector.addf %r_3_l2, %r_3_l3 : vector<4xf32>
+        %s_3_h23 = vector.addf %r_3_h2, %r_3_h3 : vector<4xf32>
+        %s_3_lo = vector.addf %s_3_l01, %s_3_l23 : vector<4xf32>
+        %s_3_hi = vector.addf %s_3_h01, %s_3_h23 : vector<4xf32>
+        vector.store %s_3_lo, %y[%p_3_t, %wg_k, %p_3_s, %n_lo] : vector<4xf32>, view<32x2x10x768xf32>
+        vector.store %s_3_hi, %y[%p_3_t, %wg_k, %p_3_s, %n_hi] : vector<4xf32>, view<32x2x10x768xf32>
+        %r_4_l0 = vector.load %lv[4, 0, %lane, 0] : view<5x4x32x8xf32> -> vector<4xf32>
+        %r_4_h0 = vector.load %lv[4, 0, %lane, 4] : view<5x4x32x8xf32> -> vector<4xf32>
+        %r_4_l1 = vector.load %lv[4, 1, %lane, 0] : view<5x4x32x8xf32> -> vector<4xf32>
+        %r_4_h1 = vector.load %lv[4, 1, %lane, 4] : view<5x4x32x8xf32> -> vector<4xf32>
+        %r_4_l2 = vector.load %lv[4, 2, %lane, 0] : view<5x4x32x8xf32> -> vector<4xf32>
+        %r_4_h2 = vector.load %lv[4, 2, %lane, 4] : view<5x4x32x8xf32> -> vector<4xf32>
+        %r_4_l3 = vector.load %lv[4, 3, %lane, 0] : view<5x4x32x8xf32> -> vector<4xf32>
+        %r_4_h3 = vector.load %lv[4, 3, %lane, 4] : view<5x4x32x8xf32> -> vector<4xf32>
+        %s_4_l01 = vector.addf %r_4_l0, %r_4_l1 : vector<4xf32>
+        %s_4_h01 = vector.addf %r_4_h0, %r_4_h1 : vector<4xf32>
+        %s_4_l23 = vector.addf %r_4_l2, %r_4_l3 : vector<4xf32>
+        %s_4_h23 = vector.addf %r_4_h2, %r_4_h3 : vector<4xf32>
+        %s_4_lo = vector.addf %s_4_l01, %s_4_l23 : vector<4xf32>
+        %s_4_hi = vector.addf %s_4_h01, %s_4_h23 : vector<4xf32>
+        vector.store %s_4_lo, %y[%p_4_t, %wg_k, %p_4_s, %n_lo] : vector<4xf32>, view<32x2x10x768xf32>
+        vector.store %s_4_hi, %y[%p_4_t, %wg_k, %p_4_s, %n_hi] : vector<4xf32>, view<32x2x10x768xf32>
+      }
+    }
+  }
+  kernel.return
+}
+
 kernel.def target(@qt_km_dec_w32) export("v16_moe_w2_sp4") @v16_moe_w2_sp4(%lc_cnt: buffer) {
   %lc_o = index.constant 0 : offset
   %lc_v = buffer.view %lc_cnt[%lc_o] : buffer -> view<4xi32>
   %lc_nh = view.load %lc_v[2] : view<4xi32> -> i32
-  %lc_nw2 = view.load %lc_v[3] : view<4xi32> -> i32
+  %lc_w3 = view.load %lc_v[3] : view<4xi32> -> i32
+  %lc_m16 = scalar.constant 65535 : i32
+  %lc_s16 = scalar.constant 16 : i32
+  %lc_nw2_0 = scalar.andi %lc_w3, %lc_m16 : i32
+  %lc_nsp5 = scalar.shrui %lc_w3, %lc_s16 : i32
+  %lc_nw2 = scalar.addi %lc_nw2_0, %lc_nsp5 : i32
   %lc_raw = scalar.subi %lc_nh, %lc_nw2 : i32
   %lc_z = scalar.constant 0 : i32
   %lc_1 = scalar.constant 1 : i32
@@ -278247,7 +279716,12 @@ kernel.def target(@qt_km_dec_w32) export("v16_moe_w2_sp4") @v16_moe_w2_sp4(%lc_c
   %u_rel = kernel.workgroup.id<y> : index
   %o0 = index.constant 0 : offset
   %cv = buffer.view %cnt_buf[%o0] : buffer -> view<4xi32>
-  %nw2_32 = view.load %cv[3] : view<4xi32> -> i32
+  %w3_32 = view.load %cv[3] : view<4xi32> -> i32
+  %m_lo16 = scalar.constant 65535 : i32
+  %sh_16 = scalar.constant 16 : i32
+  %nw2_0 = scalar.andi %w3_32, %m_lo16 : i32
+  %nsp5_32 = scalar.shrui %w3_32, %sh_16 : i32
+  %nw2_32 = scalar.addi %nw2_0, %nsp5_32 : i32
   %nh_32 = view.load %cv[2] : view<4xi32> -> i32
   %z32 = scalar.constant 0 : i32
   %nw2_cl0 = scalar.maxsi %nw2_32, %z32 : i32
@@ -278633,7 +280107,12 @@ kernel.def target(@qt_km_dec_w32) export("v32_moe_w2_sp4") @v32_moe_w2_sp4(%lc_c
   %lc_o = index.constant 0 : offset
   %lc_v = buffer.view %lc_cnt[%lc_o] : buffer -> view<4xi32>
   %lc_nh = view.load %lc_v[2] : view<4xi32> -> i32
-  %lc_nw2 = view.load %lc_v[3] : view<4xi32> -> i32
+  %lc_w3 = view.load %lc_v[3] : view<4xi32> -> i32
+  %lc_m16 = scalar.constant 65535 : i32
+  %lc_s16 = scalar.constant 16 : i32
+  %lc_nw2_0 = scalar.andi %lc_w3, %lc_m16 : i32
+  %lc_nsp5 = scalar.shrui %lc_w3, %lc_s16 : i32
+  %lc_nw2 = scalar.addi %lc_nw2_0, %lc_nsp5 : i32
   %lc_raw = scalar.subi %lc_nh, %lc_nw2 : i32
   %lc_z = scalar.constant 0 : i32
   %lc_1 = scalar.constant 1 : i32
@@ -278660,7 +280139,12 @@ kernel.def target(@qt_km_dec_w32) export("v32_moe_w2_sp4") @v32_moe_w2_sp4(%lc_c
   %u_rel = kernel.workgroup.id<y> : index
   %o0 = index.constant 0 : offset
   %cv = buffer.view %cnt_buf[%o0] : buffer -> view<4xi32>
-  %nw2_32 = view.load %cv[3] : view<4xi32> -> i32
+  %w3_32 = view.load %cv[3] : view<4xi32> -> i32
+  %m_lo16 = scalar.constant 65535 : i32
+  %sh_16 = scalar.constant 16 : i32
+  %nw2_0 = scalar.andi %w3_32, %m_lo16 : i32
+  %nsp5_32 = scalar.shrui %w3_32, %sh_16 : i32
+  %nw2_32 = scalar.addi %nw2_0, %nsp5_32 : i32
   %nh_32 = view.load %cv[2] : view<4xi32> -> i32
   %z32 = scalar.constant 0 : i32
   %nw2_cl0 = scalar.maxsi %nw2_32, %z32 : i32
@@ -279045,7 +280529,9 @@ kernel.def target(@qt_km_dec_w32) export("v32_moe_w2_sp4") @v32_moe_w2_sp4(%lc_c
 kernel.def target(@qt_km_pf_w32) export("v32_moe_w2_hot_wmma") @v32_moe_w2_hot_wmma(%lc_cnt: buffer) {
   %lc_o = index.constant 0 : offset
   %lc_v = buffer.view %lc_cnt[%lc_o] : buffer -> view<4xi32>
-  %lc_raw = view.load %lc_v[3] : view<4xi32> -> i32
+  %lc_w3 = view.load %lc_v[3] : view<4xi32> -> i32
+  %lc_m16 = scalar.constant 65535 : i32
+  %lc_raw = scalar.andi %lc_w3, %lc_m16 : i32
   %lc_z = scalar.constant 0 : i32
   %lc_1 = scalar.constant 1 : i32
   %lc_max = scalar.constant 80 : i32
@@ -296498,6 +297984,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   kernel.launch @v16_moe_w2_cold[%v16_plan_cnt](%v16_t351, %w83, %w84, %w82, %v16_plan_cold, %v16_t356) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   kernel.launch @v16_moe_w2_sp4[%v16_plan_cnt](%v16_t351, %w83, %w84, %w82, %v16_plan_hot, %v16_plan_cnt, %v16_t356) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
+  kernel.launch @v16_moe_w2_sp5[%v16_plan_cnt](%v16_t351, %w83, %w84, %w82, %v16_plan_hot, %v16_plan_cnt, %v16_t356) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
   kernel.launch @v16_moe_w2_hot_wmma[%v16_plan_cnt](%v16_t351, %w83, %w84, %w82, %v16_plan_hot, %v16_t356) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   }
   kernel.launch @v16c_moe_mix_norm_round(%v16_t356, %v16_t338, %w85, %v16_t370, %v16_pm) : (buffer, buffer, view<1536xi8>, buffer, buffer)
@@ -296598,6 +298085,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   kernel.launch @v16_moe_w2_cold[%v16_plan_cnt](%v16_t491, %w117, %w118, %w116, %v16_plan_cold, %v16_t496) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   kernel.launch @v16_moe_w2_sp4[%v16_plan_cnt](%v16_t491, %w117, %w118, %w116, %v16_plan_hot, %v16_plan_cnt, %v16_t496) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
+  kernel.launch @v16_moe_w2_sp5[%v16_plan_cnt](%v16_t491, %w117, %w118, %w116, %v16_plan_hot, %v16_plan_cnt, %v16_t496) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
   kernel.launch @v16_moe_w2_hot_wmma[%v16_plan_cnt](%v16_t491, %w117, %w118, %w116, %v16_plan_hot, %v16_t496) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   }
   kernel.launch @v16c_moe_mix_norm_round(%v16_t496, %v16_t478, %w119, %v16_t510, %v16_pm) : (buffer, buffer, view<1536xi8>, buffer, buffer)
@@ -296698,6 +298186,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   kernel.launch @v16_moe_w2_cold[%v16_plan_cnt](%v16_t631, %w151, %w152, %w150, %v16_plan_cold, %v16_t636) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   kernel.launch @v16_moe_w2_sp4[%v16_plan_cnt](%v16_t631, %w151, %w152, %w150, %v16_plan_hot, %v16_plan_cnt, %v16_t636) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
+  kernel.launch @v16_moe_w2_sp5[%v16_plan_cnt](%v16_t631, %w151, %w152, %w150, %v16_plan_hot, %v16_plan_cnt, %v16_t636) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
   kernel.launch @v16_moe_w2_hot_wmma[%v16_plan_cnt](%v16_t631, %w151, %w152, %w150, %v16_plan_hot, %v16_t636) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   }
   kernel.launch @v16c_moe_mix_norm_round(%v16_t636, %v16_t618, %w153, %v16_t650, %v16_pm) : (buffer, buffer, view<1536xi8>, buffer, buffer)
@@ -296854,6 +298343,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   kernel.launch @v16_moe_w2_cold[%v16_plan_cnt](%v16_t809, %w193, %w194, %w192, %v16_plan_cold, %v16_t814) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   kernel.launch @v16_moe_w2_sp4[%v16_plan_cnt](%v16_t809, %w193, %w194, %w192, %v16_plan_hot, %v16_plan_cnt, %v16_t814) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
+  kernel.launch @v16_moe_w2_sp5[%v16_plan_cnt](%v16_t809, %w193, %w194, %w192, %v16_plan_hot, %v16_plan_cnt, %v16_t814) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
   kernel.launch @v16_moe_w2_hot_wmma[%v16_plan_cnt](%v16_t809, %w193, %w194, %w192, %v16_plan_hot, %v16_t814) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   }
   kernel.launch @v16c_moe_mix_norm_round(%v16_t814, %v16_t796, %w195, %v16_t828, %v16_pm) : (buffer, buffer, view<1536xi8>, buffer, buffer)
@@ -296954,6 +298444,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   kernel.launch @v16_moe_w2_cold[%v16_plan_cnt](%v16_t949, %w227, %w228, %w226, %v16_plan_cold, %v16_t954) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   kernel.launch @v16_moe_w2_sp4[%v16_plan_cnt](%v16_t949, %w227, %w228, %w226, %v16_plan_hot, %v16_plan_cnt, %v16_t954) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
+  kernel.launch @v16_moe_w2_sp5[%v16_plan_cnt](%v16_t949, %w227, %w228, %w226, %v16_plan_hot, %v16_plan_cnt, %v16_t954) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
   kernel.launch @v16_moe_w2_hot_wmma[%v16_plan_cnt](%v16_t949, %w227, %w228, %w226, %v16_plan_hot, %v16_t954) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   }
   kernel.launch @v16c_moe_mix_norm_round(%v16_t954, %v16_t936, %w229, %v16_t968, %v16_pm) : (buffer, buffer, view<1536xi8>, buffer, buffer)
@@ -297054,6 +298545,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   kernel.launch @v16_moe_w2_cold[%v16_plan_cnt](%v16_t1089, %w261, %w262, %w260, %v16_plan_cold, %v16_t1094) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   kernel.launch @v16_moe_w2_sp4[%v16_plan_cnt](%v16_t1089, %w261, %w262, %w260, %v16_plan_hot, %v16_plan_cnt, %v16_t1094) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
+  kernel.launch @v16_moe_w2_sp5[%v16_plan_cnt](%v16_t1089, %w261, %w262, %w260, %v16_plan_hot, %v16_plan_cnt, %v16_t1094) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
   kernel.launch @v16_moe_w2_hot_wmma[%v16_plan_cnt](%v16_t1089, %w261, %w262, %w260, %v16_plan_hot, %v16_t1094) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   }
   kernel.launch @v16c_moe_mix_norm_round(%v16_t1094, %v16_t1076, %w263, %v16_t1108, %v16_pm) : (buffer, buffer, view<1536xi8>, buffer, buffer)
@@ -297154,6 +298646,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   kernel.launch @v16_moe_w2_cold[%v16_plan_cnt](%v16_t1229, %w295, %w296, %w294, %v16_plan_cold, %v16_t1234) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   kernel.launch @v16_moe_w2_sp4[%v16_plan_cnt](%v16_t1229, %w295, %w296, %w294, %v16_plan_hot, %v16_plan_cnt, %v16_t1234) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
+  kernel.launch @v16_moe_w2_sp5[%v16_plan_cnt](%v16_t1229, %w295, %w296, %w294, %v16_plan_hot, %v16_plan_cnt, %v16_t1234) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
   kernel.launch @v16_moe_w2_hot_wmma[%v16_plan_cnt](%v16_t1229, %w295, %w296, %w294, %v16_plan_hot, %v16_t1234) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   }
   kernel.launch @v16c_moe_mix_norm_round(%v16_t1234, %v16_t1216, %w297, %v16_t1248, %v16_pm) : (buffer, buffer, view<1536xi8>, buffer, buffer)
@@ -297310,6 +298803,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   kernel.launch @v16_moe_w2_cold[%v16_plan_cnt](%v16_t1407, %w337, %w338, %w336, %v16_plan_cold, %v16_t1412) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   kernel.launch @v16_moe_w2_sp4[%v16_plan_cnt](%v16_t1407, %w337, %w338, %w336, %v16_plan_hot, %v16_plan_cnt, %v16_t1412) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
+  kernel.launch @v16_moe_w2_sp5[%v16_plan_cnt](%v16_t1407, %w337, %w338, %w336, %v16_plan_hot, %v16_plan_cnt, %v16_t1412) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
   kernel.launch @v16_moe_w2_hot_wmma[%v16_plan_cnt](%v16_t1407, %w337, %w338, %w336, %v16_plan_hot, %v16_t1412) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   }
   kernel.launch @v16c_moe_mix_norm_round(%v16_t1412, %v16_t1394, %w339, %v16_t1426, %v16_pm) : (buffer, buffer, view<1536xi8>, buffer, buffer)
@@ -297410,6 +298904,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   kernel.launch @v16_moe_w2_cold[%v16_plan_cnt](%v16_t1547, %w371, %w372, %w370, %v16_plan_cold, %v16_t1552) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   kernel.launch @v16_moe_w2_sp4[%v16_plan_cnt](%v16_t1547, %w371, %w372, %w370, %v16_plan_hot, %v16_plan_cnt, %v16_t1552) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
+  kernel.launch @v16_moe_w2_sp5[%v16_plan_cnt](%v16_t1547, %w371, %w372, %w370, %v16_plan_hot, %v16_plan_cnt, %v16_t1552) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
   kernel.launch @v16_moe_w2_hot_wmma[%v16_plan_cnt](%v16_t1547, %w371, %w372, %w370, %v16_plan_hot, %v16_t1552) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   }
   kernel.launch @v16c_moe_mix_norm_round(%v16_t1552, %v16_t1534, %w373, %v16_t1566, %v16_pm) : (buffer, buffer, view<1536xi8>, buffer, buffer)
@@ -297510,6 +299005,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   kernel.launch @v16_moe_w2_cold[%v16_plan_cnt](%v16_t1687, %w405, %w406, %w404, %v16_plan_cold, %v16_t1692) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   kernel.launch @v16_moe_w2_sp4[%v16_plan_cnt](%v16_t1687, %w405, %w406, %w404, %v16_plan_hot, %v16_plan_cnt, %v16_t1692) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
+  kernel.launch @v16_moe_w2_sp5[%v16_plan_cnt](%v16_t1687, %w405, %w406, %w404, %v16_plan_hot, %v16_plan_cnt, %v16_t1692) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
   kernel.launch @v16_moe_w2_hot_wmma[%v16_plan_cnt](%v16_t1687, %w405, %w406, %w404, %v16_plan_hot, %v16_t1692) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   }
   kernel.launch @v16c_moe_mix_norm_round(%v16_t1692, %v16_t1674, %w407, %v16_t1706, %v16_pm) : (buffer, buffer, view<1536xi8>, buffer, buffer)
@@ -297610,6 +299106,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   kernel.launch @v16_moe_w2_cold[%v16_plan_cnt](%v16_t1827, %w439, %w440, %w438, %v16_plan_cold, %v16_t1832) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   kernel.launch @v16_moe_w2_sp4[%v16_plan_cnt](%v16_t1827, %w439, %w440, %w438, %v16_plan_hot, %v16_plan_cnt, %v16_t1832) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
+  kernel.launch @v16_moe_w2_sp5[%v16_plan_cnt](%v16_t1827, %w439, %w440, %w438, %v16_plan_hot, %v16_plan_cnt, %v16_t1832) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
   kernel.launch @v16_moe_w2_hot_wmma[%v16_plan_cnt](%v16_t1827, %w439, %w440, %w438, %v16_plan_hot, %v16_t1832) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   }
   kernel.launch @v16c_moe_mix_norm_round(%v16_t1832, %v16_t1814, %w441, %v16_t1846, %v16_pm) : (buffer, buffer, view<1536xi8>, buffer, buffer)
@@ -297766,6 +299263,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   kernel.launch @v16_moe_w2_cold[%v16_plan_cnt](%v16_t2005, %w481, %w482, %w480, %v16_plan_cold, %v16_t2010) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   kernel.launch @v16_moe_w2_sp4[%v16_plan_cnt](%v16_t2005, %w481, %w482, %w480, %v16_plan_hot, %v16_plan_cnt, %v16_t2010) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
+  kernel.launch @v16_moe_w2_sp5[%v16_plan_cnt](%v16_t2005, %w481, %w482, %w480, %v16_plan_hot, %v16_plan_cnt, %v16_t2010) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
   kernel.launch @v16_moe_w2_hot_wmma[%v16_plan_cnt](%v16_t2005, %w481, %w482, %w480, %v16_plan_hot, %v16_t2010) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   }
   kernel.launch @v16c_moe_mix_norm_round(%v16_t2010, %v16_t1992, %w483, %v16_t2024, %v16_pm) : (buffer, buffer, view<1536xi8>, buffer, buffer)
@@ -297866,6 +299364,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   kernel.launch @v16_moe_w2_cold[%v16_plan_cnt](%v16_t2145, %w515, %w516, %w514, %v16_plan_cold, %v16_t2150) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   kernel.launch @v16_moe_w2_sp4[%v16_plan_cnt](%v16_t2145, %w515, %w516, %w514, %v16_plan_hot, %v16_plan_cnt, %v16_t2150) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
+  kernel.launch @v16_moe_w2_sp5[%v16_plan_cnt](%v16_t2145, %w515, %w516, %w514, %v16_plan_hot, %v16_plan_cnt, %v16_t2150) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
   kernel.launch @v16_moe_w2_hot_wmma[%v16_plan_cnt](%v16_t2145, %w515, %w516, %w514, %v16_plan_hot, %v16_t2150) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   }
   kernel.launch @v16c_moe_mix_norm_round(%v16_t2150, %v16_t2132, %w517, %v16_t2164, %v16_pm) : (buffer, buffer, view<1536xi8>, buffer, buffer)
@@ -297966,6 +299465,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   kernel.launch @v16_moe_w2_cold[%v16_plan_cnt](%v16_t2285, %w549, %w550, %w548, %v16_plan_cold, %v16_t2290) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   kernel.launch @v16_moe_w2_sp4[%v16_plan_cnt](%v16_t2285, %w549, %w550, %w548, %v16_plan_hot, %v16_plan_cnt, %v16_t2290) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
+  kernel.launch @v16_moe_w2_sp5[%v16_plan_cnt](%v16_t2285, %w549, %w550, %w548, %v16_plan_hot, %v16_plan_cnt, %v16_t2290) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
   kernel.launch @v16_moe_w2_hot_wmma[%v16_plan_cnt](%v16_t2285, %w549, %w550, %w548, %v16_plan_hot, %v16_t2290) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   }
   kernel.launch @v16c_moe_mix_norm_round(%v16_t2290, %v16_t2272, %w551, %v16_t2304, %v16_pm) : (buffer, buffer, view<1536xi8>, buffer, buffer)
@@ -298066,6 +299566,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   kernel.launch @v16_moe_w2_cold[%v16_plan_cnt](%v16_t2425, %w583, %w584, %w582, %v16_plan_cold, %v16_t2430) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   kernel.launch @v16_moe_w2_sp4[%v16_plan_cnt](%v16_t2425, %w583, %w584, %w582, %v16_plan_hot, %v16_plan_cnt, %v16_t2430) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
+  kernel.launch @v16_moe_w2_sp5[%v16_plan_cnt](%v16_t2425, %w583, %w584, %w582, %v16_plan_hot, %v16_plan_cnt, %v16_t2430) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
   kernel.launch @v16_moe_w2_hot_wmma[%v16_plan_cnt](%v16_t2425, %w583, %w584, %w582, %v16_plan_hot, %v16_t2430) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   }
   kernel.launch @v16c_moe_mix_norm_round(%v16_t2430, %v16_t2412, %w585, %v16_t2444, %v16_pm) : (buffer, buffer, view<1536xi8>, buffer, buffer)
@@ -298222,6 +299723,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   kernel.launch @v16_moe_w2_cold[%v16_plan_cnt](%v16_t2603, %w625, %w626, %w624, %v16_plan_cold, %v16_t2608) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   kernel.launch @v16_moe_w2_sp4[%v16_plan_cnt](%v16_t2603, %w625, %w626, %w624, %v16_plan_hot, %v16_plan_cnt, %v16_t2608) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
+  kernel.launch @v16_moe_w2_sp5[%v16_plan_cnt](%v16_t2603, %w625, %w626, %w624, %v16_plan_hot, %v16_plan_cnt, %v16_t2608) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
   kernel.launch @v16_moe_w2_hot_wmma[%v16_plan_cnt](%v16_t2603, %w625, %w626, %w624, %v16_plan_hot, %v16_t2608) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   }
   kernel.launch @v16c_moe_mix_norm_round(%v16_t2608, %v16_t2590, %w627, %v16_t2622, %v16_pm) : (buffer, buffer, view<1536xi8>, buffer, buffer)
@@ -298322,6 +299824,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   kernel.launch @v16_moe_w2_cold[%v16_plan_cnt](%v16_t2743, %w659, %w660, %w658, %v16_plan_cold, %v16_t2748) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   kernel.launch @v16_moe_w2_sp4[%v16_plan_cnt](%v16_t2743, %w659, %w660, %w658, %v16_plan_hot, %v16_plan_cnt, %v16_t2748) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
+  kernel.launch @v16_moe_w2_sp5[%v16_plan_cnt](%v16_t2743, %w659, %w660, %w658, %v16_plan_hot, %v16_plan_cnt, %v16_t2748) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
   kernel.launch @v16_moe_w2_hot_wmma[%v16_plan_cnt](%v16_t2743, %w659, %w660, %w658, %v16_plan_hot, %v16_t2748) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   }
   kernel.launch @v16c_moe_mix_norm_round(%v16_t2748, %v16_t2730, %w661, %v16_t2762, %v16_pm) : (buffer, buffer, view<1536xi8>, buffer, buffer)
@@ -298422,6 +299925,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   kernel.launch @v16_moe_w2_cold[%v16_plan_cnt](%v16_t2883, %w693, %w694, %w692, %v16_plan_cold, %v16_t2888) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   kernel.launch @v16_moe_w2_sp4[%v16_plan_cnt](%v16_t2883, %w693, %w694, %w692, %v16_plan_hot, %v16_plan_cnt, %v16_t2888) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
+  kernel.launch @v16_moe_w2_sp5[%v16_plan_cnt](%v16_t2883, %w693, %w694, %w692, %v16_plan_hot, %v16_plan_cnt, %v16_t2888) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
   kernel.launch @v16_moe_w2_hot_wmma[%v16_plan_cnt](%v16_t2883, %w693, %w694, %w692, %v16_plan_hot, %v16_t2888) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   }
   kernel.launch @v16c_moe_mix_norm_round(%v16_t2888, %v16_t2870, %w695, %v16_t2902, %v16_pm) : (buffer, buffer, view<1536xi8>, buffer, buffer)
@@ -298522,6 +300026,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   kernel.launch @v16_moe_w2_cold[%v16_plan_cnt](%v16_t3023, %w727, %w728, %w726, %v16_plan_cold, %v16_t3028) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   kernel.launch @v16_moe_w2_sp4[%v16_plan_cnt](%v16_t3023, %w727, %w728, %w726, %v16_plan_hot, %v16_plan_cnt, %v16_t3028) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
+  kernel.launch @v16_moe_w2_sp5[%v16_plan_cnt](%v16_t3023, %w727, %w728, %w726, %v16_plan_hot, %v16_plan_cnt, %v16_t3028) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
   kernel.launch @v16_moe_w2_hot_wmma[%v16_plan_cnt](%v16_t3023, %w727, %w728, %w726, %v16_plan_hot, %v16_t3028) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   }
   kernel.launch @v16c_moe_mix_norm_round(%v16_t3028, %v16_t3010, %w729, %v16_t3042, %v16_pm) : (buffer, buffer, view<1536xi8>, buffer, buffer)
@@ -298678,6 +300183,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   kernel.launch @v16_moe_w2_cold[%v16_plan_cnt](%v16_t3201, %w769, %w770, %w768, %v16_plan_cold, %v16_t3206) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   kernel.launch @v16_moe_w2_sp4[%v16_plan_cnt](%v16_t3201, %w769, %w770, %w768, %v16_plan_hot, %v16_plan_cnt, %v16_t3206) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
+  kernel.launch @v16_moe_w2_sp5[%v16_plan_cnt](%v16_t3201, %w769, %w770, %w768, %v16_plan_hot, %v16_plan_cnt, %v16_t3206) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
   kernel.launch @v16_moe_w2_hot_wmma[%v16_plan_cnt](%v16_t3201, %w769, %w770, %w768, %v16_plan_hot, %v16_t3206) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   }
   kernel.launch @v16c_moe_mix_norm_round(%v16_t3206, %v16_t3188, %w771, %v16_t3220, %v16_pm) : (buffer, buffer, view<1536xi8>, buffer, buffer)
@@ -298778,6 +300284,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   kernel.launch @v16_moe_w2_cold[%v16_plan_cnt](%v16_t3341, %w803, %w804, %w802, %v16_plan_cold, %v16_t3346) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   kernel.launch @v16_moe_w2_sp4[%v16_plan_cnt](%v16_t3341, %w803, %w804, %w802, %v16_plan_hot, %v16_plan_cnt, %v16_t3346) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
+  kernel.launch @v16_moe_w2_sp5[%v16_plan_cnt](%v16_t3341, %w803, %w804, %w802, %v16_plan_hot, %v16_plan_cnt, %v16_t3346) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
   kernel.launch @v16_moe_w2_hot_wmma[%v16_plan_cnt](%v16_t3341, %w803, %w804, %w802, %v16_plan_hot, %v16_t3346) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   }
   kernel.launch @v16c_moe_mix_norm_round(%v16_t3346, %v16_t3328, %w805, %v16_t3360, %v16_pm) : (buffer, buffer, view<1536xi8>, buffer, buffer)
@@ -298878,6 +300385,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   kernel.launch @v16_moe_w2_cold[%v16_plan_cnt](%v16_t3481, %w837, %w838, %w836, %v16_plan_cold, %v16_t3486) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   kernel.launch @v16_moe_w2_sp4[%v16_plan_cnt](%v16_t3481, %w837, %w838, %w836, %v16_plan_hot, %v16_plan_cnt, %v16_t3486) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
+  kernel.launch @v16_moe_w2_sp5[%v16_plan_cnt](%v16_t3481, %w837, %w838, %w836, %v16_plan_hot, %v16_plan_cnt, %v16_t3486) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
   kernel.launch @v16_moe_w2_hot_wmma[%v16_plan_cnt](%v16_t3481, %w837, %w838, %w836, %v16_plan_hot, %v16_t3486) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   }
   kernel.launch @v16c_moe_mix_norm_round(%v16_t3486, %v16_t3468, %w839, %v16_t3500, %v16_pm) : (buffer, buffer, view<1536xi8>, buffer, buffer)
@@ -298978,6 +300486,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   kernel.launch @v16_moe_w2_cold[%v16_plan_cnt](%v16_t3621, %w871, %w872, %w870, %v16_plan_cold, %v16_t3626) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   kernel.launch @v16_moe_w2_sp4[%v16_plan_cnt](%v16_t3621, %w871, %w872, %w870, %v16_plan_hot, %v16_plan_cnt, %v16_t3626) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
+  kernel.launch @v16_moe_w2_sp5[%v16_plan_cnt](%v16_t3621, %w871, %w872, %w870, %v16_plan_hot, %v16_plan_cnt, %v16_t3626) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
   kernel.launch @v16_moe_w2_hot_wmma[%v16_plan_cnt](%v16_t3621, %w871, %w872, %w870, %v16_plan_hot, %v16_t3626) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   }
   kernel.launch @v16c_moe_mix_norm_round(%v16_t3626, %v16_t3608, %w873, %v16_t3640, %v16_pm) : (buffer, buffer, view<1536xi8>, buffer, buffer)
@@ -299134,6 +300643,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   kernel.launch @v16_moe_w2_cold[%v16_plan_cnt](%v16_t3799, %w913, %w914, %w912, %v16_plan_cold, %v16_t3804) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   kernel.launch @v16_moe_w2_sp4[%v16_plan_cnt](%v16_t3799, %w913, %w914, %w912, %v16_plan_hot, %v16_plan_cnt, %v16_t3804) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
+  kernel.launch @v16_moe_w2_sp5[%v16_plan_cnt](%v16_t3799, %w913, %w914, %w912, %v16_plan_hot, %v16_plan_cnt, %v16_t3804) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
   kernel.launch @v16_moe_w2_hot_wmma[%v16_plan_cnt](%v16_t3799, %w913, %w914, %w912, %v16_plan_hot, %v16_t3804) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   }
   kernel.launch @v16c_moe_mix_norm_round(%v16_t3804, %v16_t3786, %w915, %v16_t3818, %v16_pm) : (buffer, buffer, view<1536xi8>, buffer, buffer)
@@ -299234,6 +300744,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   kernel.launch @v16_moe_w2_cold[%v16_plan_cnt](%v16_t3939, %w947, %w948, %w946, %v16_plan_cold, %v16_t3944) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   kernel.launch @v16_moe_w2_sp4[%v16_plan_cnt](%v16_t3939, %w947, %w948, %w946, %v16_plan_hot, %v16_plan_cnt, %v16_t3944) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
+  kernel.launch @v16_moe_w2_sp5[%v16_plan_cnt](%v16_t3939, %w947, %w948, %w946, %v16_plan_hot, %v16_plan_cnt, %v16_t3944) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
   kernel.launch @v16_moe_w2_hot_wmma[%v16_plan_cnt](%v16_t3939, %w947, %w948, %w946, %v16_plan_hot, %v16_t3944) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   }
   kernel.launch @v16c_moe_mix_norm_round(%v16_t3944, %v16_t3926, %w949, %v16_t3958, %v16_pm) : (buffer, buffer, view<1536xi8>, buffer, buffer)
@@ -299334,6 +300845,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   kernel.launch @v16_moe_w2_cold[%v16_plan_cnt](%v16_t4079, %w981, %w982, %w980, %v16_plan_cold, %v16_t4084) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   kernel.launch @v16_moe_w2_sp4[%v16_plan_cnt](%v16_t4079, %w981, %w982, %w980, %v16_plan_hot, %v16_plan_cnt, %v16_t4084) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
+  kernel.launch @v16_moe_w2_sp5[%v16_plan_cnt](%v16_t4079, %w981, %w982, %w980, %v16_plan_hot, %v16_plan_cnt, %v16_t4084) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
   kernel.launch @v16_moe_w2_hot_wmma[%v16_plan_cnt](%v16_t4079, %w981, %w982, %w980, %v16_plan_hot, %v16_t4084) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   }
   kernel.launch @v16c_moe_mix_norm_round(%v16_t4084, %v16_t4066, %w983, %v16_t4098, %v16_pm) : (buffer, buffer, view<1536xi8>, buffer, buffer)
@@ -299490,6 +301002,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   kernel.launch @v16_moe_w2_cold[%v16_plan_cnt](%v16_t4257, %w1023, %w1024, %w1022, %v16_plan_cold, %v16_t4262) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   kernel.launch @v16_moe_w2_sp4[%v16_plan_cnt](%v16_t4257, %w1023, %w1024, %w1022, %v16_plan_hot, %v16_plan_cnt, %v16_t4262) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
+  kernel.launch @v16_moe_w2_sp5[%v16_plan_cnt](%v16_t4257, %w1023, %w1024, %w1022, %v16_plan_hot, %v16_plan_cnt, %v16_t4262) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
   kernel.launch @v16_moe_w2_hot_wmma[%v16_plan_cnt](%v16_t4257, %w1023, %w1024, %w1022, %v16_plan_hot, %v16_t4262) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   }
   kernel.launch @v16c_moe_mix_norm_round(%v16_t4262, %v16_t4244, %w1025, %v16_t4276, %v16_pm) : (buffer, buffer, view<1536xi8>, buffer, buffer)
@@ -299590,6 +301103,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   kernel.launch @v16_moe_w2_cold[%v16_plan_cnt](%v16_t4397, %w1057, %w1058, %w1056, %v16_plan_cold, %v16_t4402) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   kernel.launch @v16_moe_w2_sp4[%v16_plan_cnt](%v16_t4397, %w1057, %w1058, %w1056, %v16_plan_hot, %v16_plan_cnt, %v16_t4402) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
+  kernel.launch @v16_moe_w2_sp5[%v16_plan_cnt](%v16_t4397, %w1057, %w1058, %w1056, %v16_plan_hot, %v16_plan_cnt, %v16_t4402) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
   kernel.launch @v16_moe_w2_hot_wmma[%v16_plan_cnt](%v16_t4397, %w1057, %w1058, %w1056, %v16_plan_hot, %v16_t4402) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   }
   kernel.launch @v16c_moe_mix_norm_round(%v16_t4402, %v16_t4384, %w1059, %v16_t4416, %v16_pm) : (buffer, buffer, view<1536xi8>, buffer, buffer)
@@ -300046,6 +301560,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   kernel.launch @v32_moe_w2_cold[%v32_plan_cnt](%v32_t351, %w83, %w84, %w82, %v32_plan_cold, %v32_t356) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   kernel.launch @v32_moe_w2_sp4[%v32_plan_cnt](%v32_t351, %w83, %w84, %w82, %v32_plan_hot, %v32_plan_cnt, %v32_t356) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
+  kernel.launch @v32_moe_w2_sp5[%v32_plan_cnt](%v32_t351, %w83, %w84, %w82, %v32_plan_hot, %v32_plan_cnt, %v32_t356) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
   kernel.launch @v32_moe_w2_hot_wmma[%v32_plan_cnt](%v32_t351, %w83, %w84, %w82, %v32_plan_hot, %v32_t356) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   }
   kernel.launch @v32c_moe_mix_norm_round(%v32_t356, %v32_t338, %w85, %v32_t370, %v32_pm) : (buffer, buffer, view<1536xi8>, buffer, buffer)
@@ -300146,6 +301661,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   kernel.launch @v32_moe_w2_cold[%v32_plan_cnt](%v32_t491, %w117, %w118, %w116, %v32_plan_cold, %v32_t496) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   kernel.launch @v32_moe_w2_sp4[%v32_plan_cnt](%v32_t491, %w117, %w118, %w116, %v32_plan_hot, %v32_plan_cnt, %v32_t496) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
+  kernel.launch @v32_moe_w2_sp5[%v32_plan_cnt](%v32_t491, %w117, %w118, %w116, %v32_plan_hot, %v32_plan_cnt, %v32_t496) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
   kernel.launch @v32_moe_w2_hot_wmma[%v32_plan_cnt](%v32_t491, %w117, %w118, %w116, %v32_plan_hot, %v32_t496) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   }
   kernel.launch @v32c_moe_mix_norm_round(%v32_t496, %v32_t478, %w119, %v32_t510, %v32_pm) : (buffer, buffer, view<1536xi8>, buffer, buffer)
@@ -300246,6 +301762,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   kernel.launch @v32_moe_w2_cold[%v32_plan_cnt](%v32_t631, %w151, %w152, %w150, %v32_plan_cold, %v32_t636) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   kernel.launch @v32_moe_w2_sp4[%v32_plan_cnt](%v32_t631, %w151, %w152, %w150, %v32_plan_hot, %v32_plan_cnt, %v32_t636) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
+  kernel.launch @v32_moe_w2_sp5[%v32_plan_cnt](%v32_t631, %w151, %w152, %w150, %v32_plan_hot, %v32_plan_cnt, %v32_t636) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
   kernel.launch @v32_moe_w2_hot_wmma[%v32_plan_cnt](%v32_t631, %w151, %w152, %w150, %v32_plan_hot, %v32_t636) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   }
   kernel.launch @v32c_moe_mix_norm_round(%v32_t636, %v32_t618, %w153, %v32_t650, %v32_pm) : (buffer, buffer, view<1536xi8>, buffer, buffer)
@@ -300402,6 +301919,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   kernel.launch @v32_moe_w2_cold[%v32_plan_cnt](%v32_t809, %w193, %w194, %w192, %v32_plan_cold, %v32_t814) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   kernel.launch @v32_moe_w2_sp4[%v32_plan_cnt](%v32_t809, %w193, %w194, %w192, %v32_plan_hot, %v32_plan_cnt, %v32_t814) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
+  kernel.launch @v32_moe_w2_sp5[%v32_plan_cnt](%v32_t809, %w193, %w194, %w192, %v32_plan_hot, %v32_plan_cnt, %v32_t814) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
   kernel.launch @v32_moe_w2_hot_wmma[%v32_plan_cnt](%v32_t809, %w193, %w194, %w192, %v32_plan_hot, %v32_t814) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   }
   kernel.launch @v32c_moe_mix_norm_round(%v32_t814, %v32_t796, %w195, %v32_t828, %v32_pm) : (buffer, buffer, view<1536xi8>, buffer, buffer)
@@ -300502,6 +302020,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   kernel.launch @v32_moe_w2_cold[%v32_plan_cnt](%v32_t949, %w227, %w228, %w226, %v32_plan_cold, %v32_t954) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   kernel.launch @v32_moe_w2_sp4[%v32_plan_cnt](%v32_t949, %w227, %w228, %w226, %v32_plan_hot, %v32_plan_cnt, %v32_t954) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
+  kernel.launch @v32_moe_w2_sp5[%v32_plan_cnt](%v32_t949, %w227, %w228, %w226, %v32_plan_hot, %v32_plan_cnt, %v32_t954) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
   kernel.launch @v32_moe_w2_hot_wmma[%v32_plan_cnt](%v32_t949, %w227, %w228, %w226, %v32_plan_hot, %v32_t954) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   }
   kernel.launch @v32c_moe_mix_norm_round(%v32_t954, %v32_t936, %w229, %v32_t968, %v32_pm) : (buffer, buffer, view<1536xi8>, buffer, buffer)
@@ -300602,6 +302121,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   kernel.launch @v32_moe_w2_cold[%v32_plan_cnt](%v32_t1089, %w261, %w262, %w260, %v32_plan_cold, %v32_t1094) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   kernel.launch @v32_moe_w2_sp4[%v32_plan_cnt](%v32_t1089, %w261, %w262, %w260, %v32_plan_hot, %v32_plan_cnt, %v32_t1094) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
+  kernel.launch @v32_moe_w2_sp5[%v32_plan_cnt](%v32_t1089, %w261, %w262, %w260, %v32_plan_hot, %v32_plan_cnt, %v32_t1094) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
   kernel.launch @v32_moe_w2_hot_wmma[%v32_plan_cnt](%v32_t1089, %w261, %w262, %w260, %v32_plan_hot, %v32_t1094) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   }
   kernel.launch @v32c_moe_mix_norm_round(%v32_t1094, %v32_t1076, %w263, %v32_t1108, %v32_pm) : (buffer, buffer, view<1536xi8>, buffer, buffer)
@@ -300702,6 +302222,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   kernel.launch @v32_moe_w2_cold[%v32_plan_cnt](%v32_t1229, %w295, %w296, %w294, %v32_plan_cold, %v32_t1234) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   kernel.launch @v32_moe_w2_sp4[%v32_plan_cnt](%v32_t1229, %w295, %w296, %w294, %v32_plan_hot, %v32_plan_cnt, %v32_t1234) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
+  kernel.launch @v32_moe_w2_sp5[%v32_plan_cnt](%v32_t1229, %w295, %w296, %w294, %v32_plan_hot, %v32_plan_cnt, %v32_t1234) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
   kernel.launch @v32_moe_w2_hot_wmma[%v32_plan_cnt](%v32_t1229, %w295, %w296, %w294, %v32_plan_hot, %v32_t1234) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   }
   kernel.launch @v32c_moe_mix_norm_round(%v32_t1234, %v32_t1216, %w297, %v32_t1248, %v32_pm) : (buffer, buffer, view<1536xi8>, buffer, buffer)
@@ -300858,6 +302379,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   kernel.launch @v32_moe_w2_cold[%v32_plan_cnt](%v32_t1407, %w337, %w338, %w336, %v32_plan_cold, %v32_t1412) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   kernel.launch @v32_moe_w2_sp4[%v32_plan_cnt](%v32_t1407, %w337, %w338, %w336, %v32_plan_hot, %v32_plan_cnt, %v32_t1412) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
+  kernel.launch @v32_moe_w2_sp5[%v32_plan_cnt](%v32_t1407, %w337, %w338, %w336, %v32_plan_hot, %v32_plan_cnt, %v32_t1412) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
   kernel.launch @v32_moe_w2_hot_wmma[%v32_plan_cnt](%v32_t1407, %w337, %w338, %w336, %v32_plan_hot, %v32_t1412) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   }
   kernel.launch @v32c_moe_mix_norm_round(%v32_t1412, %v32_t1394, %w339, %v32_t1426, %v32_pm) : (buffer, buffer, view<1536xi8>, buffer, buffer)
@@ -300958,6 +302480,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   kernel.launch @v32_moe_w2_cold[%v32_plan_cnt](%v32_t1547, %w371, %w372, %w370, %v32_plan_cold, %v32_t1552) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   kernel.launch @v32_moe_w2_sp4[%v32_plan_cnt](%v32_t1547, %w371, %w372, %w370, %v32_plan_hot, %v32_plan_cnt, %v32_t1552) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
+  kernel.launch @v32_moe_w2_sp5[%v32_plan_cnt](%v32_t1547, %w371, %w372, %w370, %v32_plan_hot, %v32_plan_cnt, %v32_t1552) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
   kernel.launch @v32_moe_w2_hot_wmma[%v32_plan_cnt](%v32_t1547, %w371, %w372, %w370, %v32_plan_hot, %v32_t1552) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   }
   kernel.launch @v32c_moe_mix_norm_round(%v32_t1552, %v32_t1534, %w373, %v32_t1566, %v32_pm) : (buffer, buffer, view<1536xi8>, buffer, buffer)
@@ -301058,6 +302581,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   kernel.launch @v32_moe_w2_cold[%v32_plan_cnt](%v32_t1687, %w405, %w406, %w404, %v32_plan_cold, %v32_t1692) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   kernel.launch @v32_moe_w2_sp4[%v32_plan_cnt](%v32_t1687, %w405, %w406, %w404, %v32_plan_hot, %v32_plan_cnt, %v32_t1692) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
+  kernel.launch @v32_moe_w2_sp5[%v32_plan_cnt](%v32_t1687, %w405, %w406, %w404, %v32_plan_hot, %v32_plan_cnt, %v32_t1692) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
   kernel.launch @v32_moe_w2_hot_wmma[%v32_plan_cnt](%v32_t1687, %w405, %w406, %w404, %v32_plan_hot, %v32_t1692) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   }
   kernel.launch @v32c_moe_mix_norm_round(%v32_t1692, %v32_t1674, %w407, %v32_t1706, %v32_pm) : (buffer, buffer, view<1536xi8>, buffer, buffer)
@@ -301158,6 +302682,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   kernel.launch @v32_moe_w2_cold[%v32_plan_cnt](%v32_t1827, %w439, %w440, %w438, %v32_plan_cold, %v32_t1832) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   kernel.launch @v32_moe_w2_sp4[%v32_plan_cnt](%v32_t1827, %w439, %w440, %w438, %v32_plan_hot, %v32_plan_cnt, %v32_t1832) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
+  kernel.launch @v32_moe_w2_sp5[%v32_plan_cnt](%v32_t1827, %w439, %w440, %w438, %v32_plan_hot, %v32_plan_cnt, %v32_t1832) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
   kernel.launch @v32_moe_w2_hot_wmma[%v32_plan_cnt](%v32_t1827, %w439, %w440, %w438, %v32_plan_hot, %v32_t1832) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   }
   kernel.launch @v32c_moe_mix_norm_round(%v32_t1832, %v32_t1814, %w441, %v32_t1846, %v32_pm) : (buffer, buffer, view<1536xi8>, buffer, buffer)
@@ -301314,6 +302839,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   kernel.launch @v32_moe_w2_cold[%v32_plan_cnt](%v32_t2005, %w481, %w482, %w480, %v32_plan_cold, %v32_t2010) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   kernel.launch @v32_moe_w2_sp4[%v32_plan_cnt](%v32_t2005, %w481, %w482, %w480, %v32_plan_hot, %v32_plan_cnt, %v32_t2010) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
+  kernel.launch @v32_moe_w2_sp5[%v32_plan_cnt](%v32_t2005, %w481, %w482, %w480, %v32_plan_hot, %v32_plan_cnt, %v32_t2010) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
   kernel.launch @v32_moe_w2_hot_wmma[%v32_plan_cnt](%v32_t2005, %w481, %w482, %w480, %v32_plan_hot, %v32_t2010) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   }
   kernel.launch @v32c_moe_mix_norm_round(%v32_t2010, %v32_t1992, %w483, %v32_t2024, %v32_pm) : (buffer, buffer, view<1536xi8>, buffer, buffer)
@@ -301414,6 +302940,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   kernel.launch @v32_moe_w2_cold[%v32_plan_cnt](%v32_t2145, %w515, %w516, %w514, %v32_plan_cold, %v32_t2150) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   kernel.launch @v32_moe_w2_sp4[%v32_plan_cnt](%v32_t2145, %w515, %w516, %w514, %v32_plan_hot, %v32_plan_cnt, %v32_t2150) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
+  kernel.launch @v32_moe_w2_sp5[%v32_plan_cnt](%v32_t2145, %w515, %w516, %w514, %v32_plan_hot, %v32_plan_cnt, %v32_t2150) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
   kernel.launch @v32_moe_w2_hot_wmma[%v32_plan_cnt](%v32_t2145, %w515, %w516, %w514, %v32_plan_hot, %v32_t2150) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   }
   kernel.launch @v32c_moe_mix_norm_round(%v32_t2150, %v32_t2132, %w517, %v32_t2164, %v32_pm) : (buffer, buffer, view<1536xi8>, buffer, buffer)
@@ -301514,6 +303041,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   kernel.launch @v32_moe_w2_cold[%v32_plan_cnt](%v32_t2285, %w549, %w550, %w548, %v32_plan_cold, %v32_t2290) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   kernel.launch @v32_moe_w2_sp4[%v32_plan_cnt](%v32_t2285, %w549, %w550, %w548, %v32_plan_hot, %v32_plan_cnt, %v32_t2290) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
+  kernel.launch @v32_moe_w2_sp5[%v32_plan_cnt](%v32_t2285, %w549, %w550, %w548, %v32_plan_hot, %v32_plan_cnt, %v32_t2290) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
   kernel.launch @v32_moe_w2_hot_wmma[%v32_plan_cnt](%v32_t2285, %w549, %w550, %w548, %v32_plan_hot, %v32_t2290) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   }
   kernel.launch @v32c_moe_mix_norm_round(%v32_t2290, %v32_t2272, %w551, %v32_t2304, %v32_pm) : (buffer, buffer, view<1536xi8>, buffer, buffer)
@@ -301614,6 +303142,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   kernel.launch @v32_moe_w2_cold[%v32_plan_cnt](%v32_t2425, %w583, %w584, %w582, %v32_plan_cold, %v32_t2430) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   kernel.launch @v32_moe_w2_sp4[%v32_plan_cnt](%v32_t2425, %w583, %w584, %w582, %v32_plan_hot, %v32_plan_cnt, %v32_t2430) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
+  kernel.launch @v32_moe_w2_sp5[%v32_plan_cnt](%v32_t2425, %w583, %w584, %w582, %v32_plan_hot, %v32_plan_cnt, %v32_t2430) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
   kernel.launch @v32_moe_w2_hot_wmma[%v32_plan_cnt](%v32_t2425, %w583, %w584, %w582, %v32_plan_hot, %v32_t2430) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   }
   kernel.launch @v32c_moe_mix_norm_round(%v32_t2430, %v32_t2412, %w585, %v32_t2444, %v32_pm) : (buffer, buffer, view<1536xi8>, buffer, buffer)
@@ -301770,6 +303299,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   kernel.launch @v32_moe_w2_cold[%v32_plan_cnt](%v32_t2603, %w625, %w626, %w624, %v32_plan_cold, %v32_t2608) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   kernel.launch @v32_moe_w2_sp4[%v32_plan_cnt](%v32_t2603, %w625, %w626, %w624, %v32_plan_hot, %v32_plan_cnt, %v32_t2608) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
+  kernel.launch @v32_moe_w2_sp5[%v32_plan_cnt](%v32_t2603, %w625, %w626, %w624, %v32_plan_hot, %v32_plan_cnt, %v32_t2608) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
   kernel.launch @v32_moe_w2_hot_wmma[%v32_plan_cnt](%v32_t2603, %w625, %w626, %w624, %v32_plan_hot, %v32_t2608) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   }
   kernel.launch @v32c_moe_mix_norm_round(%v32_t2608, %v32_t2590, %w627, %v32_t2622, %v32_pm) : (buffer, buffer, view<1536xi8>, buffer, buffer)
@@ -301870,6 +303400,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   kernel.launch @v32_moe_w2_cold[%v32_plan_cnt](%v32_t2743, %w659, %w660, %w658, %v32_plan_cold, %v32_t2748) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   kernel.launch @v32_moe_w2_sp4[%v32_plan_cnt](%v32_t2743, %w659, %w660, %w658, %v32_plan_hot, %v32_plan_cnt, %v32_t2748) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
+  kernel.launch @v32_moe_w2_sp5[%v32_plan_cnt](%v32_t2743, %w659, %w660, %w658, %v32_plan_hot, %v32_plan_cnt, %v32_t2748) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
   kernel.launch @v32_moe_w2_hot_wmma[%v32_plan_cnt](%v32_t2743, %w659, %w660, %w658, %v32_plan_hot, %v32_t2748) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   }
   kernel.launch @v32c_moe_mix_norm_round(%v32_t2748, %v32_t2730, %w661, %v32_t2762, %v32_pm) : (buffer, buffer, view<1536xi8>, buffer, buffer)
@@ -301970,6 +303501,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   kernel.launch @v32_moe_w2_cold[%v32_plan_cnt](%v32_t2883, %w693, %w694, %w692, %v32_plan_cold, %v32_t2888) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   kernel.launch @v32_moe_w2_sp4[%v32_plan_cnt](%v32_t2883, %w693, %w694, %w692, %v32_plan_hot, %v32_plan_cnt, %v32_t2888) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
+  kernel.launch @v32_moe_w2_sp5[%v32_plan_cnt](%v32_t2883, %w693, %w694, %w692, %v32_plan_hot, %v32_plan_cnt, %v32_t2888) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
   kernel.launch @v32_moe_w2_hot_wmma[%v32_plan_cnt](%v32_t2883, %w693, %w694, %w692, %v32_plan_hot, %v32_t2888) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   }
   kernel.launch @v32c_moe_mix_norm_round(%v32_t2888, %v32_t2870, %w695, %v32_t2902, %v32_pm) : (buffer, buffer, view<1536xi8>, buffer, buffer)
@@ -302070,6 +303602,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   kernel.launch @v32_moe_w2_cold[%v32_plan_cnt](%v32_t3023, %w727, %w728, %w726, %v32_plan_cold, %v32_t3028) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   kernel.launch @v32_moe_w2_sp4[%v32_plan_cnt](%v32_t3023, %w727, %w728, %w726, %v32_plan_hot, %v32_plan_cnt, %v32_t3028) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
+  kernel.launch @v32_moe_w2_sp5[%v32_plan_cnt](%v32_t3023, %w727, %w728, %w726, %v32_plan_hot, %v32_plan_cnt, %v32_t3028) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
   kernel.launch @v32_moe_w2_hot_wmma[%v32_plan_cnt](%v32_t3023, %w727, %w728, %w726, %v32_plan_hot, %v32_t3028) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   }
   kernel.launch @v32c_moe_mix_norm_round(%v32_t3028, %v32_t3010, %w729, %v32_t3042, %v32_pm) : (buffer, buffer, view<1536xi8>, buffer, buffer)
@@ -302226,6 +303759,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   kernel.launch @v32_moe_w2_cold[%v32_plan_cnt](%v32_t3201, %w769, %w770, %w768, %v32_plan_cold, %v32_t3206) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   kernel.launch @v32_moe_w2_sp4[%v32_plan_cnt](%v32_t3201, %w769, %w770, %w768, %v32_plan_hot, %v32_plan_cnt, %v32_t3206) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
+  kernel.launch @v32_moe_w2_sp5[%v32_plan_cnt](%v32_t3201, %w769, %w770, %w768, %v32_plan_hot, %v32_plan_cnt, %v32_t3206) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
   kernel.launch @v32_moe_w2_hot_wmma[%v32_plan_cnt](%v32_t3201, %w769, %w770, %w768, %v32_plan_hot, %v32_t3206) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   }
   kernel.launch @v32c_moe_mix_norm_round(%v32_t3206, %v32_t3188, %w771, %v32_t3220, %v32_pm) : (buffer, buffer, view<1536xi8>, buffer, buffer)
@@ -302326,6 +303860,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   kernel.launch @v32_moe_w2_cold[%v32_plan_cnt](%v32_t3341, %w803, %w804, %w802, %v32_plan_cold, %v32_t3346) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   kernel.launch @v32_moe_w2_sp4[%v32_plan_cnt](%v32_t3341, %w803, %w804, %w802, %v32_plan_hot, %v32_plan_cnt, %v32_t3346) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
+  kernel.launch @v32_moe_w2_sp5[%v32_plan_cnt](%v32_t3341, %w803, %w804, %w802, %v32_plan_hot, %v32_plan_cnt, %v32_t3346) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
   kernel.launch @v32_moe_w2_hot_wmma[%v32_plan_cnt](%v32_t3341, %w803, %w804, %w802, %v32_plan_hot, %v32_t3346) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   }
   kernel.launch @v32c_moe_mix_norm_round(%v32_t3346, %v32_t3328, %w805, %v32_t3360, %v32_pm) : (buffer, buffer, view<1536xi8>, buffer, buffer)
@@ -302426,6 +303961,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   kernel.launch @v32_moe_w2_cold[%v32_plan_cnt](%v32_t3481, %w837, %w838, %w836, %v32_plan_cold, %v32_t3486) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   kernel.launch @v32_moe_w2_sp4[%v32_plan_cnt](%v32_t3481, %w837, %w838, %w836, %v32_plan_hot, %v32_plan_cnt, %v32_t3486) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
+  kernel.launch @v32_moe_w2_sp5[%v32_plan_cnt](%v32_t3481, %w837, %w838, %w836, %v32_plan_hot, %v32_plan_cnt, %v32_t3486) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
   kernel.launch @v32_moe_w2_hot_wmma[%v32_plan_cnt](%v32_t3481, %w837, %w838, %w836, %v32_plan_hot, %v32_t3486) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   }
   kernel.launch @v32c_moe_mix_norm_round(%v32_t3486, %v32_t3468, %w839, %v32_t3500, %v32_pm) : (buffer, buffer, view<1536xi8>, buffer, buffer)
@@ -302526,6 +304062,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   kernel.launch @v32_moe_w2_cold[%v32_plan_cnt](%v32_t3621, %w871, %w872, %w870, %v32_plan_cold, %v32_t3626) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   kernel.launch @v32_moe_w2_sp4[%v32_plan_cnt](%v32_t3621, %w871, %w872, %w870, %v32_plan_hot, %v32_plan_cnt, %v32_t3626) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
+  kernel.launch @v32_moe_w2_sp5[%v32_plan_cnt](%v32_t3621, %w871, %w872, %w870, %v32_plan_hot, %v32_plan_cnt, %v32_t3626) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
   kernel.launch @v32_moe_w2_hot_wmma[%v32_plan_cnt](%v32_t3621, %w871, %w872, %w870, %v32_plan_hot, %v32_t3626) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   }
   kernel.launch @v32c_moe_mix_norm_round(%v32_t3626, %v32_t3608, %w873, %v32_t3640, %v32_pm) : (buffer, buffer, view<1536xi8>, buffer, buffer)
@@ -302682,6 +304219,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   kernel.launch @v32_moe_w2_cold[%v32_plan_cnt](%v32_t3799, %w913, %w914, %w912, %v32_plan_cold, %v32_t3804) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   kernel.launch @v32_moe_w2_sp4[%v32_plan_cnt](%v32_t3799, %w913, %w914, %w912, %v32_plan_hot, %v32_plan_cnt, %v32_t3804) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
+  kernel.launch @v32_moe_w2_sp5[%v32_plan_cnt](%v32_t3799, %w913, %w914, %w912, %v32_plan_hot, %v32_plan_cnt, %v32_t3804) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
   kernel.launch @v32_moe_w2_hot_wmma[%v32_plan_cnt](%v32_t3799, %w913, %w914, %w912, %v32_plan_hot, %v32_t3804) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   }
   kernel.launch @v32c_moe_mix_norm_round(%v32_t3804, %v32_t3786, %w915, %v32_t3818, %v32_pm) : (buffer, buffer, view<1536xi8>, buffer, buffer)
@@ -302782,6 +304320,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   kernel.launch @v32_moe_w2_cold[%v32_plan_cnt](%v32_t3939, %w947, %w948, %w946, %v32_plan_cold, %v32_t3944) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   kernel.launch @v32_moe_w2_sp4[%v32_plan_cnt](%v32_t3939, %w947, %w948, %w946, %v32_plan_hot, %v32_plan_cnt, %v32_t3944) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
+  kernel.launch @v32_moe_w2_sp5[%v32_plan_cnt](%v32_t3939, %w947, %w948, %w946, %v32_plan_hot, %v32_plan_cnt, %v32_t3944) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
   kernel.launch @v32_moe_w2_hot_wmma[%v32_plan_cnt](%v32_t3939, %w947, %w948, %w946, %v32_plan_hot, %v32_t3944) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   }
   kernel.launch @v32c_moe_mix_norm_round(%v32_t3944, %v32_t3926, %w949, %v32_t3958, %v32_pm) : (buffer, buffer, view<1536xi8>, buffer, buffer)
@@ -302882,6 +304421,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   kernel.launch @v32_moe_w2_cold[%v32_plan_cnt](%v32_t4079, %w981, %w982, %w980, %v32_plan_cold, %v32_t4084) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   kernel.launch @v32_moe_w2_sp4[%v32_plan_cnt](%v32_t4079, %w981, %w982, %w980, %v32_plan_hot, %v32_plan_cnt, %v32_t4084) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
+  kernel.launch @v32_moe_w2_sp5[%v32_plan_cnt](%v32_t4079, %w981, %w982, %w980, %v32_plan_hot, %v32_plan_cnt, %v32_t4084) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
   kernel.launch @v32_moe_w2_hot_wmma[%v32_plan_cnt](%v32_t4079, %w981, %w982, %w980, %v32_plan_hot, %v32_t4084) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   }
   kernel.launch @v32c_moe_mix_norm_round(%v32_t4084, %v32_t4066, %w983, %v32_t4098, %v32_pm) : (buffer, buffer, view<1536xi8>, buffer, buffer)
@@ -303038,6 +304578,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   kernel.launch @v32_moe_w2_cold[%v32_plan_cnt](%v32_t4257, %w1023, %w1024, %w1022, %v32_plan_cold, %v32_t4262) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   kernel.launch @v32_moe_w2_sp4[%v32_plan_cnt](%v32_t4257, %w1023, %w1024, %w1022, %v32_plan_hot, %v32_plan_cnt, %v32_t4262) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
+  kernel.launch @v32_moe_w2_sp5[%v32_plan_cnt](%v32_t4257, %w1023, %w1024, %w1022, %v32_plan_hot, %v32_plan_cnt, %v32_t4262) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
   kernel.launch @v32_moe_w2_hot_wmma[%v32_plan_cnt](%v32_t4257, %w1023, %w1024, %w1022, %v32_plan_hot, %v32_t4262) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   }
   kernel.launch @v32c_moe_mix_norm_round(%v32_t4262, %v32_t4244, %w1025, %v32_t4276, %v32_pm) : (buffer, buffer, view<1536xi8>, buffer, buffer)
@@ -303138,6 +304679,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   command.concurrent {
   kernel.launch @v32_moe_w2_cold[%v32_plan_cnt](%v32_t4397, %w1057, %w1058, %w1056, %v32_plan_cold, %v32_t4402) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   kernel.launch @v32_moe_w2_sp4[%v32_plan_cnt](%v32_t4397, %w1057, %w1058, %w1056, %v32_plan_hot, %v32_plan_cnt, %v32_t4402) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
+  kernel.launch @v32_moe_w2_sp5[%v32_plan_cnt](%v32_t4397, %w1057, %w1058, %w1056, %v32_plan_hot, %v32_plan_cnt, %v32_t4402) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
   kernel.launch @v32_moe_w2_hot_wmma[%v32_plan_cnt](%v32_t4397, %w1057, %w1058, %w1056, %v32_plan_hot, %v32_t4402) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   }
   kernel.launch @v32c_moe_mix_norm_round(%v32_t4402, %v32_t4384, %w1059, %v32_t4416, %v32_pm) : (buffer, buffer, view<1536xi8>, buffer, buffer)
@@ -325292,6 +326834,7 @@ command.def public @llm_mtp_propose() launch(%r0: buffer, %r1: buffer, %r2: buff
   command.concurrent {
   kernel.launch @v16_moe_w2_cold[%p8_plan_cnt](%p8_d31, %mtp7, %mtp8, %mtp6, %p8_plan_cold, %p8_d32) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   kernel.launch @v16_moe_w2_sp4[%p8_plan_cnt](%p8_d31, %mtp7, %mtp8, %mtp6, %p8_plan_hot, %p8_plan_cnt, %p8_d32) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
+  kernel.launch @v16_moe_w2_sp5[%p8_plan_cnt](%p8_d31, %mtp7, %mtp8, %mtp6, %p8_plan_hot, %p8_plan_cnt, %p8_d32) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
   kernel.launch @v16_moe_w2_hot_wmma[%p8_plan_cnt](%p8_d31, %mtp7, %mtp8, %mtp6, %p8_plan_hot, %p8_d32) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   }
   kernel.launch @v8_moe_mix_norm_round(%p8_d32, %p8_d28, %mtp12, %p8_d36) : (buffer, buffer, view<1536xi8>, buffer)
@@ -325436,6 +326979,7 @@ command.def public @llm_mtp_propose() launch(%r0: buffer, %r1: buffer, %r2: buff
   command.concurrent {
   kernel.launch @v16_moe_w2_cold[%p16_plan_cnt](%p16_d31, %mtp7, %mtp8, %mtp6, %p16_plan_cold, %p16_d32) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   kernel.launch @v16_moe_w2_sp4[%p16_plan_cnt](%p16_d31, %mtp7, %mtp8, %mtp6, %p16_plan_hot, %p16_plan_cnt, %p16_d32) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
+  kernel.launch @v16_moe_w2_sp5[%p16_plan_cnt](%p16_d31, %mtp7, %mtp8, %mtp6, %p16_plan_hot, %p16_plan_cnt, %p16_d32) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer, buffer)
   kernel.launch @v16_moe_w2_hot_wmma[%p16_plan_cnt](%p16_d31, %mtp7, %mtp8, %mtp6, %p16_plan_hot, %p16_d32) : [buffer](buffer, view<805306368xi8>, view<50331648xi8>, view<50333696xi8>, buffer, buffer)
   }
   kernel.launch @v16c_moe_mix_norm_round(%p16_d32, %p16_d28, %mtp12, %p16_d36, %p16_pm) : (buffer, buffer, view<1536xi8>, buffer, buffer)
