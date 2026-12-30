@@ -233765,7 +233765,6 @@ kernel.def target(@qt_km_dec_w32) export("v16_moe_route_dedup") @v16_moe_route_d
   %z32 = scalar.constant 0 : i32
   %neg1 = scalar.constant -1 : i32
   %sh4 = scalar.constant 4 : i32
-  %dst_all = buffer.view %plan_all[%o] : buffer -> view<160x18xi32>
   %dst_cold = buffer.view %plan_cold[%o] : buffer -> view<160x8xi32>
   %dst_hot = buffer.view %plan_hot[%o] : buffer -> view<40x18xi32>
   %dst_cnt = buffer.view %plan_cnt[%o] : buffer -> view<4xi32>
@@ -233782,8 +233781,6 @@ kernel.def target(@qt_km_dec_w32) export("v16_moe_route_dedup") @v16_moe_route_d
   %in_ids = index.cmp ult, %e, %cMaxU : index
   scf.if %in_ids {
     %ei = index.assume %e [range(%e, 0, 159)] : index
-    view.store %neg1, %dst_all[%ei, 0] : i32, view<160x18xi32>
-    view.store %z32, %dst_all[%ei, 1] : i32, view<160x18xi32>
     view.store %neg1, %dst_cold[%ei, 0] : i32, view<160x8xi32>
     view.store %z32, %dst_cold[%ei, 1] : i32, view<160x8xi32>
   }
@@ -234363,8 +234360,6 @@ kernel.def target(@qt_km_dec_w32) export("v16_moe_route_dedup") @v16_moe_route_d
     %u_all32 = scf.select %is_b0, %pre_b0, %u_12 : i32
     %u_all_r = index.cast %u_all32 : i32 to index
     %u_all = index.assume %u_all_r [range(%u_all_r, 0, 159)] : index
-    view.store %e32, %dst_all[%u_all, 0] : i32, view<160x18xi32>
-    view.store %cnt, %dst_all[%u_all, 1] : i32, view<160x18xi32>
     // Partitioned W2 plan index (hot: cnt>=4 -> 0..39; cold: cnt=2..3 then cnt=1 -> 0..159).
     %pre_hw_pk, %tot_h_pk = scf.for %wh = [%c0 to %c16_w step %c1](%acc_hpre = %z32 : i32, %acc_htot = %z32 : i32) -> (i32, i32) unroll {
       %whb = index.assume %wh [range(%wh, 0, 15)] : index
@@ -234419,7 +234414,6 @@ kernel.def target(@qt_km_dec_w32) export("v16_moe_route_dedup") @v16_moe_route_d
         %pk_0 = scalar.ori %tsh_0, %s32_0 : i32
         %cr_0 = index.add %j0, %c2 : index
         %col_0 = index.assume %cr_0 [range(%cr_0, 2, 17)] : index
-        view.store %pk_0, %dst_all[%u_all, %col_0] : i32, view<160x18xi32>
         scf.if %is_b0 {
           view.store %pk_0, %dst_hot[%u_hot, %col_0] : i32, view<40x18xi32>
         } else {
@@ -234444,7 +234438,6 @@ kernel.def target(@qt_km_dec_w32) export("v16_moe_route_dedup") @v16_moe_route_d
         %pk_1 = scalar.ori %tsh_1, %s32_1 : i32
         %cr_1 = index.add %jn_0, %c2 : index
         %col_1 = index.assume %cr_1 [range(%cr_1, 2, 17)] : index
-        view.store %pk_1, %dst_all[%u_all, %col_1] : i32, view<160x18xi32>
         scf.if %is_b0 {
           view.store %pk_1, %dst_hot[%u_hot, %col_1] : i32, view<40x18xi32>
         } else {
@@ -234469,7 +234462,6 @@ kernel.def target(@qt_km_dec_w32) export("v16_moe_route_dedup") @v16_moe_route_d
         %pk_2 = scalar.ori %tsh_2, %s32_2 : i32
         %cr_2 = index.add %jn_1, %c2 : index
         %col_2 = index.assume %cr_2 [range(%cr_2, 2, 17)] : index
-        view.store %pk_2, %dst_all[%u_all, %col_2] : i32, view<160x18xi32>
         scf.if %is_b0 {
           view.store %pk_2, %dst_hot[%u_hot, %col_2] : i32, view<40x18xi32>
         } else {
@@ -234494,7 +234486,6 @@ kernel.def target(@qt_km_dec_w32) export("v16_moe_route_dedup") @v16_moe_route_d
         %pk_3 = scalar.ori %tsh_3, %s32_3 : i32
         %cr_3 = index.add %jn_2, %c2 : index
         %col_3 = index.assume %cr_3 [range(%cr_3, 2, 17)] : index
-        view.store %pk_3, %dst_all[%u_all, %col_3] : i32, view<160x18xi32>
         scf.if %is_b0 {
           view.store %pk_3, %dst_hot[%u_hot, %col_3] : i32, view<40x18xi32>
         } else {
@@ -274685,7 +274676,6 @@ kernel.def target(@qt_km_dec_w32) export("v32_moe_route_dedup") @v32_moe_route_d
   %z32 = scalar.constant 0 : i32
   %neg1 = scalar.constant -1 : i32
   %sh4 = scalar.constant 4 : i32
-  %dst_all = buffer.view %plan_all[%o] : buffer -> view<320x34xi32>
   %dst_cold = buffer.view %plan_cold[%o] : buffer -> view<320x8xi32>
   %dst_hot = buffer.view %plan_hot[%o] : buffer -> view<80x34xi32>
   %dst_cnt = buffer.view %plan_cnt[%o] : buffer -> view<4xi32>
@@ -274702,8 +274692,6 @@ kernel.def target(@qt_km_dec_w32) export("v32_moe_route_dedup") @v32_moe_route_d
   %in_ids = index.cmp ult, %e, %cMaxU : index
   scf.if %in_ids {
     %ei = index.assume %e [range(%e, 0, 319)] : index
-    view.store %neg1, %dst_all[%ei, 0] : i32, view<320x34xi32>
-    view.store %z32, %dst_all[%ei, 1] : i32, view<320x34xi32>
     view.store %neg1, %dst_cold[%ei, 0] : i32, view<320x8xi32>
     view.store %z32, %dst_cold[%ei, 1] : i32, view<320x8xi32>
   }
@@ -275288,8 +275276,6 @@ kernel.def target(@qt_km_dec_w32) export("v32_moe_route_dedup") @v32_moe_route_d
     %u_all32 = scf.select %is_b0, %pre_b0, %u_12 : i32
     %u_all_r = index.cast %u_all32 : i32 to index
     %u_all = index.assume %u_all_r [range(%u_all_r, 0, 319)] : index
-    view.store %e32, %dst_all[%u_all, 0] : i32, view<320x34xi32>
-    view.store %cnt, %dst_all[%u_all, 1] : i32, view<320x34xi32>
     // Partitioned W2 plan index (hot: cnt>=4 -> 0..39; cold: cnt=2..3 then cnt=1 -> 0..159).
     %pre_hw_pk, %tot_h_pk = scf.for %wh = [%c0 to %c16_w step %c1](%acc_hpre = %z32 : i32, %acc_htot = %z32 : i32) -> (i32, i32) unroll {
       %whb = index.assume %wh [range(%wh, 0, 15)] : index
@@ -275344,7 +275330,6 @@ kernel.def target(@qt_km_dec_w32) export("v32_moe_route_dedup") @v32_moe_route_d
         %pk_0 = scalar.ori %tsh_0, %s32_0 : i32
         %cr_0 = index.add %j0, %c2 : index
         %col_0 = index.assume %cr_0 [range(%cr_0, 2, 33)] : index
-        view.store %pk_0, %dst_all[%u_all, %col_0] : i32, view<320x34xi32>
         scf.if %is_b0 {
           view.store %pk_0, %dst_hot[%u_hot, %col_0] : i32, view<80x34xi32>
         } else {
@@ -275369,7 +275354,6 @@ kernel.def target(@qt_km_dec_w32) export("v32_moe_route_dedup") @v32_moe_route_d
         %pk_1 = scalar.ori %tsh_1, %s32_1 : i32
         %cr_1 = index.add %jn_0, %c2 : index
         %col_1 = index.assume %cr_1 [range(%cr_1, 2, 33)] : index
-        view.store %pk_1, %dst_all[%u_all, %col_1] : i32, view<320x34xi32>
         scf.if %is_b0 {
           view.store %pk_1, %dst_hot[%u_hot, %col_1] : i32, view<80x34xi32>
         } else {
@@ -275394,7 +275378,6 @@ kernel.def target(@qt_km_dec_w32) export("v32_moe_route_dedup") @v32_moe_route_d
         %pk_2 = scalar.ori %tsh_2, %s32_2 : i32
         %cr_2 = index.add %jn_1, %c2 : index
         %col_2 = index.assume %cr_2 [range(%cr_2, 2, 33)] : index
-        view.store %pk_2, %dst_all[%u_all, %col_2] : i32, view<320x34xi32>
         scf.if %is_b0 {
           view.store %pk_2, %dst_hot[%u_hot, %col_2] : i32, view<80x34xi32>
         } else {
@@ -275419,7 +275402,6 @@ kernel.def target(@qt_km_dec_w32) export("v32_moe_route_dedup") @v32_moe_route_d
         %pk_3 = scalar.ori %tsh_3, %s32_3 : i32
         %cr_3 = index.add %jn_2, %c2 : index
         %col_3 = index.assume %cr_3 [range(%cr_3, 2, 33)] : index
-        view.store %pk_3, %dst_all[%u_all, %col_3] : i32, view<320x34xi32>
         scf.if %is_b0 {
           view.store %pk_3, %dst_hot[%u_hot, %col_3] : i32, view<80x34xi32>
         } else {
@@ -283251,9 +283233,9 @@ kernel.def target(@qt_km_pf_w32) export("v16_moe_w1_hot_wmma") @v16_moe_w1_hot_w
   %s2b_oflg = index.constant 50331648 : offset
   %s_flg = buffer.view %scales[%s2b_oflg] : buffer -> view<512xi32>
   %y = buffer.view %output[%o] : buffer -> view<16x10x4096xbf16>
-  %sm_b = index.constant 2048 : offset
+  %sm_b = index.constant 4096 : offset
   %sm = buffer.alloca<workgroup> align(16) %sm_b : buffer
-  %lds = buffer.view %sm[%o] : buffer -> view<2x4x16x8xbf16>
+  %lds = buffer.view %sm[%o] : buffer -> view<4x4x16x8xbf16>
   %pk_b = index.constant 64 : offset
   %sm_pk = buffer.alloca<workgroup> align(16) %pk_b : buffer
   %lds_pk = buffer.view %sm_pk[%o] : buffer -> view<16xi32>
@@ -283431,35 +283413,11 @@ kernel.def target(@qt_km_pf_w32) export("v16_moe_w1_hot_wmma") @v16_moe_w1_hot_w
           %b23_p16_k0 = vector.concat<0> %b2_p16_k0, %b3_p16_k0 : vector<8xbf16>, vector<8xbf16> -> vector<16xbf16>
           %e0_p16_k0, %o0_p16_k0 = vector.deinterleave<0> %b01_p16_k0 : vector<16xbf16> -> vector<8xbf16>, vector<8xbf16>
           %e1_p16_k0, %o1_p16_k0 = vector.deinterleave<0> %b23_p16_k0 : vector<16xbf16> -> vector<8xbf16>, vector<8xbf16>
-          vector.store %e0_p16_k0, %lds[0, 0, %tid_m, 0] : vector<8xbf16>, view<2x4x16x8xbf16>
-          vector.store %e1_p16_k0, %lds[0, 1, %tid_m, 0] : vector<8xbf16>, view<2x4x16x8xbf16>
-          vector.store %o0_p16_k0, %lds[0, 2, %tid_m, 0] : vector<8xbf16>, view<2x4x16x8xbf16>
-          vector.store %o1_p16_k0, %lds[0, 3, %tid_m, 0] : vector<8xbf16>, view<2x4x16x8xbf16>
+          vector.store %e0_p16_k0, %lds[0, 0, %tid_m, 0] : vector<8xbf16>, view<4x4x16x8xbf16>
+          vector.store %e1_p16_k0, %lds[0, 1, %tid_m, 0] : vector<8xbf16>, view<4x4x16x8xbf16>
+          vector.store %o0_p16_k0, %lds[0, 2, %tid_m, 0] : vector<8xbf16>, view<4x4x16x8xbf16>
+          vector.store %o1_p16_k0, %lds[0, 3, %tid_m, 0] : vector<8xbf16>, view<4x4x16x8xbf16>
         }
-        %bf0_p16_k0, %bf1_p16_k0 = func.call @pp_moe_decode32(%q_k0_p16, %u_k0_p16) : (vector<16xi8>, i32) -> (vector<16xbf16>, vector<16xbf16>)
-        kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
-        %peer0_p16_k0, %_up0_p16_k0 = kernel.subgroup.shuffle<xor> %bf0_p16_k0, %shuf_xor, %shuf_w : vector<16xbf16>, i32, i32
-        %bv0_0_p16_k0 = scf.select %is_lo_half, %bf0_p16_k0, %peer0_p16_k0 : vector<16xbf16>
-        %bv0_1_p16_k0 = scf.select %is_lo_half, %peer0_p16_k0, %bf0_p16_k0 : vector<16xbf16>
-        %rhs0_0_p16_k0 = vector.fragment<rhs> %bv0_0_p16_k0 shape [%c16, %c16] : vector<16xbf16>
-        %rhs0_1_p16_k0 = vector.fragment<rhs> %bv0_1_p16_k0 shape [%c16, %c16] : vector<16xbf16>
-        %peer1_p16_k0, %_up1_p16_k0 = kernel.subgroup.shuffle<xor> %bf1_p16_k0, %shuf_xor, %shuf_w : vector<16xbf16>, i32, i32
-        %bv1_0_p16_k0 = scf.select %is_lo_half, %bf1_p16_k0, %peer1_p16_k0 : vector<16xbf16>
-        %bv1_1_p16_k0 = scf.select %is_lo_half, %peer1_p16_k0, %bf1_p16_k0 : vector<16xbf16>
-        %rhs1_0_p16_k0 = vector.fragment<rhs> %bv1_0_p16_k0 shape [%c16, %c16] : vector<16xbf16>
-        %rhs1_1_p16_k0 = vector.fragment<rhs> %bv1_1_p16_k0 shape [%c16, %c16] : vector<16xbf16>
-        %av0p0_0_p16_k0 = vector.load %lds[0, 0, %ar0_p16, 0] : view<2x4x16x8xbf16> -> vector<8xbf16>
-        %av0p1_0_p16_k0 = vector.load %lds[0, 1, %ar0_p16, 0] : view<2x4x16x8xbf16> -> vector<8xbf16>
-        %av0_0_p16_k0 = vector.concat<0> %av0p0_0_p16_k0, %av0p1_0_p16_k0 : vector<8xbf16>, vector<8xbf16> -> vector<16xbf16>
-        %lhs0_0_p16_k0 = vector.fragment<lhs> %av0_0_p16_k0 shape [%c16, %c16] : vector<16xbf16>
-        %mid0_0_p16_k0 = vector.mma %lhs0_0_p16_k0, %rhs0_0_p16_k0, %acc0_0 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
-        %mid1_0_p16_k0 = vector.mma %lhs0_0_p16_k0, %rhs0_1_p16_k0, %acc0_1 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
-        %av1p0_0_p16_k0 = vector.load %lds[0, 2, %ar0_p16, 0] : view<2x4x16x8xbf16> -> vector<8xbf16>
-        %av1p1_0_p16_k0 = vector.load %lds[0, 3, %ar0_p16, 0] : view<2x4x16x8xbf16> -> vector<8xbf16>
-        %av1_0_p16_k0 = vector.concat<0> %av1p0_0_p16_k0, %av1p1_0_p16_k0 : vector<8xbf16>, vector<8xbf16> -> vector<16xbf16>
-        %lhs1_0_p16_k0 = vector.fragment<lhs> %av1_0_p16_k0 shape [%c16, %c16] : vector<16xbf16>
-        %nxt0_0_p16_k0 = vector.mma %lhs1_0_p16_k0, %rhs1_0_p16_k0, %mid0_0_p16_k0 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
-        %nxt1_0_p16_k0 = vector.mma %lhs1_0_p16_k0, %rhs1_1_p16_k0, %mid1_0_p16_k0 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
         scf.if %valid_tok {
           %f0_p16_k1 = vector.load %x[%tok_my, %j_k1_p16, 0, 0] : view<16x24x4x8xf32> -> vector<8xf32>
           %f1_p16_k1 = vector.load %x[%tok_my, %j_k1_p16, 1, 0] : view<16x24x4x8xf32> -> vector<8xf32>
@@ -283473,35 +283431,11 @@ kernel.def target(@qt_km_pf_w32) export("v16_moe_w1_hot_wmma") @v16_moe_w1_hot_w
           %b23_p16_k1 = vector.concat<0> %b2_p16_k1, %b3_p16_k1 : vector<8xbf16>, vector<8xbf16> -> vector<16xbf16>
           %e0_p16_k1, %o0_p16_k1 = vector.deinterleave<0> %b01_p16_k1 : vector<16xbf16> -> vector<8xbf16>, vector<8xbf16>
           %e1_p16_k1, %o1_p16_k1 = vector.deinterleave<0> %b23_p16_k1 : vector<16xbf16> -> vector<8xbf16>, vector<8xbf16>
-          vector.store %e0_p16_k1, %lds[1, 0, %tid_m, 0] : vector<8xbf16>, view<2x4x16x8xbf16>
-          vector.store %e1_p16_k1, %lds[1, 1, %tid_m, 0] : vector<8xbf16>, view<2x4x16x8xbf16>
-          vector.store %o0_p16_k1, %lds[1, 2, %tid_m, 0] : vector<8xbf16>, view<2x4x16x8xbf16>
-          vector.store %o1_p16_k1, %lds[1, 3, %tid_m, 0] : vector<8xbf16>, view<2x4x16x8xbf16>
+          vector.store %e0_p16_k1, %lds[1, 0, %tid_m, 0] : vector<8xbf16>, view<4x4x16x8xbf16>
+          vector.store %e1_p16_k1, %lds[1, 1, %tid_m, 0] : vector<8xbf16>, view<4x4x16x8xbf16>
+          vector.store %o0_p16_k1, %lds[1, 2, %tid_m, 0] : vector<8xbf16>, view<4x4x16x8xbf16>
+          vector.store %o1_p16_k1, %lds[1, 3, %tid_m, 0] : vector<8xbf16>, view<4x4x16x8xbf16>
         }
-        %bf0_p16_k1, %bf1_p16_k1 = func.call @pp_moe_decode32(%q_k1_p16, %u_k1_p16) : (vector<16xi8>, i32) -> (vector<16xbf16>, vector<16xbf16>)
-        kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
-        %peer0_p16_k1, %_up0_p16_k1 = kernel.subgroup.shuffle<xor> %bf0_p16_k1, %shuf_xor, %shuf_w : vector<16xbf16>, i32, i32
-        %bv0_0_p16_k1 = scf.select %is_lo_half, %bf0_p16_k1, %peer0_p16_k1 : vector<16xbf16>
-        %bv0_1_p16_k1 = scf.select %is_lo_half, %peer0_p16_k1, %bf0_p16_k1 : vector<16xbf16>
-        %rhs0_0_p16_k1 = vector.fragment<rhs> %bv0_0_p16_k1 shape [%c16, %c16] : vector<16xbf16>
-        %rhs0_1_p16_k1 = vector.fragment<rhs> %bv0_1_p16_k1 shape [%c16, %c16] : vector<16xbf16>
-        %peer1_p16_k1, %_up1_p16_k1 = kernel.subgroup.shuffle<xor> %bf1_p16_k1, %shuf_xor, %shuf_w : vector<16xbf16>, i32, i32
-        %bv1_0_p16_k1 = scf.select %is_lo_half, %bf1_p16_k1, %peer1_p16_k1 : vector<16xbf16>
-        %bv1_1_p16_k1 = scf.select %is_lo_half, %peer1_p16_k1, %bf1_p16_k1 : vector<16xbf16>
-        %rhs1_0_p16_k1 = vector.fragment<rhs> %bv1_0_p16_k1 shape [%c16, %c16] : vector<16xbf16>
-        %rhs1_1_p16_k1 = vector.fragment<rhs> %bv1_1_p16_k1 shape [%c16, %c16] : vector<16xbf16>
-        %av0p0_0_p16_k1 = vector.load %lds[1, 0, %ar0_p16, 0] : view<2x4x16x8xbf16> -> vector<8xbf16>
-        %av0p1_0_p16_k1 = vector.load %lds[1, 1, %ar0_p16, 0] : view<2x4x16x8xbf16> -> vector<8xbf16>
-        %av0_0_p16_k1 = vector.concat<0> %av0p0_0_p16_k1, %av0p1_0_p16_k1 : vector<8xbf16>, vector<8xbf16> -> vector<16xbf16>
-        %lhs0_0_p16_k1 = vector.fragment<lhs> %av0_0_p16_k1 shape [%c16, %c16] : vector<16xbf16>
-        %mid0_0_p16_k1 = vector.mma %lhs0_0_p16_k1, %rhs0_0_p16_k1, %nxt0_0_p16_k0 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
-        %mid1_0_p16_k1 = vector.mma %lhs0_0_p16_k1, %rhs0_1_p16_k1, %nxt1_0_p16_k0 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
-        %av1p0_0_p16_k1 = vector.load %lds[1, 2, %ar0_p16, 0] : view<2x4x16x8xbf16> -> vector<8xbf16>
-        %av1p1_0_p16_k1 = vector.load %lds[1, 3, %ar0_p16, 0] : view<2x4x16x8xbf16> -> vector<8xbf16>
-        %av1_0_p16_k1 = vector.concat<0> %av1p0_0_p16_k1, %av1p1_0_p16_k1 : vector<8xbf16>, vector<8xbf16> -> vector<16xbf16>
-        %lhs1_0_p16_k1 = vector.fragment<lhs> %av1_0_p16_k1 shape [%c16, %c16] : vector<16xbf16>
-        %nxt0_0_p16_k1 = vector.mma %lhs1_0_p16_k1, %rhs1_0_p16_k1, %mid0_0_p16_k1 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
-        %nxt1_0_p16_k1 = vector.mma %lhs1_0_p16_k1, %rhs1_1_p16_k1, %mid1_0_p16_k1 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
         scf.if %valid_tok {
           %f0_p16_k2 = vector.load %x[%tok_my, %j_k2_p16, 0, 0] : view<16x24x4x8xf32> -> vector<8xf32>
           %f1_p16_k2 = vector.load %x[%tok_my, %j_k2_p16, 1, 0] : view<16x24x4x8xf32> -> vector<8xf32>
@@ -283515,35 +283449,11 @@ kernel.def target(@qt_km_pf_w32) export("v16_moe_w1_hot_wmma") @v16_moe_w1_hot_w
           %b23_p16_k2 = vector.concat<0> %b2_p16_k2, %b3_p16_k2 : vector<8xbf16>, vector<8xbf16> -> vector<16xbf16>
           %e0_p16_k2, %o0_p16_k2 = vector.deinterleave<0> %b01_p16_k2 : vector<16xbf16> -> vector<8xbf16>, vector<8xbf16>
           %e1_p16_k2, %o1_p16_k2 = vector.deinterleave<0> %b23_p16_k2 : vector<16xbf16> -> vector<8xbf16>, vector<8xbf16>
-          vector.store %e0_p16_k2, %lds[0, 0, %tid_m, 0] : vector<8xbf16>, view<2x4x16x8xbf16>
-          vector.store %e1_p16_k2, %lds[0, 1, %tid_m, 0] : vector<8xbf16>, view<2x4x16x8xbf16>
-          vector.store %o0_p16_k2, %lds[0, 2, %tid_m, 0] : vector<8xbf16>, view<2x4x16x8xbf16>
-          vector.store %o1_p16_k2, %lds[0, 3, %tid_m, 0] : vector<8xbf16>, view<2x4x16x8xbf16>
+          vector.store %e0_p16_k2, %lds[2, 0, %tid_m, 0] : vector<8xbf16>, view<4x4x16x8xbf16>
+          vector.store %e1_p16_k2, %lds[2, 1, %tid_m, 0] : vector<8xbf16>, view<4x4x16x8xbf16>
+          vector.store %o0_p16_k2, %lds[2, 2, %tid_m, 0] : vector<8xbf16>, view<4x4x16x8xbf16>
+          vector.store %o1_p16_k2, %lds[2, 3, %tid_m, 0] : vector<8xbf16>, view<4x4x16x8xbf16>
         }
-        %bf0_p16_k2, %bf1_p16_k2 = func.call @pp_moe_decode32(%q_k2_p16, %u_k2_p16) : (vector<16xi8>, i32) -> (vector<16xbf16>, vector<16xbf16>)
-        kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
-        %peer0_p16_k2, %_up0_p16_k2 = kernel.subgroup.shuffle<xor> %bf0_p16_k2, %shuf_xor, %shuf_w : vector<16xbf16>, i32, i32
-        %bv0_0_p16_k2 = scf.select %is_lo_half, %bf0_p16_k2, %peer0_p16_k2 : vector<16xbf16>
-        %bv0_1_p16_k2 = scf.select %is_lo_half, %peer0_p16_k2, %bf0_p16_k2 : vector<16xbf16>
-        %rhs0_0_p16_k2 = vector.fragment<rhs> %bv0_0_p16_k2 shape [%c16, %c16] : vector<16xbf16>
-        %rhs0_1_p16_k2 = vector.fragment<rhs> %bv0_1_p16_k2 shape [%c16, %c16] : vector<16xbf16>
-        %peer1_p16_k2, %_up1_p16_k2 = kernel.subgroup.shuffle<xor> %bf1_p16_k2, %shuf_xor, %shuf_w : vector<16xbf16>, i32, i32
-        %bv1_0_p16_k2 = scf.select %is_lo_half, %bf1_p16_k2, %peer1_p16_k2 : vector<16xbf16>
-        %bv1_1_p16_k2 = scf.select %is_lo_half, %peer1_p16_k2, %bf1_p16_k2 : vector<16xbf16>
-        %rhs1_0_p16_k2 = vector.fragment<rhs> %bv1_0_p16_k2 shape [%c16, %c16] : vector<16xbf16>
-        %rhs1_1_p16_k2 = vector.fragment<rhs> %bv1_1_p16_k2 shape [%c16, %c16] : vector<16xbf16>
-        %av0p0_0_p16_k2 = vector.load %lds[0, 0, %ar0_p16, 0] : view<2x4x16x8xbf16> -> vector<8xbf16>
-        %av0p1_0_p16_k2 = vector.load %lds[0, 1, %ar0_p16, 0] : view<2x4x16x8xbf16> -> vector<8xbf16>
-        %av0_0_p16_k2 = vector.concat<0> %av0p0_0_p16_k2, %av0p1_0_p16_k2 : vector<8xbf16>, vector<8xbf16> -> vector<16xbf16>
-        %lhs0_0_p16_k2 = vector.fragment<lhs> %av0_0_p16_k2 shape [%c16, %c16] : vector<16xbf16>
-        %mid0_0_p16_k2 = vector.mma %lhs0_0_p16_k2, %rhs0_0_p16_k2, %nxt0_0_p16_k1 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
-        %mid1_0_p16_k2 = vector.mma %lhs0_0_p16_k2, %rhs0_1_p16_k2, %nxt1_0_p16_k1 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
-        %av1p0_0_p16_k2 = vector.load %lds[0, 2, %ar0_p16, 0] : view<2x4x16x8xbf16> -> vector<8xbf16>
-        %av1p1_0_p16_k2 = vector.load %lds[0, 3, %ar0_p16, 0] : view<2x4x16x8xbf16> -> vector<8xbf16>
-        %av1_0_p16_k2 = vector.concat<0> %av1p0_0_p16_k2, %av1p1_0_p16_k2 : vector<8xbf16>, vector<8xbf16> -> vector<16xbf16>
-        %lhs1_0_p16_k2 = vector.fragment<lhs> %av1_0_p16_k2 shape [%c16, %c16] : vector<16xbf16>
-        %nxt0_0_p16_k2 = vector.mma %lhs1_0_p16_k2, %rhs1_0_p16_k2, %mid0_0_p16_k2 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
-        %nxt1_0_p16_k2 = vector.mma %lhs1_0_p16_k2, %rhs1_1_p16_k2, %mid1_0_p16_k2 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
         scf.if %valid_tok {
           %f0_p16_k3 = vector.load %x[%tok_my, %j_k3_p16, 0, 0] : view<16x24x4x8xf32> -> vector<8xf32>
           %f1_p16_k3 = vector.load %x[%tok_my, %j_k3_p16, 1, 0] : view<16x24x4x8xf32> -> vector<8xf32>
@@ -283557,13 +283467,82 @@ kernel.def target(@qt_km_pf_w32) export("v16_moe_w1_hot_wmma") @v16_moe_w1_hot_w
           %b23_p16_k3 = vector.concat<0> %b2_p16_k3, %b3_p16_k3 : vector<8xbf16>, vector<8xbf16> -> vector<16xbf16>
           %e0_p16_k3, %o0_p16_k3 = vector.deinterleave<0> %b01_p16_k3 : vector<16xbf16> -> vector<8xbf16>, vector<8xbf16>
           %e1_p16_k3, %o1_p16_k3 = vector.deinterleave<0> %b23_p16_k3 : vector<16xbf16> -> vector<8xbf16>, vector<8xbf16>
-          vector.store %e0_p16_k3, %lds[1, 0, %tid_m, 0] : vector<8xbf16>, view<2x4x16x8xbf16>
-          vector.store %e1_p16_k3, %lds[1, 1, %tid_m, 0] : vector<8xbf16>, view<2x4x16x8xbf16>
-          vector.store %o0_p16_k3, %lds[1, 2, %tid_m, 0] : vector<8xbf16>, view<2x4x16x8xbf16>
-          vector.store %o1_p16_k3, %lds[1, 3, %tid_m, 0] : vector<8xbf16>, view<2x4x16x8xbf16>
+          vector.store %e0_p16_k3, %lds[3, 0, %tid_m, 0] : vector<8xbf16>, view<4x4x16x8xbf16>
+          vector.store %e1_p16_k3, %lds[3, 1, %tid_m, 0] : vector<8xbf16>, view<4x4x16x8xbf16>
+          vector.store %o0_p16_k3, %lds[3, 2, %tid_m, 0] : vector<8xbf16>, view<4x4x16x8xbf16>
+          vector.store %o1_p16_k3, %lds[3, 3, %tid_m, 0] : vector<8xbf16>, view<4x4x16x8xbf16>
         }
-        %bf0_p16_k3, %bf1_p16_k3 = func.call @pp_moe_decode32(%q_k3_p16, %u_k3_p16) : (vector<16xi8>, i32) -> (vector<16xbf16>, vector<16xbf16>)
         kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
+        %bf0_p16_k0, %bf1_p16_k0 = func.call @pp_moe_decode32(%q_k0_p16, %u_k0_p16) : (vector<16xi8>, i32) -> (vector<16xbf16>, vector<16xbf16>)
+        %peer0_p16_k0, %_up0_p16_k0 = kernel.subgroup.shuffle<xor> %bf0_p16_k0, %shuf_xor, %shuf_w : vector<16xbf16>, i32, i32
+        %bv0_0_p16_k0 = scf.select %is_lo_half, %bf0_p16_k0, %peer0_p16_k0 : vector<16xbf16>
+        %bv0_1_p16_k0 = scf.select %is_lo_half, %peer0_p16_k0, %bf0_p16_k0 : vector<16xbf16>
+        %rhs0_0_p16_k0 = vector.fragment<rhs> %bv0_0_p16_k0 shape [%c16, %c16] : vector<16xbf16>
+        %rhs0_1_p16_k0 = vector.fragment<rhs> %bv0_1_p16_k0 shape [%c16, %c16] : vector<16xbf16>
+        %peer1_p16_k0, %_up1_p16_k0 = kernel.subgroup.shuffle<xor> %bf1_p16_k0, %shuf_xor, %shuf_w : vector<16xbf16>, i32, i32
+        %bv1_0_p16_k0 = scf.select %is_lo_half, %bf1_p16_k0, %peer1_p16_k0 : vector<16xbf16>
+        %bv1_1_p16_k0 = scf.select %is_lo_half, %peer1_p16_k0, %bf1_p16_k0 : vector<16xbf16>
+        %rhs1_0_p16_k0 = vector.fragment<rhs> %bv1_0_p16_k0 shape [%c16, %c16] : vector<16xbf16>
+        %rhs1_1_p16_k0 = vector.fragment<rhs> %bv1_1_p16_k0 shape [%c16, %c16] : vector<16xbf16>
+        %av0p0_0_p16_k0 = vector.load %lds[0, 0, %ar0_p16, 0] : view<4x4x16x8xbf16> -> vector<8xbf16>
+        %av0p1_0_p16_k0 = vector.load %lds[0, 1, %ar0_p16, 0] : view<4x4x16x8xbf16> -> vector<8xbf16>
+        %av0_0_p16_k0 = vector.concat<0> %av0p0_0_p16_k0, %av0p1_0_p16_k0 : vector<8xbf16>, vector<8xbf16> -> vector<16xbf16>
+        %lhs0_0_p16_k0 = vector.fragment<lhs> %av0_0_p16_k0 shape [%c16, %c16] : vector<16xbf16>
+        %mid0_0_p16_k0 = vector.mma %lhs0_0_p16_k0, %rhs0_0_p16_k0, %acc0_0 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+        %mid1_0_p16_k0 = vector.mma %lhs0_0_p16_k0, %rhs0_1_p16_k0, %acc0_1 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+        %av1p0_0_p16_k0 = vector.load %lds[0, 2, %ar0_p16, 0] : view<4x4x16x8xbf16> -> vector<8xbf16>
+        %av1p1_0_p16_k0 = vector.load %lds[0, 3, %ar0_p16, 0] : view<4x4x16x8xbf16> -> vector<8xbf16>
+        %av1_0_p16_k0 = vector.concat<0> %av1p0_0_p16_k0, %av1p1_0_p16_k0 : vector<8xbf16>, vector<8xbf16> -> vector<16xbf16>
+        %lhs1_0_p16_k0 = vector.fragment<lhs> %av1_0_p16_k0 shape [%c16, %c16] : vector<16xbf16>
+        %nxt0_0_p16_k0 = vector.mma %lhs1_0_p16_k0, %rhs1_0_p16_k0, %mid0_0_p16_k0 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+        %nxt1_0_p16_k0 = vector.mma %lhs1_0_p16_k0, %rhs1_1_p16_k0, %mid1_0_p16_k0 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+        %bf0_p16_k1, %bf1_p16_k1 = func.call @pp_moe_decode32(%q_k1_p16, %u_k1_p16) : (vector<16xi8>, i32) -> (vector<16xbf16>, vector<16xbf16>)
+        %peer0_p16_k1, %_up0_p16_k1 = kernel.subgroup.shuffle<xor> %bf0_p16_k1, %shuf_xor, %shuf_w : vector<16xbf16>, i32, i32
+        %bv0_0_p16_k1 = scf.select %is_lo_half, %bf0_p16_k1, %peer0_p16_k1 : vector<16xbf16>
+        %bv0_1_p16_k1 = scf.select %is_lo_half, %peer0_p16_k1, %bf0_p16_k1 : vector<16xbf16>
+        %rhs0_0_p16_k1 = vector.fragment<rhs> %bv0_0_p16_k1 shape [%c16, %c16] : vector<16xbf16>
+        %rhs0_1_p16_k1 = vector.fragment<rhs> %bv0_1_p16_k1 shape [%c16, %c16] : vector<16xbf16>
+        %peer1_p16_k1, %_up1_p16_k1 = kernel.subgroup.shuffle<xor> %bf1_p16_k1, %shuf_xor, %shuf_w : vector<16xbf16>, i32, i32
+        %bv1_0_p16_k1 = scf.select %is_lo_half, %bf1_p16_k1, %peer1_p16_k1 : vector<16xbf16>
+        %bv1_1_p16_k1 = scf.select %is_lo_half, %peer1_p16_k1, %bf1_p16_k1 : vector<16xbf16>
+        %rhs1_0_p16_k1 = vector.fragment<rhs> %bv1_0_p16_k1 shape [%c16, %c16] : vector<16xbf16>
+        %rhs1_1_p16_k1 = vector.fragment<rhs> %bv1_1_p16_k1 shape [%c16, %c16] : vector<16xbf16>
+        %av0p0_0_p16_k1 = vector.load %lds[1, 0, %ar0_p16, 0] : view<4x4x16x8xbf16> -> vector<8xbf16>
+        %av0p1_0_p16_k1 = vector.load %lds[1, 1, %ar0_p16, 0] : view<4x4x16x8xbf16> -> vector<8xbf16>
+        %av0_0_p16_k1 = vector.concat<0> %av0p0_0_p16_k1, %av0p1_0_p16_k1 : vector<8xbf16>, vector<8xbf16> -> vector<16xbf16>
+        %lhs0_0_p16_k1 = vector.fragment<lhs> %av0_0_p16_k1 shape [%c16, %c16] : vector<16xbf16>
+        %mid0_0_p16_k1 = vector.mma %lhs0_0_p16_k1, %rhs0_0_p16_k1, %nxt0_0_p16_k0 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+        %mid1_0_p16_k1 = vector.mma %lhs0_0_p16_k1, %rhs0_1_p16_k1, %nxt1_0_p16_k0 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+        %av1p0_0_p16_k1 = vector.load %lds[1, 2, %ar0_p16, 0] : view<4x4x16x8xbf16> -> vector<8xbf16>
+        %av1p1_0_p16_k1 = vector.load %lds[1, 3, %ar0_p16, 0] : view<4x4x16x8xbf16> -> vector<8xbf16>
+        %av1_0_p16_k1 = vector.concat<0> %av1p0_0_p16_k1, %av1p1_0_p16_k1 : vector<8xbf16>, vector<8xbf16> -> vector<16xbf16>
+        %lhs1_0_p16_k1 = vector.fragment<lhs> %av1_0_p16_k1 shape [%c16, %c16] : vector<16xbf16>
+        %nxt0_0_p16_k1 = vector.mma %lhs1_0_p16_k1, %rhs1_0_p16_k1, %mid0_0_p16_k1 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+        %nxt1_0_p16_k1 = vector.mma %lhs1_0_p16_k1, %rhs1_1_p16_k1, %mid1_0_p16_k1 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+        %bf0_p16_k2, %bf1_p16_k2 = func.call @pp_moe_decode32(%q_k2_p16, %u_k2_p16) : (vector<16xi8>, i32) -> (vector<16xbf16>, vector<16xbf16>)
+        %peer0_p16_k2, %_up0_p16_k2 = kernel.subgroup.shuffle<xor> %bf0_p16_k2, %shuf_xor, %shuf_w : vector<16xbf16>, i32, i32
+        %bv0_0_p16_k2 = scf.select %is_lo_half, %bf0_p16_k2, %peer0_p16_k2 : vector<16xbf16>
+        %bv0_1_p16_k2 = scf.select %is_lo_half, %peer0_p16_k2, %bf0_p16_k2 : vector<16xbf16>
+        %rhs0_0_p16_k2 = vector.fragment<rhs> %bv0_0_p16_k2 shape [%c16, %c16] : vector<16xbf16>
+        %rhs0_1_p16_k2 = vector.fragment<rhs> %bv0_1_p16_k2 shape [%c16, %c16] : vector<16xbf16>
+        %peer1_p16_k2, %_up1_p16_k2 = kernel.subgroup.shuffle<xor> %bf1_p16_k2, %shuf_xor, %shuf_w : vector<16xbf16>, i32, i32
+        %bv1_0_p16_k2 = scf.select %is_lo_half, %bf1_p16_k2, %peer1_p16_k2 : vector<16xbf16>
+        %bv1_1_p16_k2 = scf.select %is_lo_half, %peer1_p16_k2, %bf1_p16_k2 : vector<16xbf16>
+        %rhs1_0_p16_k2 = vector.fragment<rhs> %bv1_0_p16_k2 shape [%c16, %c16] : vector<16xbf16>
+        %rhs1_1_p16_k2 = vector.fragment<rhs> %bv1_1_p16_k2 shape [%c16, %c16] : vector<16xbf16>
+        %av0p0_0_p16_k2 = vector.load %lds[2, 0, %ar0_p16, 0] : view<4x4x16x8xbf16> -> vector<8xbf16>
+        %av0p1_0_p16_k2 = vector.load %lds[2, 1, %ar0_p16, 0] : view<4x4x16x8xbf16> -> vector<8xbf16>
+        %av0_0_p16_k2 = vector.concat<0> %av0p0_0_p16_k2, %av0p1_0_p16_k2 : vector<8xbf16>, vector<8xbf16> -> vector<16xbf16>
+        %lhs0_0_p16_k2 = vector.fragment<lhs> %av0_0_p16_k2 shape [%c16, %c16] : vector<16xbf16>
+        %mid0_0_p16_k2 = vector.mma %lhs0_0_p16_k2, %rhs0_0_p16_k2, %nxt0_0_p16_k1 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+        %mid1_0_p16_k2 = vector.mma %lhs0_0_p16_k2, %rhs0_1_p16_k2, %nxt1_0_p16_k1 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+        %av1p0_0_p16_k2 = vector.load %lds[2, 2, %ar0_p16, 0] : view<4x4x16x8xbf16> -> vector<8xbf16>
+        %av1p1_0_p16_k2 = vector.load %lds[2, 3, %ar0_p16, 0] : view<4x4x16x8xbf16> -> vector<8xbf16>
+        %av1_0_p16_k2 = vector.concat<0> %av1p0_0_p16_k2, %av1p1_0_p16_k2 : vector<8xbf16>, vector<8xbf16> -> vector<16xbf16>
+        %lhs1_0_p16_k2 = vector.fragment<lhs> %av1_0_p16_k2 shape [%c16, %c16] : vector<16xbf16>
+        %nxt0_0_p16_k2 = vector.mma %lhs1_0_p16_k2, %rhs1_0_p16_k2, %mid0_0_p16_k2 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+        %nxt1_0_p16_k2 = vector.mma %lhs1_0_p16_k2, %rhs1_1_p16_k2, %mid1_0_p16_k2 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+        %bf0_p16_k3, %bf1_p16_k3 = func.call @pp_moe_decode32(%q_k3_p16, %u_k3_p16) : (vector<16xi8>, i32) -> (vector<16xbf16>, vector<16xbf16>)
         %peer0_p16_k3, %_up0_p16_k3 = kernel.subgroup.shuffle<xor> %bf0_p16_k3, %shuf_xor, %shuf_w : vector<16xbf16>, i32, i32
         %bv0_0_p16_k3 = scf.select %is_lo_half, %bf0_p16_k3, %peer0_p16_k3 : vector<16xbf16>
         %bv0_1_p16_k3 = scf.select %is_lo_half, %peer0_p16_k3, %bf0_p16_k3 : vector<16xbf16>
@@ -283574,18 +283553,19 @@ kernel.def target(@qt_km_pf_w32) export("v16_moe_w1_hot_wmma") @v16_moe_w1_hot_w
         %bv1_1_p16_k3 = scf.select %is_lo_half, %peer1_p16_k3, %bf1_p16_k3 : vector<16xbf16>
         %rhs1_0_p16_k3 = vector.fragment<rhs> %bv1_0_p16_k3 shape [%c16, %c16] : vector<16xbf16>
         %rhs1_1_p16_k3 = vector.fragment<rhs> %bv1_1_p16_k3 shape [%c16, %c16] : vector<16xbf16>
-        %av0p0_0_p16_k3 = vector.load %lds[1, 0, %ar0_p16, 0] : view<2x4x16x8xbf16> -> vector<8xbf16>
-        %av0p1_0_p16_k3 = vector.load %lds[1, 1, %ar0_p16, 0] : view<2x4x16x8xbf16> -> vector<8xbf16>
+        %av0p0_0_p16_k3 = vector.load %lds[3, 0, %ar0_p16, 0] : view<4x4x16x8xbf16> -> vector<8xbf16>
+        %av0p1_0_p16_k3 = vector.load %lds[3, 1, %ar0_p16, 0] : view<4x4x16x8xbf16> -> vector<8xbf16>
         %av0_0_p16_k3 = vector.concat<0> %av0p0_0_p16_k3, %av0p1_0_p16_k3 : vector<8xbf16>, vector<8xbf16> -> vector<16xbf16>
         %lhs0_0_p16_k3 = vector.fragment<lhs> %av0_0_p16_k3 shape [%c16, %c16] : vector<16xbf16>
         %mid0_0_p16_k3 = vector.mma %lhs0_0_p16_k3, %rhs0_0_p16_k3, %nxt0_0_p16_k2 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
         %mid1_0_p16_k3 = vector.mma %lhs0_0_p16_k3, %rhs0_1_p16_k3, %nxt1_0_p16_k2 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
-        %av1p0_0_p16_k3 = vector.load %lds[1, 2, %ar0_p16, 0] : view<2x4x16x8xbf16> -> vector<8xbf16>
-        %av1p1_0_p16_k3 = vector.load %lds[1, 3, %ar0_p16, 0] : view<2x4x16x8xbf16> -> vector<8xbf16>
+        %av1p0_0_p16_k3 = vector.load %lds[3, 2, %ar0_p16, 0] : view<4x4x16x8xbf16> -> vector<8xbf16>
+        %av1p1_0_p16_k3 = vector.load %lds[3, 3, %ar0_p16, 0] : view<4x4x16x8xbf16> -> vector<8xbf16>
         %av1_0_p16_k3 = vector.concat<0> %av1p0_0_p16_k3, %av1p1_0_p16_k3 : vector<8xbf16>, vector<8xbf16> -> vector<16xbf16>
         %lhs1_0_p16_k3 = vector.fragment<lhs> %av1_0_p16_k3 shape [%c16, %c16] : vector<16xbf16>
         %nxt0_0_p16_k3 = vector.mma %lhs1_0_p16_k3, %rhs1_0_p16_k3, %mid0_0_p16_k3 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
         %nxt1_0_p16_k3 = vector.mma %lhs1_0_p16_k3, %rhs1_1_p16_k3, %mid1_0_p16_k3 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+        kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
         scf.yield %nxt0_0_p16_k3, %nxt1_0_p16_k3 : vector<8xf32>, vector<8xf32>
       }
       %ep_base_p16 = index.constant 0 : index
@@ -284720,9 +284700,9 @@ kernel.def target(@qt_km_pf_w32) export("v32_moe_w1_hot_wmma") @v32_moe_w1_hot_w
   %s2b_oflg = index.constant 50331648 : offset
   %s_flg = buffer.view %scales[%s2b_oflg] : buffer -> view<512xi32>
   %y = buffer.view %output[%o] : buffer -> view<32x10x4096xbf16>
-  %sm_b = index.constant 4096 : offset
+  %sm_b = index.constant 8192 : offset
   %sm = buffer.alloca<workgroup> align(16) %sm_b : buffer
-  %lds = buffer.view %sm[%o] : buffer -> view<2x4x32x8xbf16>
+  %lds = buffer.view %sm[%o] : buffer -> view<4x4x32x8xbf16>
   %pk_b = index.constant 128 : offset
   %sm_pk = buffer.alloca<workgroup> align(16) %pk_b : buffer
   %lds_pk = buffer.view %sm_pk[%o] : buffer -> view<32xi32>
@@ -284902,35 +284882,11 @@ kernel.def target(@qt_km_pf_w32) export("v32_moe_w1_hot_wmma") @v32_moe_w1_hot_w
           %b23_p16_k0 = vector.concat<0> %b2_p16_k0, %b3_p16_k0 : vector<8xbf16>, vector<8xbf16> -> vector<16xbf16>
           %e0_p16_k0, %o0_p16_k0 = vector.deinterleave<0> %b01_p16_k0 : vector<16xbf16> -> vector<8xbf16>, vector<8xbf16>
           %e1_p16_k0, %o1_p16_k0 = vector.deinterleave<0> %b23_p16_k0 : vector<16xbf16> -> vector<8xbf16>, vector<8xbf16>
-          vector.store %e0_p16_k0, %lds[0, 0, %tid_m, 0] : vector<8xbf16>, view<2x4x32x8xbf16>
-          vector.store %e1_p16_k0, %lds[0, 1, %tid_m, 0] : vector<8xbf16>, view<2x4x32x8xbf16>
-          vector.store %o0_p16_k0, %lds[0, 2, %tid_m, 0] : vector<8xbf16>, view<2x4x32x8xbf16>
-          vector.store %o1_p16_k0, %lds[0, 3, %tid_m, 0] : vector<8xbf16>, view<2x4x32x8xbf16>
+          vector.store %e0_p16_k0, %lds[0, 0, %tid_m, 0] : vector<8xbf16>, view<4x4x32x8xbf16>
+          vector.store %e1_p16_k0, %lds[0, 1, %tid_m, 0] : vector<8xbf16>, view<4x4x32x8xbf16>
+          vector.store %o0_p16_k0, %lds[0, 2, %tid_m, 0] : vector<8xbf16>, view<4x4x32x8xbf16>
+          vector.store %o1_p16_k0, %lds[0, 3, %tid_m, 0] : vector<8xbf16>, view<4x4x32x8xbf16>
         }
-        %bf0_p16_k0, %bf1_p16_k0 = func.call @pp_moe_decode32(%q_k0_p16, %u_k0_p16) : (vector<16xi8>, i32) -> (vector<16xbf16>, vector<16xbf16>)
-        kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
-        %peer0_p16_k0, %_up0_p16_k0 = kernel.subgroup.shuffle<xor> %bf0_p16_k0, %shuf_xor, %shuf_w : vector<16xbf16>, i32, i32
-        %bv0_0_p16_k0 = scf.select %is_lo_half, %bf0_p16_k0, %peer0_p16_k0 : vector<16xbf16>
-        %bv0_1_p16_k0 = scf.select %is_lo_half, %peer0_p16_k0, %bf0_p16_k0 : vector<16xbf16>
-        %rhs0_0_p16_k0 = vector.fragment<rhs> %bv0_0_p16_k0 shape [%c16, %c16] : vector<16xbf16>
-        %rhs0_1_p16_k0 = vector.fragment<rhs> %bv0_1_p16_k0 shape [%c16, %c16] : vector<16xbf16>
-        %peer1_p16_k0, %_up1_p16_k0 = kernel.subgroup.shuffle<xor> %bf1_p16_k0, %shuf_xor, %shuf_w : vector<16xbf16>, i32, i32
-        %bv1_0_p16_k0 = scf.select %is_lo_half, %bf1_p16_k0, %peer1_p16_k0 : vector<16xbf16>
-        %bv1_1_p16_k0 = scf.select %is_lo_half, %peer1_p16_k0, %bf1_p16_k0 : vector<16xbf16>
-        %rhs1_0_p16_k0 = vector.fragment<rhs> %bv1_0_p16_k0 shape [%c16, %c16] : vector<16xbf16>
-        %rhs1_1_p16_k0 = vector.fragment<rhs> %bv1_1_p16_k0 shape [%c16, %c16] : vector<16xbf16>
-        %av0p0_0_p16_k0 = vector.load %lds[0, 0, %ar0_p16, 0] : view<2x4x32x8xbf16> -> vector<8xbf16>
-        %av0p1_0_p16_k0 = vector.load %lds[0, 1, %ar0_p16, 0] : view<2x4x32x8xbf16> -> vector<8xbf16>
-        %av0_0_p16_k0 = vector.concat<0> %av0p0_0_p16_k0, %av0p1_0_p16_k0 : vector<8xbf16>, vector<8xbf16> -> vector<16xbf16>
-        %lhs0_0_p16_k0 = vector.fragment<lhs> %av0_0_p16_k0 shape [%c16, %c16] : vector<16xbf16>
-        %mid0_0_p16_k0 = vector.mma %lhs0_0_p16_k0, %rhs0_0_p16_k0, %acc0_0 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
-        %mid1_0_p16_k0 = vector.mma %lhs0_0_p16_k0, %rhs0_1_p16_k0, %acc0_1 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
-        %av1p0_0_p16_k0 = vector.load %lds[0, 2, %ar0_p16, 0] : view<2x4x32x8xbf16> -> vector<8xbf16>
-        %av1p1_0_p16_k0 = vector.load %lds[0, 3, %ar0_p16, 0] : view<2x4x32x8xbf16> -> vector<8xbf16>
-        %av1_0_p16_k0 = vector.concat<0> %av1p0_0_p16_k0, %av1p1_0_p16_k0 : vector<8xbf16>, vector<8xbf16> -> vector<16xbf16>
-        %lhs1_0_p16_k0 = vector.fragment<lhs> %av1_0_p16_k0 shape [%c16, %c16] : vector<16xbf16>
-        %nxt0_0_p16_k0 = vector.mma %lhs1_0_p16_k0, %rhs1_0_p16_k0, %mid0_0_p16_k0 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
-        %nxt1_0_p16_k0 = vector.mma %lhs1_0_p16_k0, %rhs1_1_p16_k0, %mid1_0_p16_k0 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
         scf.if %valid_tok {
           %f0_p16_k1 = vector.load %x[%tok_my, %j_k1_p16, 0, 0] : view<32x24x4x8xf32> -> vector<8xf32>
           %f1_p16_k1 = vector.load %x[%tok_my, %j_k1_p16, 1, 0] : view<32x24x4x8xf32> -> vector<8xf32>
@@ -284944,35 +284900,11 @@ kernel.def target(@qt_km_pf_w32) export("v32_moe_w1_hot_wmma") @v32_moe_w1_hot_w
           %b23_p16_k1 = vector.concat<0> %b2_p16_k1, %b3_p16_k1 : vector<8xbf16>, vector<8xbf16> -> vector<16xbf16>
           %e0_p16_k1, %o0_p16_k1 = vector.deinterleave<0> %b01_p16_k1 : vector<16xbf16> -> vector<8xbf16>, vector<8xbf16>
           %e1_p16_k1, %o1_p16_k1 = vector.deinterleave<0> %b23_p16_k1 : vector<16xbf16> -> vector<8xbf16>, vector<8xbf16>
-          vector.store %e0_p16_k1, %lds[1, 0, %tid_m, 0] : vector<8xbf16>, view<2x4x32x8xbf16>
-          vector.store %e1_p16_k1, %lds[1, 1, %tid_m, 0] : vector<8xbf16>, view<2x4x32x8xbf16>
-          vector.store %o0_p16_k1, %lds[1, 2, %tid_m, 0] : vector<8xbf16>, view<2x4x32x8xbf16>
-          vector.store %o1_p16_k1, %lds[1, 3, %tid_m, 0] : vector<8xbf16>, view<2x4x32x8xbf16>
+          vector.store %e0_p16_k1, %lds[1, 0, %tid_m, 0] : vector<8xbf16>, view<4x4x32x8xbf16>
+          vector.store %e1_p16_k1, %lds[1, 1, %tid_m, 0] : vector<8xbf16>, view<4x4x32x8xbf16>
+          vector.store %o0_p16_k1, %lds[1, 2, %tid_m, 0] : vector<8xbf16>, view<4x4x32x8xbf16>
+          vector.store %o1_p16_k1, %lds[1, 3, %tid_m, 0] : vector<8xbf16>, view<4x4x32x8xbf16>
         }
-        %bf0_p16_k1, %bf1_p16_k1 = func.call @pp_moe_decode32(%q_k1_p16, %u_k1_p16) : (vector<16xi8>, i32) -> (vector<16xbf16>, vector<16xbf16>)
-        kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
-        %peer0_p16_k1, %_up0_p16_k1 = kernel.subgroup.shuffle<xor> %bf0_p16_k1, %shuf_xor, %shuf_w : vector<16xbf16>, i32, i32
-        %bv0_0_p16_k1 = scf.select %is_lo_half, %bf0_p16_k1, %peer0_p16_k1 : vector<16xbf16>
-        %bv0_1_p16_k1 = scf.select %is_lo_half, %peer0_p16_k1, %bf0_p16_k1 : vector<16xbf16>
-        %rhs0_0_p16_k1 = vector.fragment<rhs> %bv0_0_p16_k1 shape [%c16, %c16] : vector<16xbf16>
-        %rhs0_1_p16_k1 = vector.fragment<rhs> %bv0_1_p16_k1 shape [%c16, %c16] : vector<16xbf16>
-        %peer1_p16_k1, %_up1_p16_k1 = kernel.subgroup.shuffle<xor> %bf1_p16_k1, %shuf_xor, %shuf_w : vector<16xbf16>, i32, i32
-        %bv1_0_p16_k1 = scf.select %is_lo_half, %bf1_p16_k1, %peer1_p16_k1 : vector<16xbf16>
-        %bv1_1_p16_k1 = scf.select %is_lo_half, %peer1_p16_k1, %bf1_p16_k1 : vector<16xbf16>
-        %rhs1_0_p16_k1 = vector.fragment<rhs> %bv1_0_p16_k1 shape [%c16, %c16] : vector<16xbf16>
-        %rhs1_1_p16_k1 = vector.fragment<rhs> %bv1_1_p16_k1 shape [%c16, %c16] : vector<16xbf16>
-        %av0p0_0_p16_k1 = vector.load %lds[1, 0, %ar0_p16, 0] : view<2x4x32x8xbf16> -> vector<8xbf16>
-        %av0p1_0_p16_k1 = vector.load %lds[1, 1, %ar0_p16, 0] : view<2x4x32x8xbf16> -> vector<8xbf16>
-        %av0_0_p16_k1 = vector.concat<0> %av0p0_0_p16_k1, %av0p1_0_p16_k1 : vector<8xbf16>, vector<8xbf16> -> vector<16xbf16>
-        %lhs0_0_p16_k1 = vector.fragment<lhs> %av0_0_p16_k1 shape [%c16, %c16] : vector<16xbf16>
-        %mid0_0_p16_k1 = vector.mma %lhs0_0_p16_k1, %rhs0_0_p16_k1, %nxt0_0_p16_k0 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
-        %mid1_0_p16_k1 = vector.mma %lhs0_0_p16_k1, %rhs0_1_p16_k1, %nxt1_0_p16_k0 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
-        %av1p0_0_p16_k1 = vector.load %lds[1, 2, %ar0_p16, 0] : view<2x4x32x8xbf16> -> vector<8xbf16>
-        %av1p1_0_p16_k1 = vector.load %lds[1, 3, %ar0_p16, 0] : view<2x4x32x8xbf16> -> vector<8xbf16>
-        %av1_0_p16_k1 = vector.concat<0> %av1p0_0_p16_k1, %av1p1_0_p16_k1 : vector<8xbf16>, vector<8xbf16> -> vector<16xbf16>
-        %lhs1_0_p16_k1 = vector.fragment<lhs> %av1_0_p16_k1 shape [%c16, %c16] : vector<16xbf16>
-        %nxt0_0_p16_k1 = vector.mma %lhs1_0_p16_k1, %rhs1_0_p16_k1, %mid0_0_p16_k1 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
-        %nxt1_0_p16_k1 = vector.mma %lhs1_0_p16_k1, %rhs1_1_p16_k1, %mid1_0_p16_k1 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
         scf.if %valid_tok {
           %f0_p16_k2 = vector.load %x[%tok_my, %j_k2_p16, 0, 0] : view<32x24x4x8xf32> -> vector<8xf32>
           %f1_p16_k2 = vector.load %x[%tok_my, %j_k2_p16, 1, 0] : view<32x24x4x8xf32> -> vector<8xf32>
@@ -284986,35 +284918,11 @@ kernel.def target(@qt_km_pf_w32) export("v32_moe_w1_hot_wmma") @v32_moe_w1_hot_w
           %b23_p16_k2 = vector.concat<0> %b2_p16_k2, %b3_p16_k2 : vector<8xbf16>, vector<8xbf16> -> vector<16xbf16>
           %e0_p16_k2, %o0_p16_k2 = vector.deinterleave<0> %b01_p16_k2 : vector<16xbf16> -> vector<8xbf16>, vector<8xbf16>
           %e1_p16_k2, %o1_p16_k2 = vector.deinterleave<0> %b23_p16_k2 : vector<16xbf16> -> vector<8xbf16>, vector<8xbf16>
-          vector.store %e0_p16_k2, %lds[0, 0, %tid_m, 0] : vector<8xbf16>, view<2x4x32x8xbf16>
-          vector.store %e1_p16_k2, %lds[0, 1, %tid_m, 0] : vector<8xbf16>, view<2x4x32x8xbf16>
-          vector.store %o0_p16_k2, %lds[0, 2, %tid_m, 0] : vector<8xbf16>, view<2x4x32x8xbf16>
-          vector.store %o1_p16_k2, %lds[0, 3, %tid_m, 0] : vector<8xbf16>, view<2x4x32x8xbf16>
+          vector.store %e0_p16_k2, %lds[2, 0, %tid_m, 0] : vector<8xbf16>, view<4x4x32x8xbf16>
+          vector.store %e1_p16_k2, %lds[2, 1, %tid_m, 0] : vector<8xbf16>, view<4x4x32x8xbf16>
+          vector.store %o0_p16_k2, %lds[2, 2, %tid_m, 0] : vector<8xbf16>, view<4x4x32x8xbf16>
+          vector.store %o1_p16_k2, %lds[2, 3, %tid_m, 0] : vector<8xbf16>, view<4x4x32x8xbf16>
         }
-        %bf0_p16_k2, %bf1_p16_k2 = func.call @pp_moe_decode32(%q_k2_p16, %u_k2_p16) : (vector<16xi8>, i32) -> (vector<16xbf16>, vector<16xbf16>)
-        kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
-        %peer0_p16_k2, %_up0_p16_k2 = kernel.subgroup.shuffle<xor> %bf0_p16_k2, %shuf_xor, %shuf_w : vector<16xbf16>, i32, i32
-        %bv0_0_p16_k2 = scf.select %is_lo_half, %bf0_p16_k2, %peer0_p16_k2 : vector<16xbf16>
-        %bv0_1_p16_k2 = scf.select %is_lo_half, %peer0_p16_k2, %bf0_p16_k2 : vector<16xbf16>
-        %rhs0_0_p16_k2 = vector.fragment<rhs> %bv0_0_p16_k2 shape [%c16, %c16] : vector<16xbf16>
-        %rhs0_1_p16_k2 = vector.fragment<rhs> %bv0_1_p16_k2 shape [%c16, %c16] : vector<16xbf16>
-        %peer1_p16_k2, %_up1_p16_k2 = kernel.subgroup.shuffle<xor> %bf1_p16_k2, %shuf_xor, %shuf_w : vector<16xbf16>, i32, i32
-        %bv1_0_p16_k2 = scf.select %is_lo_half, %bf1_p16_k2, %peer1_p16_k2 : vector<16xbf16>
-        %bv1_1_p16_k2 = scf.select %is_lo_half, %peer1_p16_k2, %bf1_p16_k2 : vector<16xbf16>
-        %rhs1_0_p16_k2 = vector.fragment<rhs> %bv1_0_p16_k2 shape [%c16, %c16] : vector<16xbf16>
-        %rhs1_1_p16_k2 = vector.fragment<rhs> %bv1_1_p16_k2 shape [%c16, %c16] : vector<16xbf16>
-        %av0p0_0_p16_k2 = vector.load %lds[0, 0, %ar0_p16, 0] : view<2x4x32x8xbf16> -> vector<8xbf16>
-        %av0p1_0_p16_k2 = vector.load %lds[0, 1, %ar0_p16, 0] : view<2x4x32x8xbf16> -> vector<8xbf16>
-        %av0_0_p16_k2 = vector.concat<0> %av0p0_0_p16_k2, %av0p1_0_p16_k2 : vector<8xbf16>, vector<8xbf16> -> vector<16xbf16>
-        %lhs0_0_p16_k2 = vector.fragment<lhs> %av0_0_p16_k2 shape [%c16, %c16] : vector<16xbf16>
-        %mid0_0_p16_k2 = vector.mma %lhs0_0_p16_k2, %rhs0_0_p16_k2, %nxt0_0_p16_k1 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
-        %mid1_0_p16_k2 = vector.mma %lhs0_0_p16_k2, %rhs0_1_p16_k2, %nxt1_0_p16_k1 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
-        %av1p0_0_p16_k2 = vector.load %lds[0, 2, %ar0_p16, 0] : view<2x4x32x8xbf16> -> vector<8xbf16>
-        %av1p1_0_p16_k2 = vector.load %lds[0, 3, %ar0_p16, 0] : view<2x4x32x8xbf16> -> vector<8xbf16>
-        %av1_0_p16_k2 = vector.concat<0> %av1p0_0_p16_k2, %av1p1_0_p16_k2 : vector<8xbf16>, vector<8xbf16> -> vector<16xbf16>
-        %lhs1_0_p16_k2 = vector.fragment<lhs> %av1_0_p16_k2 shape [%c16, %c16] : vector<16xbf16>
-        %nxt0_0_p16_k2 = vector.mma %lhs1_0_p16_k2, %rhs1_0_p16_k2, %mid0_0_p16_k2 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
-        %nxt1_0_p16_k2 = vector.mma %lhs1_0_p16_k2, %rhs1_1_p16_k2, %mid1_0_p16_k2 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
         scf.if %valid_tok {
           %f0_p16_k3 = vector.load %x[%tok_my, %j_k3_p16, 0, 0] : view<32x24x4x8xf32> -> vector<8xf32>
           %f1_p16_k3 = vector.load %x[%tok_my, %j_k3_p16, 1, 0] : view<32x24x4x8xf32> -> vector<8xf32>
@@ -285028,13 +284936,82 @@ kernel.def target(@qt_km_pf_w32) export("v32_moe_w1_hot_wmma") @v32_moe_w1_hot_w
           %b23_p16_k3 = vector.concat<0> %b2_p16_k3, %b3_p16_k3 : vector<8xbf16>, vector<8xbf16> -> vector<16xbf16>
           %e0_p16_k3, %o0_p16_k3 = vector.deinterleave<0> %b01_p16_k3 : vector<16xbf16> -> vector<8xbf16>, vector<8xbf16>
           %e1_p16_k3, %o1_p16_k3 = vector.deinterleave<0> %b23_p16_k3 : vector<16xbf16> -> vector<8xbf16>, vector<8xbf16>
-          vector.store %e0_p16_k3, %lds[1, 0, %tid_m, 0] : vector<8xbf16>, view<2x4x32x8xbf16>
-          vector.store %e1_p16_k3, %lds[1, 1, %tid_m, 0] : vector<8xbf16>, view<2x4x32x8xbf16>
-          vector.store %o0_p16_k3, %lds[1, 2, %tid_m, 0] : vector<8xbf16>, view<2x4x32x8xbf16>
-          vector.store %o1_p16_k3, %lds[1, 3, %tid_m, 0] : vector<8xbf16>, view<2x4x32x8xbf16>
+          vector.store %e0_p16_k3, %lds[3, 0, %tid_m, 0] : vector<8xbf16>, view<4x4x32x8xbf16>
+          vector.store %e1_p16_k3, %lds[3, 1, %tid_m, 0] : vector<8xbf16>, view<4x4x32x8xbf16>
+          vector.store %o0_p16_k3, %lds[3, 2, %tid_m, 0] : vector<8xbf16>, view<4x4x32x8xbf16>
+          vector.store %o1_p16_k3, %lds[3, 3, %tid_m, 0] : vector<8xbf16>, view<4x4x32x8xbf16>
         }
-        %bf0_p16_k3, %bf1_p16_k3 = func.call @pp_moe_decode32(%q_k3_p16, %u_k3_p16) : (vector<16xi8>, i32) -> (vector<16xbf16>, vector<16xbf16>)
         kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
+        %bf0_p16_k0, %bf1_p16_k0 = func.call @pp_moe_decode32(%q_k0_p16, %u_k0_p16) : (vector<16xi8>, i32) -> (vector<16xbf16>, vector<16xbf16>)
+        %peer0_p16_k0, %_up0_p16_k0 = kernel.subgroup.shuffle<xor> %bf0_p16_k0, %shuf_xor, %shuf_w : vector<16xbf16>, i32, i32
+        %bv0_0_p16_k0 = scf.select %is_lo_half, %bf0_p16_k0, %peer0_p16_k0 : vector<16xbf16>
+        %bv0_1_p16_k0 = scf.select %is_lo_half, %peer0_p16_k0, %bf0_p16_k0 : vector<16xbf16>
+        %rhs0_0_p16_k0 = vector.fragment<rhs> %bv0_0_p16_k0 shape [%c16, %c16] : vector<16xbf16>
+        %rhs0_1_p16_k0 = vector.fragment<rhs> %bv0_1_p16_k0 shape [%c16, %c16] : vector<16xbf16>
+        %peer1_p16_k0, %_up1_p16_k0 = kernel.subgroup.shuffle<xor> %bf1_p16_k0, %shuf_xor, %shuf_w : vector<16xbf16>, i32, i32
+        %bv1_0_p16_k0 = scf.select %is_lo_half, %bf1_p16_k0, %peer1_p16_k0 : vector<16xbf16>
+        %bv1_1_p16_k0 = scf.select %is_lo_half, %peer1_p16_k0, %bf1_p16_k0 : vector<16xbf16>
+        %rhs1_0_p16_k0 = vector.fragment<rhs> %bv1_0_p16_k0 shape [%c16, %c16] : vector<16xbf16>
+        %rhs1_1_p16_k0 = vector.fragment<rhs> %bv1_1_p16_k0 shape [%c16, %c16] : vector<16xbf16>
+        %av0p0_0_p16_k0 = vector.load %lds[0, 0, %ar0_p16, 0] : view<4x4x32x8xbf16> -> vector<8xbf16>
+        %av0p1_0_p16_k0 = vector.load %lds[0, 1, %ar0_p16, 0] : view<4x4x32x8xbf16> -> vector<8xbf16>
+        %av0_0_p16_k0 = vector.concat<0> %av0p0_0_p16_k0, %av0p1_0_p16_k0 : vector<8xbf16>, vector<8xbf16> -> vector<16xbf16>
+        %lhs0_0_p16_k0 = vector.fragment<lhs> %av0_0_p16_k0 shape [%c16, %c16] : vector<16xbf16>
+        %mid0_0_p16_k0 = vector.mma %lhs0_0_p16_k0, %rhs0_0_p16_k0, %acc0_0 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+        %mid1_0_p16_k0 = vector.mma %lhs0_0_p16_k0, %rhs0_1_p16_k0, %acc0_1 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+        %av1p0_0_p16_k0 = vector.load %lds[0, 2, %ar0_p16, 0] : view<4x4x32x8xbf16> -> vector<8xbf16>
+        %av1p1_0_p16_k0 = vector.load %lds[0, 3, %ar0_p16, 0] : view<4x4x32x8xbf16> -> vector<8xbf16>
+        %av1_0_p16_k0 = vector.concat<0> %av1p0_0_p16_k0, %av1p1_0_p16_k0 : vector<8xbf16>, vector<8xbf16> -> vector<16xbf16>
+        %lhs1_0_p16_k0 = vector.fragment<lhs> %av1_0_p16_k0 shape [%c16, %c16] : vector<16xbf16>
+        %nxt0_0_p16_k0 = vector.mma %lhs1_0_p16_k0, %rhs1_0_p16_k0, %mid0_0_p16_k0 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+        %nxt1_0_p16_k0 = vector.mma %lhs1_0_p16_k0, %rhs1_1_p16_k0, %mid1_0_p16_k0 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+        %bf0_p16_k1, %bf1_p16_k1 = func.call @pp_moe_decode32(%q_k1_p16, %u_k1_p16) : (vector<16xi8>, i32) -> (vector<16xbf16>, vector<16xbf16>)
+        %peer0_p16_k1, %_up0_p16_k1 = kernel.subgroup.shuffle<xor> %bf0_p16_k1, %shuf_xor, %shuf_w : vector<16xbf16>, i32, i32
+        %bv0_0_p16_k1 = scf.select %is_lo_half, %bf0_p16_k1, %peer0_p16_k1 : vector<16xbf16>
+        %bv0_1_p16_k1 = scf.select %is_lo_half, %peer0_p16_k1, %bf0_p16_k1 : vector<16xbf16>
+        %rhs0_0_p16_k1 = vector.fragment<rhs> %bv0_0_p16_k1 shape [%c16, %c16] : vector<16xbf16>
+        %rhs0_1_p16_k1 = vector.fragment<rhs> %bv0_1_p16_k1 shape [%c16, %c16] : vector<16xbf16>
+        %peer1_p16_k1, %_up1_p16_k1 = kernel.subgroup.shuffle<xor> %bf1_p16_k1, %shuf_xor, %shuf_w : vector<16xbf16>, i32, i32
+        %bv1_0_p16_k1 = scf.select %is_lo_half, %bf1_p16_k1, %peer1_p16_k1 : vector<16xbf16>
+        %bv1_1_p16_k1 = scf.select %is_lo_half, %peer1_p16_k1, %bf1_p16_k1 : vector<16xbf16>
+        %rhs1_0_p16_k1 = vector.fragment<rhs> %bv1_0_p16_k1 shape [%c16, %c16] : vector<16xbf16>
+        %rhs1_1_p16_k1 = vector.fragment<rhs> %bv1_1_p16_k1 shape [%c16, %c16] : vector<16xbf16>
+        %av0p0_0_p16_k1 = vector.load %lds[1, 0, %ar0_p16, 0] : view<4x4x32x8xbf16> -> vector<8xbf16>
+        %av0p1_0_p16_k1 = vector.load %lds[1, 1, %ar0_p16, 0] : view<4x4x32x8xbf16> -> vector<8xbf16>
+        %av0_0_p16_k1 = vector.concat<0> %av0p0_0_p16_k1, %av0p1_0_p16_k1 : vector<8xbf16>, vector<8xbf16> -> vector<16xbf16>
+        %lhs0_0_p16_k1 = vector.fragment<lhs> %av0_0_p16_k1 shape [%c16, %c16] : vector<16xbf16>
+        %mid0_0_p16_k1 = vector.mma %lhs0_0_p16_k1, %rhs0_0_p16_k1, %nxt0_0_p16_k0 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+        %mid1_0_p16_k1 = vector.mma %lhs0_0_p16_k1, %rhs0_1_p16_k1, %nxt1_0_p16_k0 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+        %av1p0_0_p16_k1 = vector.load %lds[1, 2, %ar0_p16, 0] : view<4x4x32x8xbf16> -> vector<8xbf16>
+        %av1p1_0_p16_k1 = vector.load %lds[1, 3, %ar0_p16, 0] : view<4x4x32x8xbf16> -> vector<8xbf16>
+        %av1_0_p16_k1 = vector.concat<0> %av1p0_0_p16_k1, %av1p1_0_p16_k1 : vector<8xbf16>, vector<8xbf16> -> vector<16xbf16>
+        %lhs1_0_p16_k1 = vector.fragment<lhs> %av1_0_p16_k1 shape [%c16, %c16] : vector<16xbf16>
+        %nxt0_0_p16_k1 = vector.mma %lhs1_0_p16_k1, %rhs1_0_p16_k1, %mid0_0_p16_k1 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+        %nxt1_0_p16_k1 = vector.mma %lhs1_0_p16_k1, %rhs1_1_p16_k1, %mid1_0_p16_k1 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+        %bf0_p16_k2, %bf1_p16_k2 = func.call @pp_moe_decode32(%q_k2_p16, %u_k2_p16) : (vector<16xi8>, i32) -> (vector<16xbf16>, vector<16xbf16>)
+        %peer0_p16_k2, %_up0_p16_k2 = kernel.subgroup.shuffle<xor> %bf0_p16_k2, %shuf_xor, %shuf_w : vector<16xbf16>, i32, i32
+        %bv0_0_p16_k2 = scf.select %is_lo_half, %bf0_p16_k2, %peer0_p16_k2 : vector<16xbf16>
+        %bv0_1_p16_k2 = scf.select %is_lo_half, %peer0_p16_k2, %bf0_p16_k2 : vector<16xbf16>
+        %rhs0_0_p16_k2 = vector.fragment<rhs> %bv0_0_p16_k2 shape [%c16, %c16] : vector<16xbf16>
+        %rhs0_1_p16_k2 = vector.fragment<rhs> %bv0_1_p16_k2 shape [%c16, %c16] : vector<16xbf16>
+        %peer1_p16_k2, %_up1_p16_k2 = kernel.subgroup.shuffle<xor> %bf1_p16_k2, %shuf_xor, %shuf_w : vector<16xbf16>, i32, i32
+        %bv1_0_p16_k2 = scf.select %is_lo_half, %bf1_p16_k2, %peer1_p16_k2 : vector<16xbf16>
+        %bv1_1_p16_k2 = scf.select %is_lo_half, %peer1_p16_k2, %bf1_p16_k2 : vector<16xbf16>
+        %rhs1_0_p16_k2 = vector.fragment<rhs> %bv1_0_p16_k2 shape [%c16, %c16] : vector<16xbf16>
+        %rhs1_1_p16_k2 = vector.fragment<rhs> %bv1_1_p16_k2 shape [%c16, %c16] : vector<16xbf16>
+        %av0p0_0_p16_k2 = vector.load %lds[2, 0, %ar0_p16, 0] : view<4x4x32x8xbf16> -> vector<8xbf16>
+        %av0p1_0_p16_k2 = vector.load %lds[2, 1, %ar0_p16, 0] : view<4x4x32x8xbf16> -> vector<8xbf16>
+        %av0_0_p16_k2 = vector.concat<0> %av0p0_0_p16_k2, %av0p1_0_p16_k2 : vector<8xbf16>, vector<8xbf16> -> vector<16xbf16>
+        %lhs0_0_p16_k2 = vector.fragment<lhs> %av0_0_p16_k2 shape [%c16, %c16] : vector<16xbf16>
+        %mid0_0_p16_k2 = vector.mma %lhs0_0_p16_k2, %rhs0_0_p16_k2, %nxt0_0_p16_k1 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+        %mid1_0_p16_k2 = vector.mma %lhs0_0_p16_k2, %rhs0_1_p16_k2, %nxt1_0_p16_k1 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+        %av1p0_0_p16_k2 = vector.load %lds[2, 2, %ar0_p16, 0] : view<4x4x32x8xbf16> -> vector<8xbf16>
+        %av1p1_0_p16_k2 = vector.load %lds[2, 3, %ar0_p16, 0] : view<4x4x32x8xbf16> -> vector<8xbf16>
+        %av1_0_p16_k2 = vector.concat<0> %av1p0_0_p16_k2, %av1p1_0_p16_k2 : vector<8xbf16>, vector<8xbf16> -> vector<16xbf16>
+        %lhs1_0_p16_k2 = vector.fragment<lhs> %av1_0_p16_k2 shape [%c16, %c16] : vector<16xbf16>
+        %nxt0_0_p16_k2 = vector.mma %lhs1_0_p16_k2, %rhs1_0_p16_k2, %mid0_0_p16_k2 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+        %nxt1_0_p16_k2 = vector.mma %lhs1_0_p16_k2, %rhs1_1_p16_k2, %mid1_0_p16_k2 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+        %bf0_p16_k3, %bf1_p16_k3 = func.call @pp_moe_decode32(%q_k3_p16, %u_k3_p16) : (vector<16xi8>, i32) -> (vector<16xbf16>, vector<16xbf16>)
         %peer0_p16_k3, %_up0_p16_k3 = kernel.subgroup.shuffle<xor> %bf0_p16_k3, %shuf_xor, %shuf_w : vector<16xbf16>, i32, i32
         %bv0_0_p16_k3 = scf.select %is_lo_half, %bf0_p16_k3, %peer0_p16_k3 : vector<16xbf16>
         %bv0_1_p16_k3 = scf.select %is_lo_half, %peer0_p16_k3, %bf0_p16_k3 : vector<16xbf16>
@@ -285045,18 +285022,19 @@ kernel.def target(@qt_km_pf_w32) export("v32_moe_w1_hot_wmma") @v32_moe_w1_hot_w
         %bv1_1_p16_k3 = scf.select %is_lo_half, %peer1_p16_k3, %bf1_p16_k3 : vector<16xbf16>
         %rhs1_0_p16_k3 = vector.fragment<rhs> %bv1_0_p16_k3 shape [%c16, %c16] : vector<16xbf16>
         %rhs1_1_p16_k3 = vector.fragment<rhs> %bv1_1_p16_k3 shape [%c16, %c16] : vector<16xbf16>
-        %av0p0_0_p16_k3 = vector.load %lds[1, 0, %ar0_p16, 0] : view<2x4x32x8xbf16> -> vector<8xbf16>
-        %av0p1_0_p16_k3 = vector.load %lds[1, 1, %ar0_p16, 0] : view<2x4x32x8xbf16> -> vector<8xbf16>
+        %av0p0_0_p16_k3 = vector.load %lds[3, 0, %ar0_p16, 0] : view<4x4x32x8xbf16> -> vector<8xbf16>
+        %av0p1_0_p16_k3 = vector.load %lds[3, 1, %ar0_p16, 0] : view<4x4x32x8xbf16> -> vector<8xbf16>
         %av0_0_p16_k3 = vector.concat<0> %av0p0_0_p16_k3, %av0p1_0_p16_k3 : vector<8xbf16>, vector<8xbf16> -> vector<16xbf16>
         %lhs0_0_p16_k3 = vector.fragment<lhs> %av0_0_p16_k3 shape [%c16, %c16] : vector<16xbf16>
         %mid0_0_p16_k3 = vector.mma %lhs0_0_p16_k3, %rhs0_0_p16_k3, %nxt0_0_p16_k2 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
         %mid1_0_p16_k3 = vector.mma %lhs0_0_p16_k3, %rhs0_1_p16_k3, %nxt1_0_p16_k2 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
-        %av1p0_0_p16_k3 = vector.load %lds[1, 2, %ar0_p16, 0] : view<2x4x32x8xbf16> -> vector<8xbf16>
-        %av1p1_0_p16_k3 = vector.load %lds[1, 3, %ar0_p16, 0] : view<2x4x32x8xbf16> -> vector<8xbf16>
+        %av1p0_0_p16_k3 = vector.load %lds[3, 2, %ar0_p16, 0] : view<4x4x32x8xbf16> -> vector<8xbf16>
+        %av1p1_0_p16_k3 = vector.load %lds[3, 3, %ar0_p16, 0] : view<4x4x32x8xbf16> -> vector<8xbf16>
         %av1_0_p16_k3 = vector.concat<0> %av1p0_0_p16_k3, %av1p1_0_p16_k3 : vector<8xbf16>, vector<8xbf16> -> vector<16xbf16>
         %lhs1_0_p16_k3 = vector.fragment<lhs> %av1_0_p16_k3 shape [%c16, %c16] : vector<16xbf16>
         %nxt0_0_p16_k3 = vector.mma %lhs1_0_p16_k3, %rhs1_0_p16_k3, %mid0_0_p16_k3 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
         %nxt1_0_p16_k3 = vector.mma %lhs1_0_p16_k3, %rhs1_1_p16_k3, %mid1_0_p16_k3 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+        kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
         scf.yield %nxt0_0_p16_k3, %nxt1_0_p16_k3 : vector<8xf32>, vector<8xf32>
       }
       %ep_base_p16 = index.constant 0 : index
@@ -285412,47 +285390,11 @@ kernel.def target(@qt_km_pf_w32) export("v32_moe_w1_hot_wmma") @v32_moe_w1_hot_w
           %b23_p32_k0 = vector.concat<0> %b2_p32_k0, %b3_p32_k0 : vector<8xbf16>, vector<8xbf16> -> vector<16xbf16>
           %e0_p32_k0, %o0_p32_k0 = vector.deinterleave<0> %b01_p32_k0 : vector<16xbf16> -> vector<8xbf16>, vector<8xbf16>
           %e1_p32_k0, %o1_p32_k0 = vector.deinterleave<0> %b23_p32_k0 : vector<16xbf16> -> vector<8xbf16>, vector<8xbf16>
-          vector.store %e0_p32_k0, %lds[0, 0, %tid_m, 0] : vector<8xbf16>, view<2x4x32x8xbf16>
-          vector.store %e1_p32_k0, %lds[0, 1, %tid_m, 0] : vector<8xbf16>, view<2x4x32x8xbf16>
-          vector.store %o0_p32_k0, %lds[0, 2, %tid_m, 0] : vector<8xbf16>, view<2x4x32x8xbf16>
-          vector.store %o1_p32_k0, %lds[0, 3, %tid_m, 0] : vector<8xbf16>, view<2x4x32x8xbf16>
+          vector.store %e0_p32_k0, %lds[0, 0, %tid_m, 0] : vector<8xbf16>, view<4x4x32x8xbf16>
+          vector.store %e1_p32_k0, %lds[0, 1, %tid_m, 0] : vector<8xbf16>, view<4x4x32x8xbf16>
+          vector.store %o0_p32_k0, %lds[0, 2, %tid_m, 0] : vector<8xbf16>, view<4x4x32x8xbf16>
+          vector.store %o1_p32_k0, %lds[0, 3, %tid_m, 0] : vector<8xbf16>, view<4x4x32x8xbf16>
         }
-        %bf0_p32_k0, %bf1_p32_k0 = func.call @pp_moe_decode32(%q_k0_p32, %u_k0_p32) : (vector<16xi8>, i32) -> (vector<16xbf16>, vector<16xbf16>)
-        kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
-        %peer0_p32_k0, %_up0_p32_k0 = kernel.subgroup.shuffle<xor> %bf0_p32_k0, %shuf_xor, %shuf_w : vector<16xbf16>, i32, i32
-        %bv0_0_p32_k0 = scf.select %is_lo_half, %bf0_p32_k0, %peer0_p32_k0 : vector<16xbf16>
-        %bv0_1_p32_k0 = scf.select %is_lo_half, %peer0_p32_k0, %bf0_p32_k0 : vector<16xbf16>
-        %rhs0_0_p32_k0 = vector.fragment<rhs> %bv0_0_p32_k0 shape [%c16, %c16] : vector<16xbf16>
-        %rhs0_1_p32_k0 = vector.fragment<rhs> %bv0_1_p32_k0 shape [%c16, %c16] : vector<16xbf16>
-        %peer1_p32_k0, %_up1_p32_k0 = kernel.subgroup.shuffle<xor> %bf1_p32_k0, %shuf_xor, %shuf_w : vector<16xbf16>, i32, i32
-        %bv1_0_p32_k0 = scf.select %is_lo_half, %bf1_p32_k0, %peer1_p32_k0 : vector<16xbf16>
-        %bv1_1_p32_k0 = scf.select %is_lo_half, %peer1_p32_k0, %bf1_p32_k0 : vector<16xbf16>
-        %rhs1_0_p32_k0 = vector.fragment<rhs> %bv1_0_p32_k0 shape [%c16, %c16] : vector<16xbf16>
-        %rhs1_1_p32_k0 = vector.fragment<rhs> %bv1_1_p32_k0 shape [%c16, %c16] : vector<16xbf16>
-        %av0p0_0_p32_k0 = vector.load %lds[0, 0, %ar0_p32, 0] : view<2x4x32x8xbf16> -> vector<8xbf16>
-        %av0p1_0_p32_k0 = vector.load %lds[0, 1, %ar0_p32, 0] : view<2x4x32x8xbf16> -> vector<8xbf16>
-        %av0_0_p32_k0 = vector.concat<0> %av0p0_0_p32_k0, %av0p1_0_p32_k0 : vector<8xbf16>, vector<8xbf16> -> vector<16xbf16>
-        %lhs0_0_p32_k0 = vector.fragment<lhs> %av0_0_p32_k0 shape [%c16, %c16] : vector<16xbf16>
-        %mid0_0_p32_k0 = vector.mma %lhs0_0_p32_k0, %rhs0_0_p32_k0, %acc0_0 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
-        %mid1_0_p32_k0 = vector.mma %lhs0_0_p32_k0, %rhs0_1_p32_k0, %acc0_1 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
-        %av1p0_0_p32_k0 = vector.load %lds[0, 2, %ar0_p32, 0] : view<2x4x32x8xbf16> -> vector<8xbf16>
-        %av1p1_0_p32_k0 = vector.load %lds[0, 3, %ar0_p32, 0] : view<2x4x32x8xbf16> -> vector<8xbf16>
-        %av1_0_p32_k0 = vector.concat<0> %av1p0_0_p32_k0, %av1p1_0_p32_k0 : vector<8xbf16>, vector<8xbf16> -> vector<16xbf16>
-        %lhs1_0_p32_k0 = vector.fragment<lhs> %av1_0_p32_k0 shape [%c16, %c16] : vector<16xbf16>
-        %nxt0_0_p32_k0 = vector.mma %lhs1_0_p32_k0, %rhs1_0_p32_k0, %mid0_0_p32_k0 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
-        %nxt1_0_p32_k0 = vector.mma %lhs1_0_p32_k0, %rhs1_1_p32_k0, %mid1_0_p32_k0 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
-        %av0p0_1_p32_k0 = vector.load %lds[0, 0, %ar1_p32, 0] : view<2x4x32x8xbf16> -> vector<8xbf16>
-        %av0p1_1_p32_k0 = vector.load %lds[0, 1, %ar1_p32, 0] : view<2x4x32x8xbf16> -> vector<8xbf16>
-        %av0_1_p32_k0 = vector.concat<0> %av0p0_1_p32_k0, %av0p1_1_p32_k0 : vector<8xbf16>, vector<8xbf16> -> vector<16xbf16>
-        %lhs0_1_p32_k0 = vector.fragment<lhs> %av0_1_p32_k0 shape [%c16, %c16] : vector<16xbf16>
-        %mid0_1_p32_k0 = vector.mma %lhs0_1_p32_k0, %rhs0_0_p32_k0, %acc1_0 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
-        %mid1_1_p32_k0 = vector.mma %lhs0_1_p32_k0, %rhs0_1_p32_k0, %acc1_1 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
-        %av1p0_1_p32_k0 = vector.load %lds[0, 2, %ar1_p32, 0] : view<2x4x32x8xbf16> -> vector<8xbf16>
-        %av1p1_1_p32_k0 = vector.load %lds[0, 3, %ar1_p32, 0] : view<2x4x32x8xbf16> -> vector<8xbf16>
-        %av1_1_p32_k0 = vector.concat<0> %av1p0_1_p32_k0, %av1p1_1_p32_k0 : vector<8xbf16>, vector<8xbf16> -> vector<16xbf16>
-        %lhs1_1_p32_k0 = vector.fragment<lhs> %av1_1_p32_k0 shape [%c16, %c16] : vector<16xbf16>
-        %nxt0_1_p32_k0 = vector.mma %lhs1_1_p32_k0, %rhs1_0_p32_k0, %mid0_1_p32_k0 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
-        %nxt1_1_p32_k0 = vector.mma %lhs1_1_p32_k0, %rhs1_1_p32_k0, %mid1_1_p32_k0 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
         scf.if %valid_tok {
           %f0_p32_k1 = vector.load %x[%tok_my, %j_k1_p32, 0, 0] : view<32x24x4x8xf32> -> vector<8xf32>
           %f1_p32_k1 = vector.load %x[%tok_my, %j_k1_p32, 1, 0] : view<32x24x4x8xf32> -> vector<8xf32>
@@ -285466,47 +285408,11 @@ kernel.def target(@qt_km_pf_w32) export("v32_moe_w1_hot_wmma") @v32_moe_w1_hot_w
           %b23_p32_k1 = vector.concat<0> %b2_p32_k1, %b3_p32_k1 : vector<8xbf16>, vector<8xbf16> -> vector<16xbf16>
           %e0_p32_k1, %o0_p32_k1 = vector.deinterleave<0> %b01_p32_k1 : vector<16xbf16> -> vector<8xbf16>, vector<8xbf16>
           %e1_p32_k1, %o1_p32_k1 = vector.deinterleave<0> %b23_p32_k1 : vector<16xbf16> -> vector<8xbf16>, vector<8xbf16>
-          vector.store %e0_p32_k1, %lds[1, 0, %tid_m, 0] : vector<8xbf16>, view<2x4x32x8xbf16>
-          vector.store %e1_p32_k1, %lds[1, 1, %tid_m, 0] : vector<8xbf16>, view<2x4x32x8xbf16>
-          vector.store %o0_p32_k1, %lds[1, 2, %tid_m, 0] : vector<8xbf16>, view<2x4x32x8xbf16>
-          vector.store %o1_p32_k1, %lds[1, 3, %tid_m, 0] : vector<8xbf16>, view<2x4x32x8xbf16>
+          vector.store %e0_p32_k1, %lds[1, 0, %tid_m, 0] : vector<8xbf16>, view<4x4x32x8xbf16>
+          vector.store %e1_p32_k1, %lds[1, 1, %tid_m, 0] : vector<8xbf16>, view<4x4x32x8xbf16>
+          vector.store %o0_p32_k1, %lds[1, 2, %tid_m, 0] : vector<8xbf16>, view<4x4x32x8xbf16>
+          vector.store %o1_p32_k1, %lds[1, 3, %tid_m, 0] : vector<8xbf16>, view<4x4x32x8xbf16>
         }
-        %bf0_p32_k1, %bf1_p32_k1 = func.call @pp_moe_decode32(%q_k1_p32, %u_k1_p32) : (vector<16xi8>, i32) -> (vector<16xbf16>, vector<16xbf16>)
-        kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
-        %peer0_p32_k1, %_up0_p32_k1 = kernel.subgroup.shuffle<xor> %bf0_p32_k1, %shuf_xor, %shuf_w : vector<16xbf16>, i32, i32
-        %bv0_0_p32_k1 = scf.select %is_lo_half, %bf0_p32_k1, %peer0_p32_k1 : vector<16xbf16>
-        %bv0_1_p32_k1 = scf.select %is_lo_half, %peer0_p32_k1, %bf0_p32_k1 : vector<16xbf16>
-        %rhs0_0_p32_k1 = vector.fragment<rhs> %bv0_0_p32_k1 shape [%c16, %c16] : vector<16xbf16>
-        %rhs0_1_p32_k1 = vector.fragment<rhs> %bv0_1_p32_k1 shape [%c16, %c16] : vector<16xbf16>
-        %peer1_p32_k1, %_up1_p32_k1 = kernel.subgroup.shuffle<xor> %bf1_p32_k1, %shuf_xor, %shuf_w : vector<16xbf16>, i32, i32
-        %bv1_0_p32_k1 = scf.select %is_lo_half, %bf1_p32_k1, %peer1_p32_k1 : vector<16xbf16>
-        %bv1_1_p32_k1 = scf.select %is_lo_half, %peer1_p32_k1, %bf1_p32_k1 : vector<16xbf16>
-        %rhs1_0_p32_k1 = vector.fragment<rhs> %bv1_0_p32_k1 shape [%c16, %c16] : vector<16xbf16>
-        %rhs1_1_p32_k1 = vector.fragment<rhs> %bv1_1_p32_k1 shape [%c16, %c16] : vector<16xbf16>
-        %av0p0_0_p32_k1 = vector.load %lds[1, 0, %ar0_p32, 0] : view<2x4x32x8xbf16> -> vector<8xbf16>
-        %av0p1_0_p32_k1 = vector.load %lds[1, 1, %ar0_p32, 0] : view<2x4x32x8xbf16> -> vector<8xbf16>
-        %av0_0_p32_k1 = vector.concat<0> %av0p0_0_p32_k1, %av0p1_0_p32_k1 : vector<8xbf16>, vector<8xbf16> -> vector<16xbf16>
-        %lhs0_0_p32_k1 = vector.fragment<lhs> %av0_0_p32_k1 shape [%c16, %c16] : vector<16xbf16>
-        %mid0_0_p32_k1 = vector.mma %lhs0_0_p32_k1, %rhs0_0_p32_k1, %nxt0_0_p32_k0 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
-        %mid1_0_p32_k1 = vector.mma %lhs0_0_p32_k1, %rhs0_1_p32_k1, %nxt1_0_p32_k0 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
-        %av1p0_0_p32_k1 = vector.load %lds[1, 2, %ar0_p32, 0] : view<2x4x32x8xbf16> -> vector<8xbf16>
-        %av1p1_0_p32_k1 = vector.load %lds[1, 3, %ar0_p32, 0] : view<2x4x32x8xbf16> -> vector<8xbf16>
-        %av1_0_p32_k1 = vector.concat<0> %av1p0_0_p32_k1, %av1p1_0_p32_k1 : vector<8xbf16>, vector<8xbf16> -> vector<16xbf16>
-        %lhs1_0_p32_k1 = vector.fragment<lhs> %av1_0_p32_k1 shape [%c16, %c16] : vector<16xbf16>
-        %nxt0_0_p32_k1 = vector.mma %lhs1_0_p32_k1, %rhs1_0_p32_k1, %mid0_0_p32_k1 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
-        %nxt1_0_p32_k1 = vector.mma %lhs1_0_p32_k1, %rhs1_1_p32_k1, %mid1_0_p32_k1 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
-        %av0p0_1_p32_k1 = vector.load %lds[1, 0, %ar1_p32, 0] : view<2x4x32x8xbf16> -> vector<8xbf16>
-        %av0p1_1_p32_k1 = vector.load %lds[1, 1, %ar1_p32, 0] : view<2x4x32x8xbf16> -> vector<8xbf16>
-        %av0_1_p32_k1 = vector.concat<0> %av0p0_1_p32_k1, %av0p1_1_p32_k1 : vector<8xbf16>, vector<8xbf16> -> vector<16xbf16>
-        %lhs0_1_p32_k1 = vector.fragment<lhs> %av0_1_p32_k1 shape [%c16, %c16] : vector<16xbf16>
-        %mid0_1_p32_k1 = vector.mma %lhs0_1_p32_k1, %rhs0_0_p32_k1, %nxt0_1_p32_k0 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
-        %mid1_1_p32_k1 = vector.mma %lhs0_1_p32_k1, %rhs0_1_p32_k1, %nxt1_1_p32_k0 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
-        %av1p0_1_p32_k1 = vector.load %lds[1, 2, %ar1_p32, 0] : view<2x4x32x8xbf16> -> vector<8xbf16>
-        %av1p1_1_p32_k1 = vector.load %lds[1, 3, %ar1_p32, 0] : view<2x4x32x8xbf16> -> vector<8xbf16>
-        %av1_1_p32_k1 = vector.concat<0> %av1p0_1_p32_k1, %av1p1_1_p32_k1 : vector<8xbf16>, vector<8xbf16> -> vector<16xbf16>
-        %lhs1_1_p32_k1 = vector.fragment<lhs> %av1_1_p32_k1 shape [%c16, %c16] : vector<16xbf16>
-        %nxt0_1_p32_k1 = vector.mma %lhs1_1_p32_k1, %rhs1_0_p32_k1, %mid0_1_p32_k1 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
-        %nxt1_1_p32_k1 = vector.mma %lhs1_1_p32_k1, %rhs1_1_p32_k1, %mid1_1_p32_k1 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
         scf.if %valid_tok {
           %f0_p32_k2 = vector.load %x[%tok_my, %j_k2_p32, 0, 0] : view<32x24x4x8xf32> -> vector<8xf32>
           %f1_p32_k2 = vector.load %x[%tok_my, %j_k2_p32, 1, 0] : view<32x24x4x8xf32> -> vector<8xf32>
@@ -285520,47 +285426,11 @@ kernel.def target(@qt_km_pf_w32) export("v32_moe_w1_hot_wmma") @v32_moe_w1_hot_w
           %b23_p32_k2 = vector.concat<0> %b2_p32_k2, %b3_p32_k2 : vector<8xbf16>, vector<8xbf16> -> vector<16xbf16>
           %e0_p32_k2, %o0_p32_k2 = vector.deinterleave<0> %b01_p32_k2 : vector<16xbf16> -> vector<8xbf16>, vector<8xbf16>
           %e1_p32_k2, %o1_p32_k2 = vector.deinterleave<0> %b23_p32_k2 : vector<16xbf16> -> vector<8xbf16>, vector<8xbf16>
-          vector.store %e0_p32_k2, %lds[0, 0, %tid_m, 0] : vector<8xbf16>, view<2x4x32x8xbf16>
-          vector.store %e1_p32_k2, %lds[0, 1, %tid_m, 0] : vector<8xbf16>, view<2x4x32x8xbf16>
-          vector.store %o0_p32_k2, %lds[0, 2, %tid_m, 0] : vector<8xbf16>, view<2x4x32x8xbf16>
-          vector.store %o1_p32_k2, %lds[0, 3, %tid_m, 0] : vector<8xbf16>, view<2x4x32x8xbf16>
+          vector.store %e0_p32_k2, %lds[2, 0, %tid_m, 0] : vector<8xbf16>, view<4x4x32x8xbf16>
+          vector.store %e1_p32_k2, %lds[2, 1, %tid_m, 0] : vector<8xbf16>, view<4x4x32x8xbf16>
+          vector.store %o0_p32_k2, %lds[2, 2, %tid_m, 0] : vector<8xbf16>, view<4x4x32x8xbf16>
+          vector.store %o1_p32_k2, %lds[2, 3, %tid_m, 0] : vector<8xbf16>, view<4x4x32x8xbf16>
         }
-        %bf0_p32_k2, %bf1_p32_k2 = func.call @pp_moe_decode32(%q_k2_p32, %u_k2_p32) : (vector<16xi8>, i32) -> (vector<16xbf16>, vector<16xbf16>)
-        kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
-        %peer0_p32_k2, %_up0_p32_k2 = kernel.subgroup.shuffle<xor> %bf0_p32_k2, %shuf_xor, %shuf_w : vector<16xbf16>, i32, i32
-        %bv0_0_p32_k2 = scf.select %is_lo_half, %bf0_p32_k2, %peer0_p32_k2 : vector<16xbf16>
-        %bv0_1_p32_k2 = scf.select %is_lo_half, %peer0_p32_k2, %bf0_p32_k2 : vector<16xbf16>
-        %rhs0_0_p32_k2 = vector.fragment<rhs> %bv0_0_p32_k2 shape [%c16, %c16] : vector<16xbf16>
-        %rhs0_1_p32_k2 = vector.fragment<rhs> %bv0_1_p32_k2 shape [%c16, %c16] : vector<16xbf16>
-        %peer1_p32_k2, %_up1_p32_k2 = kernel.subgroup.shuffle<xor> %bf1_p32_k2, %shuf_xor, %shuf_w : vector<16xbf16>, i32, i32
-        %bv1_0_p32_k2 = scf.select %is_lo_half, %bf1_p32_k2, %peer1_p32_k2 : vector<16xbf16>
-        %bv1_1_p32_k2 = scf.select %is_lo_half, %peer1_p32_k2, %bf1_p32_k2 : vector<16xbf16>
-        %rhs1_0_p32_k2 = vector.fragment<rhs> %bv1_0_p32_k2 shape [%c16, %c16] : vector<16xbf16>
-        %rhs1_1_p32_k2 = vector.fragment<rhs> %bv1_1_p32_k2 shape [%c16, %c16] : vector<16xbf16>
-        %av0p0_0_p32_k2 = vector.load %lds[0, 0, %ar0_p32, 0] : view<2x4x32x8xbf16> -> vector<8xbf16>
-        %av0p1_0_p32_k2 = vector.load %lds[0, 1, %ar0_p32, 0] : view<2x4x32x8xbf16> -> vector<8xbf16>
-        %av0_0_p32_k2 = vector.concat<0> %av0p0_0_p32_k2, %av0p1_0_p32_k2 : vector<8xbf16>, vector<8xbf16> -> vector<16xbf16>
-        %lhs0_0_p32_k2 = vector.fragment<lhs> %av0_0_p32_k2 shape [%c16, %c16] : vector<16xbf16>
-        %mid0_0_p32_k2 = vector.mma %lhs0_0_p32_k2, %rhs0_0_p32_k2, %nxt0_0_p32_k1 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
-        %mid1_0_p32_k2 = vector.mma %lhs0_0_p32_k2, %rhs0_1_p32_k2, %nxt1_0_p32_k1 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
-        %av1p0_0_p32_k2 = vector.load %lds[0, 2, %ar0_p32, 0] : view<2x4x32x8xbf16> -> vector<8xbf16>
-        %av1p1_0_p32_k2 = vector.load %lds[0, 3, %ar0_p32, 0] : view<2x4x32x8xbf16> -> vector<8xbf16>
-        %av1_0_p32_k2 = vector.concat<0> %av1p0_0_p32_k2, %av1p1_0_p32_k2 : vector<8xbf16>, vector<8xbf16> -> vector<16xbf16>
-        %lhs1_0_p32_k2 = vector.fragment<lhs> %av1_0_p32_k2 shape [%c16, %c16] : vector<16xbf16>
-        %nxt0_0_p32_k2 = vector.mma %lhs1_0_p32_k2, %rhs1_0_p32_k2, %mid0_0_p32_k2 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
-        %nxt1_0_p32_k2 = vector.mma %lhs1_0_p32_k2, %rhs1_1_p32_k2, %mid1_0_p32_k2 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
-        %av0p0_1_p32_k2 = vector.load %lds[0, 0, %ar1_p32, 0] : view<2x4x32x8xbf16> -> vector<8xbf16>
-        %av0p1_1_p32_k2 = vector.load %lds[0, 1, %ar1_p32, 0] : view<2x4x32x8xbf16> -> vector<8xbf16>
-        %av0_1_p32_k2 = vector.concat<0> %av0p0_1_p32_k2, %av0p1_1_p32_k2 : vector<8xbf16>, vector<8xbf16> -> vector<16xbf16>
-        %lhs0_1_p32_k2 = vector.fragment<lhs> %av0_1_p32_k2 shape [%c16, %c16] : vector<16xbf16>
-        %mid0_1_p32_k2 = vector.mma %lhs0_1_p32_k2, %rhs0_0_p32_k2, %nxt0_1_p32_k1 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
-        %mid1_1_p32_k2 = vector.mma %lhs0_1_p32_k2, %rhs0_1_p32_k2, %nxt1_1_p32_k1 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
-        %av1p0_1_p32_k2 = vector.load %lds[0, 2, %ar1_p32, 0] : view<2x4x32x8xbf16> -> vector<8xbf16>
-        %av1p1_1_p32_k2 = vector.load %lds[0, 3, %ar1_p32, 0] : view<2x4x32x8xbf16> -> vector<8xbf16>
-        %av1_1_p32_k2 = vector.concat<0> %av1p0_1_p32_k2, %av1p1_1_p32_k2 : vector<8xbf16>, vector<8xbf16> -> vector<16xbf16>
-        %lhs1_1_p32_k2 = vector.fragment<lhs> %av1_1_p32_k2 shape [%c16, %c16] : vector<16xbf16>
-        %nxt0_1_p32_k2 = vector.mma %lhs1_1_p32_k2, %rhs1_0_p32_k2, %mid0_1_p32_k2 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
-        %nxt1_1_p32_k2 = vector.mma %lhs1_1_p32_k2, %rhs1_1_p32_k2, %mid1_1_p32_k2 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
         scf.if %valid_tok {
           %f0_p32_k3 = vector.load %x[%tok_my, %j_k3_p32, 0, 0] : view<32x24x4x8xf32> -> vector<8xf32>
           %f1_p32_k3 = vector.load %x[%tok_my, %j_k3_p32, 1, 0] : view<32x24x4x8xf32> -> vector<8xf32>
@@ -285574,13 +285444,118 @@ kernel.def target(@qt_km_pf_w32) export("v32_moe_w1_hot_wmma") @v32_moe_w1_hot_w
           %b23_p32_k3 = vector.concat<0> %b2_p32_k3, %b3_p32_k3 : vector<8xbf16>, vector<8xbf16> -> vector<16xbf16>
           %e0_p32_k3, %o0_p32_k3 = vector.deinterleave<0> %b01_p32_k3 : vector<16xbf16> -> vector<8xbf16>, vector<8xbf16>
           %e1_p32_k3, %o1_p32_k3 = vector.deinterleave<0> %b23_p32_k3 : vector<16xbf16> -> vector<8xbf16>, vector<8xbf16>
-          vector.store %e0_p32_k3, %lds[1, 0, %tid_m, 0] : vector<8xbf16>, view<2x4x32x8xbf16>
-          vector.store %e1_p32_k3, %lds[1, 1, %tid_m, 0] : vector<8xbf16>, view<2x4x32x8xbf16>
-          vector.store %o0_p32_k3, %lds[1, 2, %tid_m, 0] : vector<8xbf16>, view<2x4x32x8xbf16>
-          vector.store %o1_p32_k3, %lds[1, 3, %tid_m, 0] : vector<8xbf16>, view<2x4x32x8xbf16>
+          vector.store %e0_p32_k3, %lds[3, 0, %tid_m, 0] : vector<8xbf16>, view<4x4x32x8xbf16>
+          vector.store %e1_p32_k3, %lds[3, 1, %tid_m, 0] : vector<8xbf16>, view<4x4x32x8xbf16>
+          vector.store %o0_p32_k3, %lds[3, 2, %tid_m, 0] : vector<8xbf16>, view<4x4x32x8xbf16>
+          vector.store %o1_p32_k3, %lds[3, 3, %tid_m, 0] : vector<8xbf16>, view<4x4x32x8xbf16>
         }
-        %bf0_p32_k3, %bf1_p32_k3 = func.call @pp_moe_decode32(%q_k3_p32, %u_k3_p32) : (vector<16xi8>, i32) -> (vector<16xbf16>, vector<16xbf16>)
         kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
+        %bf0_p32_k0, %bf1_p32_k0 = func.call @pp_moe_decode32(%q_k0_p32, %u_k0_p32) : (vector<16xi8>, i32) -> (vector<16xbf16>, vector<16xbf16>)
+        %peer0_p32_k0, %_up0_p32_k0 = kernel.subgroup.shuffle<xor> %bf0_p32_k0, %shuf_xor, %shuf_w : vector<16xbf16>, i32, i32
+        %bv0_0_p32_k0 = scf.select %is_lo_half, %bf0_p32_k0, %peer0_p32_k0 : vector<16xbf16>
+        %bv0_1_p32_k0 = scf.select %is_lo_half, %peer0_p32_k0, %bf0_p32_k0 : vector<16xbf16>
+        %rhs0_0_p32_k0 = vector.fragment<rhs> %bv0_0_p32_k0 shape [%c16, %c16] : vector<16xbf16>
+        %rhs0_1_p32_k0 = vector.fragment<rhs> %bv0_1_p32_k0 shape [%c16, %c16] : vector<16xbf16>
+        %peer1_p32_k0, %_up1_p32_k0 = kernel.subgroup.shuffle<xor> %bf1_p32_k0, %shuf_xor, %shuf_w : vector<16xbf16>, i32, i32
+        %bv1_0_p32_k0 = scf.select %is_lo_half, %bf1_p32_k0, %peer1_p32_k0 : vector<16xbf16>
+        %bv1_1_p32_k0 = scf.select %is_lo_half, %peer1_p32_k0, %bf1_p32_k0 : vector<16xbf16>
+        %rhs1_0_p32_k0 = vector.fragment<rhs> %bv1_0_p32_k0 shape [%c16, %c16] : vector<16xbf16>
+        %rhs1_1_p32_k0 = vector.fragment<rhs> %bv1_1_p32_k0 shape [%c16, %c16] : vector<16xbf16>
+        %av0p0_0_p32_k0 = vector.load %lds[0, 0, %ar0_p32, 0] : view<4x4x32x8xbf16> -> vector<8xbf16>
+        %av0p1_0_p32_k0 = vector.load %lds[0, 1, %ar0_p32, 0] : view<4x4x32x8xbf16> -> vector<8xbf16>
+        %av0_0_p32_k0 = vector.concat<0> %av0p0_0_p32_k0, %av0p1_0_p32_k0 : vector<8xbf16>, vector<8xbf16> -> vector<16xbf16>
+        %lhs0_0_p32_k0 = vector.fragment<lhs> %av0_0_p32_k0 shape [%c16, %c16] : vector<16xbf16>
+        %mid0_0_p32_k0 = vector.mma %lhs0_0_p32_k0, %rhs0_0_p32_k0, %acc0_0 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+        %mid1_0_p32_k0 = vector.mma %lhs0_0_p32_k0, %rhs0_1_p32_k0, %acc0_1 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+        %av1p0_0_p32_k0 = vector.load %lds[0, 2, %ar0_p32, 0] : view<4x4x32x8xbf16> -> vector<8xbf16>
+        %av1p1_0_p32_k0 = vector.load %lds[0, 3, %ar0_p32, 0] : view<4x4x32x8xbf16> -> vector<8xbf16>
+        %av1_0_p32_k0 = vector.concat<0> %av1p0_0_p32_k0, %av1p1_0_p32_k0 : vector<8xbf16>, vector<8xbf16> -> vector<16xbf16>
+        %lhs1_0_p32_k0 = vector.fragment<lhs> %av1_0_p32_k0 shape [%c16, %c16] : vector<16xbf16>
+        %nxt0_0_p32_k0 = vector.mma %lhs1_0_p32_k0, %rhs1_0_p32_k0, %mid0_0_p32_k0 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+        %nxt1_0_p32_k0 = vector.mma %lhs1_0_p32_k0, %rhs1_1_p32_k0, %mid1_0_p32_k0 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+        %av0p0_1_p32_k0 = vector.load %lds[0, 0, %ar1_p32, 0] : view<4x4x32x8xbf16> -> vector<8xbf16>
+        %av0p1_1_p32_k0 = vector.load %lds[0, 1, %ar1_p32, 0] : view<4x4x32x8xbf16> -> vector<8xbf16>
+        %av0_1_p32_k0 = vector.concat<0> %av0p0_1_p32_k0, %av0p1_1_p32_k0 : vector<8xbf16>, vector<8xbf16> -> vector<16xbf16>
+        %lhs0_1_p32_k0 = vector.fragment<lhs> %av0_1_p32_k0 shape [%c16, %c16] : vector<16xbf16>
+        %mid0_1_p32_k0 = vector.mma %lhs0_1_p32_k0, %rhs0_0_p32_k0, %acc1_0 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+        %mid1_1_p32_k0 = vector.mma %lhs0_1_p32_k0, %rhs0_1_p32_k0, %acc1_1 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+        %av1p0_1_p32_k0 = vector.load %lds[0, 2, %ar1_p32, 0] : view<4x4x32x8xbf16> -> vector<8xbf16>
+        %av1p1_1_p32_k0 = vector.load %lds[0, 3, %ar1_p32, 0] : view<4x4x32x8xbf16> -> vector<8xbf16>
+        %av1_1_p32_k0 = vector.concat<0> %av1p0_1_p32_k0, %av1p1_1_p32_k0 : vector<8xbf16>, vector<8xbf16> -> vector<16xbf16>
+        %lhs1_1_p32_k0 = vector.fragment<lhs> %av1_1_p32_k0 shape [%c16, %c16] : vector<16xbf16>
+        %nxt0_1_p32_k0 = vector.mma %lhs1_1_p32_k0, %rhs1_0_p32_k0, %mid0_1_p32_k0 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+        %nxt1_1_p32_k0 = vector.mma %lhs1_1_p32_k0, %rhs1_1_p32_k0, %mid1_1_p32_k0 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+        %bf0_p32_k1, %bf1_p32_k1 = func.call @pp_moe_decode32(%q_k1_p32, %u_k1_p32) : (vector<16xi8>, i32) -> (vector<16xbf16>, vector<16xbf16>)
+        %peer0_p32_k1, %_up0_p32_k1 = kernel.subgroup.shuffle<xor> %bf0_p32_k1, %shuf_xor, %shuf_w : vector<16xbf16>, i32, i32
+        %bv0_0_p32_k1 = scf.select %is_lo_half, %bf0_p32_k1, %peer0_p32_k1 : vector<16xbf16>
+        %bv0_1_p32_k1 = scf.select %is_lo_half, %peer0_p32_k1, %bf0_p32_k1 : vector<16xbf16>
+        %rhs0_0_p32_k1 = vector.fragment<rhs> %bv0_0_p32_k1 shape [%c16, %c16] : vector<16xbf16>
+        %rhs0_1_p32_k1 = vector.fragment<rhs> %bv0_1_p32_k1 shape [%c16, %c16] : vector<16xbf16>
+        %peer1_p32_k1, %_up1_p32_k1 = kernel.subgroup.shuffle<xor> %bf1_p32_k1, %shuf_xor, %shuf_w : vector<16xbf16>, i32, i32
+        %bv1_0_p32_k1 = scf.select %is_lo_half, %bf1_p32_k1, %peer1_p32_k1 : vector<16xbf16>
+        %bv1_1_p32_k1 = scf.select %is_lo_half, %peer1_p32_k1, %bf1_p32_k1 : vector<16xbf16>
+        %rhs1_0_p32_k1 = vector.fragment<rhs> %bv1_0_p32_k1 shape [%c16, %c16] : vector<16xbf16>
+        %rhs1_1_p32_k1 = vector.fragment<rhs> %bv1_1_p32_k1 shape [%c16, %c16] : vector<16xbf16>
+        %av0p0_0_p32_k1 = vector.load %lds[1, 0, %ar0_p32, 0] : view<4x4x32x8xbf16> -> vector<8xbf16>
+        %av0p1_0_p32_k1 = vector.load %lds[1, 1, %ar0_p32, 0] : view<4x4x32x8xbf16> -> vector<8xbf16>
+        %av0_0_p32_k1 = vector.concat<0> %av0p0_0_p32_k1, %av0p1_0_p32_k1 : vector<8xbf16>, vector<8xbf16> -> vector<16xbf16>
+        %lhs0_0_p32_k1 = vector.fragment<lhs> %av0_0_p32_k1 shape [%c16, %c16] : vector<16xbf16>
+        %mid0_0_p32_k1 = vector.mma %lhs0_0_p32_k1, %rhs0_0_p32_k1, %nxt0_0_p32_k0 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+        %mid1_0_p32_k1 = vector.mma %lhs0_0_p32_k1, %rhs0_1_p32_k1, %nxt1_0_p32_k0 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+        %av1p0_0_p32_k1 = vector.load %lds[1, 2, %ar0_p32, 0] : view<4x4x32x8xbf16> -> vector<8xbf16>
+        %av1p1_0_p32_k1 = vector.load %lds[1, 3, %ar0_p32, 0] : view<4x4x32x8xbf16> -> vector<8xbf16>
+        %av1_0_p32_k1 = vector.concat<0> %av1p0_0_p32_k1, %av1p1_0_p32_k1 : vector<8xbf16>, vector<8xbf16> -> vector<16xbf16>
+        %lhs1_0_p32_k1 = vector.fragment<lhs> %av1_0_p32_k1 shape [%c16, %c16] : vector<16xbf16>
+        %nxt0_0_p32_k1 = vector.mma %lhs1_0_p32_k1, %rhs1_0_p32_k1, %mid0_0_p32_k1 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+        %nxt1_0_p32_k1 = vector.mma %lhs1_0_p32_k1, %rhs1_1_p32_k1, %mid1_0_p32_k1 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+        %av0p0_1_p32_k1 = vector.load %lds[1, 0, %ar1_p32, 0] : view<4x4x32x8xbf16> -> vector<8xbf16>
+        %av0p1_1_p32_k1 = vector.load %lds[1, 1, %ar1_p32, 0] : view<4x4x32x8xbf16> -> vector<8xbf16>
+        %av0_1_p32_k1 = vector.concat<0> %av0p0_1_p32_k1, %av0p1_1_p32_k1 : vector<8xbf16>, vector<8xbf16> -> vector<16xbf16>
+        %lhs0_1_p32_k1 = vector.fragment<lhs> %av0_1_p32_k1 shape [%c16, %c16] : vector<16xbf16>
+        %mid0_1_p32_k1 = vector.mma %lhs0_1_p32_k1, %rhs0_0_p32_k1, %nxt0_1_p32_k0 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+        %mid1_1_p32_k1 = vector.mma %lhs0_1_p32_k1, %rhs0_1_p32_k1, %nxt1_1_p32_k0 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+        %av1p0_1_p32_k1 = vector.load %lds[1, 2, %ar1_p32, 0] : view<4x4x32x8xbf16> -> vector<8xbf16>
+        %av1p1_1_p32_k1 = vector.load %lds[1, 3, %ar1_p32, 0] : view<4x4x32x8xbf16> -> vector<8xbf16>
+        %av1_1_p32_k1 = vector.concat<0> %av1p0_1_p32_k1, %av1p1_1_p32_k1 : vector<8xbf16>, vector<8xbf16> -> vector<16xbf16>
+        %lhs1_1_p32_k1 = vector.fragment<lhs> %av1_1_p32_k1 shape [%c16, %c16] : vector<16xbf16>
+        %nxt0_1_p32_k1 = vector.mma %lhs1_1_p32_k1, %rhs1_0_p32_k1, %mid0_1_p32_k1 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+        %nxt1_1_p32_k1 = vector.mma %lhs1_1_p32_k1, %rhs1_1_p32_k1, %mid1_1_p32_k1 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+        %bf0_p32_k2, %bf1_p32_k2 = func.call @pp_moe_decode32(%q_k2_p32, %u_k2_p32) : (vector<16xi8>, i32) -> (vector<16xbf16>, vector<16xbf16>)
+        %peer0_p32_k2, %_up0_p32_k2 = kernel.subgroup.shuffle<xor> %bf0_p32_k2, %shuf_xor, %shuf_w : vector<16xbf16>, i32, i32
+        %bv0_0_p32_k2 = scf.select %is_lo_half, %bf0_p32_k2, %peer0_p32_k2 : vector<16xbf16>
+        %bv0_1_p32_k2 = scf.select %is_lo_half, %peer0_p32_k2, %bf0_p32_k2 : vector<16xbf16>
+        %rhs0_0_p32_k2 = vector.fragment<rhs> %bv0_0_p32_k2 shape [%c16, %c16] : vector<16xbf16>
+        %rhs0_1_p32_k2 = vector.fragment<rhs> %bv0_1_p32_k2 shape [%c16, %c16] : vector<16xbf16>
+        %peer1_p32_k2, %_up1_p32_k2 = kernel.subgroup.shuffle<xor> %bf1_p32_k2, %shuf_xor, %shuf_w : vector<16xbf16>, i32, i32
+        %bv1_0_p32_k2 = scf.select %is_lo_half, %bf1_p32_k2, %peer1_p32_k2 : vector<16xbf16>
+        %bv1_1_p32_k2 = scf.select %is_lo_half, %peer1_p32_k2, %bf1_p32_k2 : vector<16xbf16>
+        %rhs1_0_p32_k2 = vector.fragment<rhs> %bv1_0_p32_k2 shape [%c16, %c16] : vector<16xbf16>
+        %rhs1_1_p32_k2 = vector.fragment<rhs> %bv1_1_p32_k2 shape [%c16, %c16] : vector<16xbf16>
+        %av0p0_0_p32_k2 = vector.load %lds[2, 0, %ar0_p32, 0] : view<4x4x32x8xbf16> -> vector<8xbf16>
+        %av0p1_0_p32_k2 = vector.load %lds[2, 1, %ar0_p32, 0] : view<4x4x32x8xbf16> -> vector<8xbf16>
+        %av0_0_p32_k2 = vector.concat<0> %av0p0_0_p32_k2, %av0p1_0_p32_k2 : vector<8xbf16>, vector<8xbf16> -> vector<16xbf16>
+        %lhs0_0_p32_k2 = vector.fragment<lhs> %av0_0_p32_k2 shape [%c16, %c16] : vector<16xbf16>
+        %mid0_0_p32_k2 = vector.mma %lhs0_0_p32_k2, %rhs0_0_p32_k2, %nxt0_0_p32_k1 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+        %mid1_0_p32_k2 = vector.mma %lhs0_0_p32_k2, %rhs0_1_p32_k2, %nxt1_0_p32_k1 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+        %av1p0_0_p32_k2 = vector.load %lds[2, 2, %ar0_p32, 0] : view<4x4x32x8xbf16> -> vector<8xbf16>
+        %av1p1_0_p32_k2 = vector.load %lds[2, 3, %ar0_p32, 0] : view<4x4x32x8xbf16> -> vector<8xbf16>
+        %av1_0_p32_k2 = vector.concat<0> %av1p0_0_p32_k2, %av1p1_0_p32_k2 : vector<8xbf16>, vector<8xbf16> -> vector<16xbf16>
+        %lhs1_0_p32_k2 = vector.fragment<lhs> %av1_0_p32_k2 shape [%c16, %c16] : vector<16xbf16>
+        %nxt0_0_p32_k2 = vector.mma %lhs1_0_p32_k2, %rhs1_0_p32_k2, %mid0_0_p32_k2 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+        %nxt1_0_p32_k2 = vector.mma %lhs1_0_p32_k2, %rhs1_1_p32_k2, %mid1_0_p32_k2 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+        %av0p0_1_p32_k2 = vector.load %lds[2, 0, %ar1_p32, 0] : view<4x4x32x8xbf16> -> vector<8xbf16>
+        %av0p1_1_p32_k2 = vector.load %lds[2, 1, %ar1_p32, 0] : view<4x4x32x8xbf16> -> vector<8xbf16>
+        %av0_1_p32_k2 = vector.concat<0> %av0p0_1_p32_k2, %av0p1_1_p32_k2 : vector<8xbf16>, vector<8xbf16> -> vector<16xbf16>
+        %lhs0_1_p32_k2 = vector.fragment<lhs> %av0_1_p32_k2 shape [%c16, %c16] : vector<16xbf16>
+        %mid0_1_p32_k2 = vector.mma %lhs0_1_p32_k2, %rhs0_0_p32_k2, %nxt0_1_p32_k1 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+        %mid1_1_p32_k2 = vector.mma %lhs0_1_p32_k2, %rhs0_1_p32_k2, %nxt1_1_p32_k1 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+        %av1p0_1_p32_k2 = vector.load %lds[2, 2, %ar1_p32, 0] : view<4x4x32x8xbf16> -> vector<8xbf16>
+        %av1p1_1_p32_k2 = vector.load %lds[2, 3, %ar1_p32, 0] : view<4x4x32x8xbf16> -> vector<8xbf16>
+        %av1_1_p32_k2 = vector.concat<0> %av1p0_1_p32_k2, %av1p1_1_p32_k2 : vector<8xbf16>, vector<8xbf16> -> vector<16xbf16>
+        %lhs1_1_p32_k2 = vector.fragment<lhs> %av1_1_p32_k2 shape [%c16, %c16] : vector<16xbf16>
+        %nxt0_1_p32_k2 = vector.mma %lhs1_1_p32_k2, %rhs1_0_p32_k2, %mid0_1_p32_k2 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+        %nxt1_1_p32_k2 = vector.mma %lhs1_1_p32_k2, %rhs1_1_p32_k2, %mid1_1_p32_k2 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+        %bf0_p32_k3, %bf1_p32_k3 = func.call @pp_moe_decode32(%q_k3_p32, %u_k3_p32) : (vector<16xi8>, i32) -> (vector<16xbf16>, vector<16xbf16>)
         %peer0_p32_k3, %_up0_p32_k3 = kernel.subgroup.shuffle<xor> %bf0_p32_k3, %shuf_xor, %shuf_w : vector<16xbf16>, i32, i32
         %bv0_0_p32_k3 = scf.select %is_lo_half, %bf0_p32_k3, %peer0_p32_k3 : vector<16xbf16>
         %bv0_1_p32_k3 = scf.select %is_lo_half, %peer0_p32_k3, %bf0_p32_k3 : vector<16xbf16>
@@ -285591,30 +285566,31 @@ kernel.def target(@qt_km_pf_w32) export("v32_moe_w1_hot_wmma") @v32_moe_w1_hot_w
         %bv1_1_p32_k3 = scf.select %is_lo_half, %peer1_p32_k3, %bf1_p32_k3 : vector<16xbf16>
         %rhs1_0_p32_k3 = vector.fragment<rhs> %bv1_0_p32_k3 shape [%c16, %c16] : vector<16xbf16>
         %rhs1_1_p32_k3 = vector.fragment<rhs> %bv1_1_p32_k3 shape [%c16, %c16] : vector<16xbf16>
-        %av0p0_0_p32_k3 = vector.load %lds[1, 0, %ar0_p32, 0] : view<2x4x32x8xbf16> -> vector<8xbf16>
-        %av0p1_0_p32_k3 = vector.load %lds[1, 1, %ar0_p32, 0] : view<2x4x32x8xbf16> -> vector<8xbf16>
+        %av0p0_0_p32_k3 = vector.load %lds[3, 0, %ar0_p32, 0] : view<4x4x32x8xbf16> -> vector<8xbf16>
+        %av0p1_0_p32_k3 = vector.load %lds[3, 1, %ar0_p32, 0] : view<4x4x32x8xbf16> -> vector<8xbf16>
         %av0_0_p32_k3 = vector.concat<0> %av0p0_0_p32_k3, %av0p1_0_p32_k3 : vector<8xbf16>, vector<8xbf16> -> vector<16xbf16>
         %lhs0_0_p32_k3 = vector.fragment<lhs> %av0_0_p32_k3 shape [%c16, %c16] : vector<16xbf16>
         %mid0_0_p32_k3 = vector.mma %lhs0_0_p32_k3, %rhs0_0_p32_k3, %nxt0_0_p32_k2 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
         %mid1_0_p32_k3 = vector.mma %lhs0_0_p32_k3, %rhs0_1_p32_k3, %nxt1_0_p32_k2 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
-        %av1p0_0_p32_k3 = vector.load %lds[1, 2, %ar0_p32, 0] : view<2x4x32x8xbf16> -> vector<8xbf16>
-        %av1p1_0_p32_k3 = vector.load %lds[1, 3, %ar0_p32, 0] : view<2x4x32x8xbf16> -> vector<8xbf16>
+        %av1p0_0_p32_k3 = vector.load %lds[3, 2, %ar0_p32, 0] : view<4x4x32x8xbf16> -> vector<8xbf16>
+        %av1p1_0_p32_k3 = vector.load %lds[3, 3, %ar0_p32, 0] : view<4x4x32x8xbf16> -> vector<8xbf16>
         %av1_0_p32_k3 = vector.concat<0> %av1p0_0_p32_k3, %av1p1_0_p32_k3 : vector<8xbf16>, vector<8xbf16> -> vector<16xbf16>
         %lhs1_0_p32_k3 = vector.fragment<lhs> %av1_0_p32_k3 shape [%c16, %c16] : vector<16xbf16>
         %nxt0_0_p32_k3 = vector.mma %lhs1_0_p32_k3, %rhs1_0_p32_k3, %mid0_0_p32_k3 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
         %nxt1_0_p32_k3 = vector.mma %lhs1_0_p32_k3, %rhs1_1_p32_k3, %mid1_0_p32_k3 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
-        %av0p0_1_p32_k3 = vector.load %lds[1, 0, %ar1_p32, 0] : view<2x4x32x8xbf16> -> vector<8xbf16>
-        %av0p1_1_p32_k3 = vector.load %lds[1, 1, %ar1_p32, 0] : view<2x4x32x8xbf16> -> vector<8xbf16>
+        %av0p0_1_p32_k3 = vector.load %lds[3, 0, %ar1_p32, 0] : view<4x4x32x8xbf16> -> vector<8xbf16>
+        %av0p1_1_p32_k3 = vector.load %lds[3, 1, %ar1_p32, 0] : view<4x4x32x8xbf16> -> vector<8xbf16>
         %av0_1_p32_k3 = vector.concat<0> %av0p0_1_p32_k3, %av0p1_1_p32_k3 : vector<8xbf16>, vector<8xbf16> -> vector<16xbf16>
         %lhs0_1_p32_k3 = vector.fragment<lhs> %av0_1_p32_k3 shape [%c16, %c16] : vector<16xbf16>
         %mid0_1_p32_k3 = vector.mma %lhs0_1_p32_k3, %rhs0_0_p32_k3, %nxt0_1_p32_k2 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
         %mid1_1_p32_k3 = vector.mma %lhs0_1_p32_k3, %rhs0_1_p32_k3, %nxt1_1_p32_k2 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
-        %av1p0_1_p32_k3 = vector.load %lds[1, 2, %ar1_p32, 0] : view<2x4x32x8xbf16> -> vector<8xbf16>
-        %av1p1_1_p32_k3 = vector.load %lds[1, 3, %ar1_p32, 0] : view<2x4x32x8xbf16> -> vector<8xbf16>
+        %av1p0_1_p32_k3 = vector.load %lds[3, 2, %ar1_p32, 0] : view<4x4x32x8xbf16> -> vector<8xbf16>
+        %av1p1_1_p32_k3 = vector.load %lds[3, 3, %ar1_p32, 0] : view<4x4x32x8xbf16> -> vector<8xbf16>
         %av1_1_p32_k3 = vector.concat<0> %av1p0_1_p32_k3, %av1p1_1_p32_k3 : vector<8xbf16>, vector<8xbf16> -> vector<16xbf16>
         %lhs1_1_p32_k3 = vector.fragment<lhs> %av1_1_p32_k3 shape [%c16, %c16] : vector<16xbf16>
         %nxt0_1_p32_k3 = vector.mma %lhs1_1_p32_k3, %rhs1_0_p32_k3, %mid0_1_p32_k3 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
         %nxt1_1_p32_k3 = vector.mma %lhs1_1_p32_k3, %rhs1_1_p32_k3, %mid1_1_p32_k3 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+        kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
         scf.yield %nxt0_0_p32_k3, %nxt1_0_p32_k3, %nxt0_1_p32_k3, %nxt1_1_p32_k3 : vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>
       }
       %ep_base_p32_0 = index.constant 0 : index
