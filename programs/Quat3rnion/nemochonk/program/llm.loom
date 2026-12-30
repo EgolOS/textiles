@@ -261710,7 +261710,7 @@ kernel.def target(@qt_km_dec_w32) export("v32_moe_w2_cold") @v32_moe_w2_cold(%lc
           %c2_is_w0 = index.cmp eq, %c2_wm, %c0 : index
           %c2_wt_r = scf.select %c2_is_w0, %c2_0_t, %c2_1_t : index
           %c2_ws_r = scf.select %c2_is_w0, %c2_0_s, %c2_1_s : index
-          %c2_wt = index.assume %c2_wt_r [range(%c2_wt_r, 0, 15)] : index
+          %c2_wt = index.assume %c2_wt_r [range(%c2_wt_r, 0, 31)] : index
           %c2_ws = index.assume %c2_ws_r [range(%c2_ws_r, 0, 9)] : index
           vector.store %c2_s_lo, %y[%c2_wt, %wg_k, %c2_ws, %n_lo] : vector<4xf32>, view<32x2x10x768xf32>
           vector.store %c2_s_hi, %y[%c2_wt, %wg_k, %c2_ws, %n_hi] : vector<4xf32>, view<32x2x10x768xf32>
@@ -261970,7 +261970,7 @@ kernel.def target(@qt_km_dec_w32) export("v32_moe_w2_cold") @v32_moe_w2_cold(%lc
             %c3_ws_12 = scf.select %c3_is_w1, %c3_1_s, %c3_2_s : index
             %c3_wt_r = scf.select %c3_is_w0, %c3_0_t, %c3_wt_12 : index
             %c3_ws_r = scf.select %c3_is_w0, %c3_0_s, %c3_ws_12 : index
-            %c3_wt = index.assume %c3_wt_r [range(%c3_wt_r, 0, 15)] : index
+            %c3_wt = index.assume %c3_wt_r [range(%c3_wt_r, 0, 31)] : index
             %c3_ws = index.assume %c3_ws_r [range(%c3_ws_r, 0, 9)] : index
             vector.store %c3_s_lo, %y[%c3_wt, %wg_k, %c3_ws, %n_lo] : vector<4xf32>, view<32x2x10x768xf32>
             vector.store %c3_s_hi, %y[%c3_wt, %wg_k, %c3_ws, %n_hi] : vector<4xf32>, view<32x2x10x768xf32>
