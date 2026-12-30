@@ -226093,17 +226093,37 @@ kernel.def target(@qt_km_dec_w32) export("v16c_gdp_fused") @v16c_gdp_fused() {
   kernel.return
 }
 
-kernel.def export("spec_commit_replay_c16") @spec_commit_replay_c16() {
-  %blocks = index.constant 516 : index
-  %layers = index.constant 32 : index
-  %spans = index.constant 8 : index
-  %threads = index.constant 32 : index
+kernel.def target(@qt_km_dec_w32) export("spec_commit_replay_c16") @spec_commit_replay_c16(%lc_cnt: buffer) {
+  %lc_o = index.constant 0 : offset
+  %lc_v = buffer.view %lc_cnt[%lc_o] : buffer -> view<4xi32>
+  %lc_raw = view.load %lc_v[0] : view<4xi32> -> i32
+  %lc_z = scalar.constant 0 : i32
+  %lc_1 = scalar.constant 1 : i32
+  %lc_max = scalar.constant 8 : i32
+  %lc_c0 = scalar.maxsi %lc_raw, %lc_z : i32
+  %lc_c1 = scalar.minsi %lc_c0, %lc_max : i32
+  %lc_nz = scalar.cmpi sgt, %lc_c1, %lc_z : i32
+  %lc_nx = scalar.constant 129 : i32
+  %lc_gx32 = scf.select %lc_nz, %lc_nx, %lc_z : i32
+  %lc_ny = scalar.constant 32 : i32
+  %lc_gz32 = scf.select %lc_nz, %lc_c1, %lc_1 : i32
+  %lc_gxb = scalar.assume %lc_gx32 [range(%lc_gx32, 0, 129)] : i32
+  %lc_gzb = scalar.assume %lc_gz32 [range(%lc_gz32, 1, 8)] : i32
+  %nx = index.cast %lc_gxb : i32 to index
+  %ny = index.cast %lc_ny : i32 to index
+  %nz = index.cast %lc_gzb : i32 to index
+  %nt = index.constant 128 : index
   %unit = index.constant 1 : index
-  kernel.launch.config workgroups(%blocks, %layers, %spans) workgroup_size(%threads, %unit, %unit) : index
-} launch(%row_origins: buffer, %meta: buffer, %pack_meta: buffer, %committed: buffer, %pairs: buffer, %arena: buffer, %live_base: offset) {
+  kernel.launch.config workgroups(%nx, %ny, %nz) workgroup_size(%nt, %unit, %unit) : index
+} launch(%row_origins: buffer, %meta: buffer, %pack_meta: buffer, %committed: buffer, %pairs: buffer, %arena: buffer, %live_base: offset, %rep_list: buffer) {
   %o = index.constant 0 : offset
   %o16 = index.constant 16 : offset
-  %s = kernel.workgroup.id<z> : index
+  %z_r = kernel.workgroup.id<z> : index
+  %z = index.assume %z_r [range(%z_r, 0, 7)] : index
+  %rl_v = buffer.view %rep_list[%o] : buffer -> view<8xi32>
+  %s_raw = view.load %rl_v[%z] : view<8xi32> -> i32
+  %s_b = scalar.assume %s_raw [range(%s_raw, 0, 7)] : i32
+  %s = index.cast %s_b : i32 to index
   %chdr = buffer.view %committed[%o] : buffer -> view<4xi32>
   %sc = view.load %chdr[0] : view<4xi32> -> i32
   %s32 = index.cast %s : index to i32
@@ -226138,9 +226158,16 @@ kernel.def export("spec_commit_replay_c16") @spec_commit_replay_c16() {
       %rlen = index.cast %rlenb : i32 to index
       %pcurb = scalar.assume %pcur32 [range(%pcur32, 0, 15)] : i32
       %pcur = index.cast %pcurb : i32 to index
-      %gid = kernel.workgroup.id<x> : index
+      %gx_r = kernel.workgroup.id<x> : index
+      %gx = index.assume %gx_r [range(%gx_r, 0, 128)] : index
+      %wave_r = kernel.subgroup.id : index
+      %wave = index.assume %wave_r [range(%wave_r, 0, 3)] : index
+      %c4_w = index.constant 4 : index
+      %gid_r = index.madd %gx, %c4_w, %wave : index
+      %gid = index.assume %gid_r [range(%gid_r, 0, 515)] : index
       %layer = kernel.workgroup.id<y> : index
-      %lane = kernel.workitem.id<x> : index
+      %lane_r = kernel.subgroup.lane.id : index
+      %lane = index.assume %lane_r [range(%lane_r, 0, 31)] : index
       %i0 = index.constant 0 : index
       %i1 = index.constant 1 : index
       %c0 = scalar.constant 0.0 : f32
@@ -235965,7 +235992,7 @@ kernel.def export("nemo_verify_rows_c16") @nemo_verify_rows_c16() {
 kernel.def export("g_spec_accept_c16") @g_spec_accept_c16() {
   %c1 = index.constant 1 : index
   kernel.launch.config workgroups(%c1, %c1, %c1) workgroup_size(%c1, %c1, %c1) : index
-} launch(%meta: buffer, %pack_meta: buffer, %tokens: buffer, %preds: buffer, %committed: buffer, %results: buffer) {
+} launch(%meta: buffer, %pack_meta: buffer, %tokens: buffer, %preds: buffer, %committed: buffer, %results: buffer, %rep_list: buffer, %rep_cnt: buffer) {
   %o = index.constant 0 : offset
   %o16 = index.constant 16 : offset
   %hdr = buffer.view %meta[%o] : buffer -> view<4xi32>
@@ -235975,6 +236002,8 @@ kernel.def export("g_spec_accept_c16") @g_spec_accept_c16() {
   %chdr = buffer.view %committed[%o] : buffer -> view<4xi32>
   %crecs = buffer.view %committed[%o16] : buffer -> view<8x9xi32>
   %res = buffer.view %results[%o] : buffer -> view<8x10xi32>
+  %rl_v = buffer.view %rep_list[%o] : buffer -> view<8xi32>
+  %rc_v = buffer.view %rep_cnt[%o] : buffer -> view<4xi32>
   %sc_raw = view.load %hdr[0] : view<4xi32> -> i32
   %eos = view.load %hdr[1] : view<4xi32> -> i32
   %h2 = view.load %hdr[2] : view<4xi32> -> i32
@@ -235998,7 +236027,7 @@ kernel.def export("g_spec_accept_c16") @g_spec_accept_c16() {
   %c1_32 = scalar.constant 1 : i32
   %sh8 = scalar.constant 8 : i32
   %m255 = scalar.constant 255 : i32
-  scf.for %s = [%i0 to %sc step %i1] {
+  %rep_n_fin = scf.for %s = [%i0 to %sc step %i1](%rep_n = %z32 : i32) -> (i32) {
     %sb = index.assume %s [range(%s, 0, 7)] : index
     // Copy metadata record to committed
     scf.for %f = [%i0 to %i9 step %i1] {
@@ -236019,7 +236048,7 @@ kernel.def export("g_spec_accept_c16") @g_spec_accept_c16() {
     %llen32 = view.load %pm[%llb] : view<32xi32> -> i32
     %spec_b = scalar.andi %flags32, %c4_32 : i32
     %is_spec = scalar.cmpi ne, %spec_b, %z32 : i32
-    scf.if %is_spec {
+    %rep_n_next = scf.if %is_spec -> (i32) {
       %cr_raw = scalar.shrui %flags32, %sh8 : i32
       %credit = scalar.andi %cr_raw, %m255 : i32
       %pcurb = scalar.assume %pcur32 [range(%pcur32, 0, 15)] : i32
@@ -236069,6 +236098,19 @@ kernel.def export("g_spec_accept_c16") @g_spec_accept_c16() {
       view.store %cons_f, %crecs[%sb, 0] : i32, view<8x9xi32>
       %sel_bit_s = scalar.andi %flags32, %c1_32 : i32
       view.store %sel_bit_s, %crecs[%sb, 6] : i32, view<8x9xi32>
+      %rlen_chk = scalar.minsi %cons_f, %llen32 : i32
+      %do_rep = scalar.cmpi sgt, %rlen_chk, %c1_32 : i32
+      %rep_n_out = scf.if %do_rep -> (i32) {
+        %rn_b = scalar.assume %rep_n [range(%rep_n, 0, 7)] : i32
+        %rn_i = index.cast %rn_b : i32 to index
+        %sb32 = index.cast %sb : index to i32
+        view.store %sb32, %rl_v[%rn_i] : i32, view<8xi32>
+        %rn1 = scalar.addi %rep_n, %c1_32 : i32
+        scf.yield %rn1 : i32
+      } else {
+        scf.yield %rep_n : i32
+      }
+      scf.yield %rep_n_out : i32
     } else {
       // Non-speculative span in verify epoch
       view.store %len32, %res[%sb, 0] : i32, view<8x10xi32>
@@ -236085,8 +236127,14 @@ kernel.def export("g_spec_accept_c16") @g_spec_accept_c16() {
         view.store %c1_32, %res[%sb, 1] : i32, view<8x10xi32>
         view.store %pred_l, %res[%sb, 2] : i32, view<8x10xi32>
       }
+      scf.yield %rep_n : i32
     }
+    scf.yield %rep_n_next : i32
   }
+  view.store %rep_n_fin, %rc_v[0] : i32, view<4xi32>
+  view.store %z32, %rc_v[1] : i32, view<4xi32>
+  view.store %z32, %rc_v[2] : i32, view<4xi32>
+  view.store %z32, %rc_v[3] : i32, view<4xi32>
   kernel.return
 }
 
@@ -255992,17 +256040,37 @@ kernel.def target(@qt_km_dec_w32) export("v32c_gdp_fused") @v32c_gdp_fused() {
   kernel.return
 }
 
-kernel.def export("spec_commit_replay_c32") @spec_commit_replay_c32() {
-  %blocks = index.constant 516 : index
-  %layers = index.constant 32 : index
-  %spans = index.constant 16 : index
-  %threads = index.constant 32 : index
+kernel.def target(@qt_km_dec_w32) export("spec_commit_replay_c32") @spec_commit_replay_c32(%lc_cnt: buffer) {
+  %lc_o = index.constant 0 : offset
+  %lc_v = buffer.view %lc_cnt[%lc_o] : buffer -> view<4xi32>
+  %lc_raw = view.load %lc_v[0] : view<4xi32> -> i32
+  %lc_z = scalar.constant 0 : i32
+  %lc_1 = scalar.constant 1 : i32
+  %lc_max = scalar.constant 16 : i32
+  %lc_c0 = scalar.maxsi %lc_raw, %lc_z : i32
+  %lc_c1 = scalar.minsi %lc_c0, %lc_max : i32
+  %lc_nz = scalar.cmpi sgt, %lc_c1, %lc_z : i32
+  %lc_nx = scalar.constant 129 : i32
+  %lc_gx32 = scf.select %lc_nz, %lc_nx, %lc_z : i32
+  %lc_ny = scalar.constant 32 : i32
+  %lc_gz32 = scf.select %lc_nz, %lc_c1, %lc_1 : i32
+  %lc_gxb = scalar.assume %lc_gx32 [range(%lc_gx32, 0, 129)] : i32
+  %lc_gzb = scalar.assume %lc_gz32 [range(%lc_gz32, 1, 16)] : i32
+  %nx = index.cast %lc_gxb : i32 to index
+  %ny = index.cast %lc_ny : i32 to index
+  %nz = index.cast %lc_gzb : i32 to index
+  %nt = index.constant 128 : index
   %unit = index.constant 1 : index
-  kernel.launch.config workgroups(%blocks, %layers, %spans) workgroup_size(%threads, %unit, %unit) : index
-} launch(%row_origins: buffer, %meta: buffer, %pack_meta: buffer, %committed: buffer, %pairs: buffer, %arena: buffer, %live_base: offset) {
+  kernel.launch.config workgroups(%nx, %ny, %nz) workgroup_size(%nt, %unit, %unit) : index
+} launch(%row_origins: buffer, %meta: buffer, %pack_meta: buffer, %committed: buffer, %pairs: buffer, %arena: buffer, %live_base: offset, %rep_list: buffer) {
   %o = index.constant 0 : offset
   %o16 = index.constant 16 : offset
-  %s = kernel.workgroup.id<z> : index
+  %z_r = kernel.workgroup.id<z> : index
+  %z = index.assume %z_r [range(%z_r, 0, 15)] : index
+  %rl_v = buffer.view %rep_list[%o] : buffer -> view<16xi32>
+  %s_raw = view.load %rl_v[%z] : view<16xi32> -> i32
+  %s_b = scalar.assume %s_raw [range(%s_raw, 0, 15)] : i32
+  %s = index.cast %s_b : i32 to index
   %chdr = buffer.view %committed[%o] : buffer -> view<4xi32>
   %sc = view.load %chdr[0] : view<4xi32> -> i32
   %s32 = index.cast %s : index to i32
@@ -256037,9 +256105,16 @@ kernel.def export("spec_commit_replay_c32") @spec_commit_replay_c32() {
       %rlen = index.cast %rlenb : i32 to index
       %pcurb = scalar.assume %pcur32 [range(%pcur32, 0, 31)] : i32
       %pcur = index.cast %pcurb : i32 to index
-      %gid = kernel.workgroup.id<x> : index
+      %gx_r = kernel.workgroup.id<x> : index
+      %gx = index.assume %gx_r [range(%gx_r, 0, 128)] : index
+      %wave_r = kernel.subgroup.id : index
+      %wave = index.assume %wave_r [range(%wave_r, 0, 3)] : index
+      %c4_w = index.constant 4 : index
+      %gid_r = index.madd %gx, %c4_w, %wave : index
+      %gid = index.assume %gid_r [range(%gid_r, 0, 515)] : index
       %layer = kernel.workgroup.id<y> : index
-      %lane = kernel.workitem.id<x> : index
+      %lane_r = kernel.subgroup.lane.id : index
+      %lane = index.assume %lane_r [range(%lane_r, 0, 31)] : index
       %i0 = index.constant 0 : index
       %i1 = index.constant 1 : index
       %c0 = scalar.constant 0.0 : f32
@@ -263175,7 +263250,7 @@ kernel.def export("nemo_verify_rows_c32") @nemo_verify_rows_c32() {
 kernel.def export("g_spec_accept_c32") @g_spec_accept_c32() {
   %c1 = index.constant 1 : index
   kernel.launch.config workgroups(%c1, %c1, %c1) workgroup_size(%c1, %c1, %c1) : index
-} launch(%meta: buffer, %pack_meta: buffer, %tokens: buffer, %preds: buffer, %committed: buffer, %results: buffer) {
+} launch(%meta: buffer, %pack_meta: buffer, %tokens: buffer, %preds: buffer, %committed: buffer, %results: buffer, %rep_list: buffer, %rep_cnt: buffer) {
   %o = index.constant 0 : offset
   %o16 = index.constant 16 : offset
   %hdr = buffer.view %meta[%o] : buffer -> view<4xi32>
@@ -263185,6 +263260,8 @@ kernel.def export("g_spec_accept_c32") @g_spec_accept_c32() {
   %chdr = buffer.view %committed[%o] : buffer -> view<4xi32>
   %crecs = buffer.view %committed[%o16] : buffer -> view<16x9xi32>
   %res = buffer.view %results[%o] : buffer -> view<16x10xi32>
+  %rl_v = buffer.view %rep_list[%o] : buffer -> view<16xi32>
+  %rc_v = buffer.view %rep_cnt[%o] : buffer -> view<4xi32>
   %sc_raw = view.load %hdr[0] : view<4xi32> -> i32
   %eos = view.load %hdr[1] : view<4xi32> -> i32
   %h2 = view.load %hdr[2] : view<4xi32> -> i32
@@ -263208,7 +263285,7 @@ kernel.def export("g_spec_accept_c32") @g_spec_accept_c32() {
   %c1_32 = scalar.constant 1 : i32
   %sh8 = scalar.constant 8 : i32
   %m255 = scalar.constant 255 : i32
-  scf.for %s = [%i0 to %sc step %i1] {
+  %rep_n_fin = scf.for %s = [%i0 to %sc step %i1](%rep_n = %z32 : i32) -> (i32) {
     %sb = index.assume %s [range(%s, 0, 15)] : index
     // Copy metadata record to committed
     scf.for %f = [%i0 to %i9 step %i1] {
@@ -263229,7 +263306,7 @@ kernel.def export("g_spec_accept_c32") @g_spec_accept_c32() {
     %llen32 = view.load %pm[%llb] : view<64xi32> -> i32
     %spec_b = scalar.andi %flags32, %c4_32 : i32
     %is_spec = scalar.cmpi ne, %spec_b, %z32 : i32
-    scf.if %is_spec {
+    %rep_n_next = scf.if %is_spec -> (i32) {
       %cr_raw = scalar.shrui %flags32, %sh8 : i32
       %credit = scalar.andi %cr_raw, %m255 : i32
       %pcurb = scalar.assume %pcur32 [range(%pcur32, 0, 31)] : i32
@@ -263279,6 +263356,19 @@ kernel.def export("g_spec_accept_c32") @g_spec_accept_c32() {
       view.store %cons_f, %crecs[%sb, 0] : i32, view<16x9xi32>
       %sel_bit_s = scalar.andi %flags32, %c1_32 : i32
       view.store %sel_bit_s, %crecs[%sb, 6] : i32, view<16x9xi32>
+      %rlen_chk = scalar.minsi %cons_f, %llen32 : i32
+      %do_rep = scalar.cmpi sgt, %rlen_chk, %c1_32 : i32
+      %rep_n_out = scf.if %do_rep -> (i32) {
+        %rn_b = scalar.assume %rep_n [range(%rep_n, 0, 15)] : i32
+        %rn_i = index.cast %rn_b : i32 to index
+        %sb32 = index.cast %sb : index to i32
+        view.store %sb32, %rl_v[%rn_i] : i32, view<16xi32>
+        %rn1 = scalar.addi %rep_n, %c1_32 : i32
+        scf.yield %rn1 : i32
+      } else {
+        scf.yield %rep_n : i32
+      }
+      scf.yield %rep_n_out : i32
     } else {
       // Non-speculative span in verify epoch
       view.store %len32, %res[%sb, 0] : i32, view<16x10xi32>
@@ -263295,8 +263385,14 @@ kernel.def export("g_spec_accept_c32") @g_spec_accept_c32() {
         view.store %c1_32, %res[%sb, 1] : i32, view<16x10xi32>
         view.store %pred_l, %res[%sb, 2] : i32, view<16x10xi32>
       }
+      scf.yield %rep_n : i32
     }
+    scf.yield %rep_n_next : i32
   }
+  view.store %rep_n_fin, %rc_v[0] : i32, view<4xi32>
+  view.store %z32, %rc_v[1] : i32, view<4xi32>
+  view.store %z32, %rc_v[2] : i32, view<4xi32>
+  view.store %z32, %rc_v[3] : i32, view<4xi32>
   kernel.return
 }
 
@@ -282364,9 +282460,13 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   %v16_draws = index.constant 16 : index
   kernel.launch @nemo_row_maxima[%v16_draws](%v16_draws, %v16_rows_meta, %w1111, %v16_part, %v16_log) : [index](index, buffer, view<521162752xi8>, buffer, buffer)
   kernel.launch @nemo_select[%v16_draws](%v16_draws, %v16_rows_meta, %v16_part, %v16_log, %v16_preds) : [index](index, buffer, buffer, buffer, buffer)
-  kernel.launch @g_spec_accept_c16(%metadata, %v16_pm, %tokens, %v16_preds, %committed, %results) : (buffer, buffer, buffer, buffer, buffer, buffer)
+  %v16_rep_list_b = index.constant 32 : offset
+  %v16_rep_list = buffer.alloca<global> align(256) %v16_rep_list_b : buffer
+  %v16_rep_cnt_b = index.constant 16 : offset
+  %v16_rep_cnt = buffer.alloca<global> align(256) %v16_rep_cnt_b : buffer
+  kernel.launch @g_spec_accept_c16(%metadata, %v16_pm, %tokens, %v16_preds, %committed, %results, %v16_rep_list, %v16_rep_cnt) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
   command.concurrent {
-  kernel.launch @spec_commit_replay_c16(%origins, %metadata, %v16_pm, %committed, %v16_pairs, %arena, %v16_s29o) : (buffer, buffer, buffer, buffer, buffer, buffer, offset)
+  kernel.launch @spec_commit_replay_c16[%v16_rep_cnt](%origins, %metadata, %v16_pm, %committed, %v16_pairs, %arena, %v16_s29o, %v16_rep_list) : [buffer](buffer, buffer, buffer, buffer, buffer, buffer, offset, buffer)
   kernel.launch @ctx_verify_c16(%v16_log, %v16_pm, %results, %residual) : (buffer, buffer, buffer, buffer)
   }
         } else {
@@ -285746,9 +285846,13 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   %v32_draws = index.constant 32 : index
   kernel.launch @nemo_row_maxima[%v32_draws](%v32_draws, %v32_rows_meta, %w1111, %v32_part, %v32_log) : [index](index, buffer, view<521162752xi8>, buffer, buffer)
   kernel.launch @nemo_select[%v32_draws](%v32_draws, %v32_rows_meta, %v32_part, %v32_log, %v32_preds) : [index](index, buffer, buffer, buffer, buffer)
-  kernel.launch @g_spec_accept_c32(%metadata, %v32_pm, %tokens, %v32_preds, %committed, %results) : (buffer, buffer, buffer, buffer, buffer, buffer)
+  %v32_rep_list_b = index.constant 64 : offset
+  %v32_rep_list = buffer.alloca<global> align(256) %v32_rep_list_b : buffer
+  %v32_rep_cnt_b = index.constant 16 : offset
+  %v32_rep_cnt = buffer.alloca<global> align(256) %v32_rep_cnt_b : buffer
+  kernel.launch @g_spec_accept_c32(%metadata, %v32_pm, %tokens, %v32_preds, %committed, %results, %v32_rep_list, %v32_rep_cnt) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
   command.concurrent {
-  kernel.launch @spec_commit_replay_c32(%origins, %metadata, %v32_pm, %committed, %v32_pairs, %arena, %v32_s29o) : (buffer, buffer, buffer, buffer, buffer, buffer, offset)
+  kernel.launch @spec_commit_replay_c32[%v32_rep_cnt](%origins, %metadata, %v32_pm, %committed, %v32_pairs, %arena, %v32_s29o, %v32_rep_list) : [buffer](buffer, buffer, buffer, buffer, buffer, buffer, offset, buffer)
   kernel.launch @ctx_verify_c32(%v32_log, %v32_pm, %results, %residual) : (buffer, buffer, buffer, buffer)
   }
           } else {
