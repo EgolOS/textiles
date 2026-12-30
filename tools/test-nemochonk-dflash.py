@@ -16,6 +16,7 @@ import numpy as np
 
 from install import HALOGEN_02311_DIGEST, HALOGEN_0242_DIGEST, NEMO, ROOT, install, launch, weight_variants
 import nemochonk_dflash as draft
+import nemochonk_sampling as sampling
 
 
 SOURCE = ROOT / "programs" / NEMO
@@ -26,7 +27,23 @@ def check_package(tmp):
     variants = weight_variants(card)
     assert list(variants) == ["stock", "abliterated"]
     assert launch(NEMO, tmp)[-1].endswith(HALOGEN_0242_DIGEST)
-    assert launch(NEMO, tmp, dflash=True)[-1].endswith(HALOGEN_0242_DIGEST)
+    fast = launch(NEMO, tmp, dflash=True, slots=16)
+    assert fast[-1] == sampling.IMAGE and "HALOGEN_LOOM_SAMPLER=1" in fast
+    assert "HALOGEN_KV_SLOTS=16" in fast
+    assert f"{tmp / 'fast_sampling' / Path(sampling.TEMPLATE).name}:{sampling.TEMPLATE}:ro" in fast
+    assert f"{tmp / 'fast_sampling/llm.loom'}:/models/package/program/llm.loom:ro" in fast
+    assert not any(sampling.TEMPLATE in arg or "fast_sampling" in arg for arg in launch(NEMO, tmp))
+    for version in ("0.24.2", "0.26.99", "0.27.0-rc1", ""):
+        with patch("subprocess.check_output", return_value=version):
+            try:
+                sampling.check_version(sampling.IMAGE)
+            except ValueError as exc:
+                assert "requires Halogen >= 0.27.0" in str(exc)
+            else:
+                raise AssertionError(f"accepted unsupported Halogen {version}")
+    for version in ("0.27.0", "0.28.0", "1.0.0"):
+        with patch("subprocess.check_output", return_value=version):
+            sampling.check_version(sampling.IMAGE)
     cmd8 = launch(NEMO, tmp, slots=8)
     assert "HALOGEN_KV_SLOTS=8" in cmd8 and cmd8[-1].endswith(HALOGEN_0242_DIGEST)
     base = (SOURCE / "program/llm.loom").read_text()
@@ -53,8 +70,40 @@ def check_package(tmp):
                 raise AssertionError(f"accepted invalid {variant} settings")
         assert not (staged / "draft").exists()
     package = tmp / "stock"
+    with patch("subprocess.check_output", side_effect=[b"different template", "0.27.0"]):
+        try:
+            sampling.prepare(package)
+        except ValueError as exc:
+            assert "sampler template" in str(exc)
+        else:
+            raise AssertionError("accepted an unknown sampler template")
+    assert not (package / "fast_sampling").exists()
     text = (package / "program/llm.loom").read_text()
     assert text == (tmp / "abliterated/program/llm.loom").read_text()
+    for variant in variants:
+        staged = tmp / variant
+        (staged / "fast_sampling").mkdir()
+        sampling.build(staged)
+        assert (staged / "program/llm.loom").read_text() == text
+        generated = (staged / "fast_sampling/llm.loom").read_text()
+        assert generated.count("kernel.launch @one_allowed_token(%metadata, %halogen_table,") == 1
+        assert generated.count("kernel.launch @unmasked_head[%gate]") == 1
+        assert generated.count("kernel.launch @forced_head[%gate]") == 1
+        assert "kernel.launch @q4_linear_262144x3072(%t9, %w1111, %adv_log)" not in generated
+        assert generated.index("kernel.launch @ctx_single(%adv_log") < generated.index("kernel.launch @defer_context")
+        propose = generated.split("command.def public @llm_mtp_propose()", 1)[1].split("\n}", 1)[0]
+        pending = propose.index("kernel.launch @pending_context")
+        restore = propose.index("kernel.launch @restore_context[%plan]")
+        assert pending < restore < propose.index("kernel.launch @q1k_shortlist")
+    # Fail closed if a ref no longer has the expected scalar head.
+    alternate = tmp / "abliterated"
+    (alternate / "program/llm.loom").write_text(text.replace("@ctx_single(%adv_log", "@other(%adv_log"))
+    try:
+        sampling.build(alternate)
+    except ValueError as exc:
+        assert "Unexpected DFlash2 graph" in str(exc)
+    else:
+        raise AssertionError("accepted an unexpected scalar head")
     assert "// @dflash " not in text
     assert text.count("kernel.launch @draft_reset_epoch(") == 1
     assert text.count("kernel.launch @draft_begin_epoch(") == 2
@@ -182,6 +231,8 @@ def check_install(tmp):
         )
         with (
             patch("install.subprocess.run", side_effect=stage) as calls,
+            patch.object(sampling, "prepare") as sampler,
+            patch.object(sampling, "build") as graph,
             patch.object(draft, "prepare", return_value=args.dflash_checkpoint) as prepare,
             patch.object(draft, "build", side_effect=build) as pack,
         ):
@@ -194,7 +245,8 @@ def check_install(tmp):
         download = calls.call_args.args[0]
         assert download[2] == pin["repository"] and download[-3] == pin["revision"]
         runner = (dst / "run.sh").read_text()
-        assert HALOGEN_0242_DIGEST in runner
+        assert sampler.call_count == graph.call_count == 1
+        assert sampling.IMAGE in runner and sampling.TEMPLATE in runner
         assert f"HALOGEN_KV_SLOTS={slots or 4}" in runner
 
 
@@ -328,6 +380,51 @@ def gpu_checks(text, tmp):
 
     def fill(n, value=-1):
         return np.full(n, value, "<i4")
+
+    # Exercise the exact gate against the same row stride and bit numbering as the sampler.
+    forced = (SOURCE / "variants/fast_sampling/forced.loom").read_text()
+    for name in ("one_allowed_token", "pending_context"):
+        code.append(kernel(forced, name))
+    stride = 532512
+    for label, row, mask, expected, flags, k, selected in (
+        ("id_zero", 0, [0], 1, 4, 20, True),
+        ("high_slot", 15, [262143], 262144, 15, 0, True),
+        ("think_end", 0, [35], 0, 4, 20, True),
+        ("no_mask", 0, [31], 0, 3, 20, True),
+        ("empty", 0, [], 0, 4, 20, True),
+        ("two_bits", 0, [0, 31], 0, 4, 20, True),
+        ("two_words", 0, [31, 8192], 0, 4, 20, True),
+        ("export", 0, [32], 0, 4, 1 << 30, True),
+        ("unselected", 0, [127], 0, 4, 20, False),
+    ):
+        case("mask_" + label)
+        meta = metadata(0, size=1, owner=row, credit=0, selected=selected)
+        meta[11] = k
+        table = fill(64 + (row + 1) * stride, 0)
+        table[:4] = [1213418832, row + 1, 262144, stride]
+        base = 64 + row * stride
+        table[base] = flags
+        for token in mask:
+            table.view("<u4")[base + 524320 + token // 32] |= np.uint32(1 << (token % 32))
+        data("meta", meta)
+        data("table", table)
+        data("gate", fill(1))
+        call("one_allowed_token", "meta", "table", "gate")
+        check("gate", ints(expected))
+        end()
+
+    case("pending_physical_rows")
+    meta = metadata(0, spans=4)
+    meta[7:43:9] = [15, 3, 15, 0]
+    carry = fill(16 * 83008, 0)
+    for row in (0, 7, 15):
+        carry[row * 83008 + 3072] = -1
+    data("meta", meta)
+    data("carry", carry)
+    data("plan", fill(17))
+    call("pending_context", "meta", "carry", "plan")
+    check("plan", ints(2, 15, 0, *([-1] * 14)))
+    end()
 
     # Bind each panel index to a constant so loom-test can run the real split.
     split = kernel(text, "pp_partition")

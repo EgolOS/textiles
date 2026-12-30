@@ -1,0 +1,123 @@
+--- a/halogen_genllm_sampler.loom.in
++++ b/halogen_genllm_sampler.loom.in
+@@ -82,6 +82,7 @@
+ kernel.def export("halogen_shape") @halogen_shape(%spans: index) {
+   %c1 = index.constant 1 : index
+-  %c256 = index.constant 256 : index
+-  kernel.launch.config workgroups(%spans, %c1, %c1) workgroup_size(%c256, %c1, %c1) : index
++  %lanes = index.constant 128 : index
++  %parts = index.constant 512 : index
++  kernel.launch.config workgroups(%spans, %parts, %c1) workgroup_size(%lanes, %c1, %c1) : index
+ } launch(%spans_arg: index, %mode_arg: index, %tokens_arg: index, %metadata: buffer, %partials: buffer, %logits: buffer, %table: buffer, %tokens: buffer, %epoch: buffer) {
+   %spans = index.assume %spans_arg [range(%spans_arg, 1, 8192)] : index
+@@ -91,5 +92,6 @@
+   %span = index.assume %group [lt(%group, %spans)] : index
+   %lane_raw = kernel.workitem.id<x> : index
+-  %lane = index.assume %lane_raw [range(%lane_raw, 0, 255)] : index
++  %lane = index.assume %lane_raw [range(%lane_raw, 0, 127)] : index
++  %part = kernel.workgroup.id<y> : index
+   %zero_o = index.constant 0 : offset
+   %c16_o = index.constant 16 : offset
+@@ -103,5 +105,5 @@
+   %c64 = index.constant 64 : index
+   %c128 = index.constant 128 : index
+-  %c256 = index.constant 256 : index
++  %parts = index.constant 512 : index
+   %n_chunks = index.constant {{CHUNKS}} : index
+   %vocab = index.constant {{VOCAB}} : index
+@@ -136,5 +138,7 @@
+     %records = buffer.view %metadata[%c16_o] : buffer -> view<[%spans]x9xi32>
+     // A full-row request @halogen_full made for the head ends here, before the package's own kernels read the word.
+-    scf.if %lead {
++    %primary = index.cmp eq, %part, %c0 : index
++    %clear = scalar.andi %primary, %lead : i1
++    scf.if %clear {
+       %k_word = view.load %records[%span, 7] : view<[%spans]x9xi32> -> i32
+       %ours_bit = scalar.constant 536870912 : i32
+@@ -206,5 +210,13 @@
+       %minp_on = scalar.andi %minp_set, %sampled : i1
+       %acting = scalar.ori %shaping, %minp_on : i1
+-      scf.if %acting {
++      // Split only independent chunks. min_p and capped transforms require row-wide reductions.
++      %min_value = func.call @halogen_cand(%low_sentinel) : (f32) -> (f32)
++      %threshold = scalar.constant -1.0e30 : f32
++      %capped = scalar.cmpf ogt, %min_value, %threshold : f32
++      %whole = scalar.ori %minp_on, %capped : i1
++      %split = scalar.xori %whole, %yes : i1
++      %owns = scalar.ori %split, %primary : i1
++      %run = scalar.andi %acting, %owns : i1
++      scf.if %run {
+         // Verifier row j of a drafted span: its drafted inputs 1..j join the history.
+ {{DRAFTS_LINE}}
+@@ -270,10 +282,18 @@
+         %freq_bits = view.load %tab[%freq_b] : view<[%words]xi32> -> i32
+         %frequency = scalar.bitcast %freq_bits : i32 to f32
+-        // Pass 1. Each lane owns whole chunks of 128 ids, so a chunk's maximum is read back by the lane that wrote it.
+-        // The row's best shaped score (for min_p) is reduced over the lanes after the pass.
+-        %lane_best = scf.for %c = [%lane to %n_chunks step %c256](%lb = %low_sentinel : f32) -> (f32) {
++        // On the split path all 128 lanes visit the same chunk, one token per lane.
++        // The fallback keeps one lane per complete chunk, including its second pass.
++        %start_chunk = scf.select %split, %part, %lane : index
++        %next_chunk = scf.select %split, %parts, %c128 : index
++        %start_token = scf.select %split, %lane, %c0 : index
++        %next_token = scf.select %split, %c128, %c1 : index
++        %empty = scalar.constant -2.9e38 : f32
++        %refresh = scalar.constant {{REFRESH}} : i1
++        %publish = scalar.andi %split, %refresh : i1
++        %lane_best = scf.for %c = [%start_chunk to %n_chunks step %next_chunk](%lb = %low_sentinel : f32) -> (f32) {
+           %cb = index.assume %c [range(%c, 0, {{CHUNKS_LAST}})] : index
+           %first = index.mul %cb, %c128 : index
+-          %cbest = scf.for %i = [%c0 to %c128 step %c1](%acc_b = %lb : f32) -> (f32) {
++          %initial = scf.select %split, %empty, %lb : f32
++          %cbest = scf.for %i = [%start_token to %c128 step %next_token](%acc_b = %initial : f32) -> (f32) {
+             %v = index.add %first, %i : index
+             %in_vocab = index.cmp ult, %v, %vocab : index
+@@ -353,6 +373,8 @@
+               }
+               %kept_t = scf.select %shaping, %score_t, %x0 : f32
+-              %up = scalar.cmpf ogt, %kept_t, %acc_b : f32
+-              %nb = scf.select %up, %kept_t, %acc_b : f32
++              // Match the stored bits read by pass two, including unchanged signed zero.
++              %candidate = scf.select %split, %score_raw, %kept_t : f32
++              %up = scalar.cmpf ogt, %candidate, %acc_b : f32
++              %nb = scf.select %up, %candidate, %acc_b : f32
+               scf.yield %nb : f32
+             } else {
+@@ -361,6 +383,24 @@
+             scf.yield %next_b : f32
+           }
++          scf.if %publish {
++            // The lowest winning lane stores its own bits, preserving ties (including signed zero).
++            %maximum = kernel.workgroup.reduce<maxnumf> %cbest : f32
++            %tied = scalar.cmpf oeq, %cbest, %maximum : f32
++            %lane32 = index.cast %lane : index to i32
++            %none = scalar.constant 128 : i32
++            %choice = scf.select %tied, %lane32, %none : i32
++            %winner = kernel.workgroup.reduce<minsi> %choice : i32
++            %store = scalar.cmpi eq, %winner, %lane32 : i32
++            scf.if %store {
++              %token = index.add %first, %lane : index
++              %id = index.cast %token : index to i32
++              %bits = scalar.bitcast %cbest : f32 to i32
++              view.store %bits, %chunk_best[%span, %cb, %c0] : i32, view<[%spans]x{{CHUNKS}}x2xi32>
++              view.store %id, %chunk_best[%span, %cb, %c1] : i32, view<[%spans]x{{CHUNKS}}x2xi32>
++            }
++          }
+           scf.yield %cbest : f32
+         }
++        scf.if %whole {
+         %row_best = kernel.workgroup.reduce<maxnumf> %lane_best : f32
+         // min_p is a floor on the weight exp((s - s_best) / T), the same arithmetic as the generated draw.
+@@ -378,5 +418,5 @@
+         %refresh_on = scalar.constant {{REFRESH}} : i1
+         %chunk_floor = scalar.constant -2.9e38 : f32
+-        %lane_n = scf.for %c = [%lane to %n_chunks step %c256](%acc_n = %c0_i32 : i32) -> (i32) {
++        %lane_n = scf.for %c = [%lane to %n_chunks step %c128](%acc_n = %c0_i32 : i32) -> (i32) {
+           %cb = index.assume %c [range(%c, 0, {{CHUNKS_LAST}})] : index
+           %first = index.mul %cb, %c128 : index
+@@ -452,4 +492,5 @@
+             }
+           }
++        }
+         }
+       }

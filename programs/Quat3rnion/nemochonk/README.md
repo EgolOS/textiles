@@ -106,7 +106,7 @@ per lane and 4,096-token prefill chunks. The preset sets `rows` to 8 and
 limit, and the kernels serve at most 16 lanes. The installer defaults to
 `HALOGEN_KV_SLOTS=4` for conservative memory usage; pass `--slots 8`,
 `--slots 16`, or `--slots 2` to `tools/install.py` to select 8, 16, or 2
-concurrent sessions (all NemoChonk installs use Halogen 0.24.2). The installer
+concurrent sessions (Halogen 0.24.2 by default, 0.27.0 with `--dflash`). The installer
 sets a default output limit of 8,192 tokens and a cap of 65,536 tokens.
 
 ### Named conversations
@@ -228,6 +228,10 @@ from the standard packages. The installer downloads a 1.12 GB
 [DFlash2 checkpoint](https://huggingface.co/tlwu/NemoChonk-Nano-95B-A7B-DFlash2/tree/9ab9d4aa5aa89e631f4f2e8b640e96e03943abd6)
 and builds 541 MB of draft files locally. To reuse a downloaded checkpoint,
 add `--dflash-checkpoint /path/to/model.safetensors`.
+
+DFlash2 requires Podman at install time and Halogen **0.27.0 or later**.
+The installer pulls the pinned 0.27.0 image if needed, checks its version
+and prepares a parallel sampler. Use the generated `run.sh` to load it.
 
 ### Manual preparation
 
