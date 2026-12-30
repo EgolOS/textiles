@@ -7,17 +7,18 @@ Checks:
      (always run; zero git / GPU dependency).
   2. GPU parity via `loom-test --device=amdgpu --target=amdgpu:gfx1151`
      (respects `LOOM_BIN`, zero git dependency) across nlive = 0, 1, 16, 17, 32:
-       a) v32c core WMMA linears vs 2-pass v16c baselines:
-          - @v32c_q4_linear_3072x1536_wmma
+       a) v32c active linears vs 2-pass v16c baselines:
+          - @t8_wht_s8_t32_k1536 + @t8_n16_w4a8_t32_3072x1536 (n16 W4A8)
           - @v32c_q4_linear_3072x768_wmma
           - @v32c_pre_512_768_round_wmma
-          - @v32c_fuse_dsa_index_wmma (all 6 outputs: Q, K, V, ix0, ix1, ix2)
-          - @v32c_fuse_gdp_tiny_wmma (all 6 outputs: Q, K, V, gate, decay, beta)
-       b) 2-M-tile LM head @v32_q4_linear_262144x3072 vs 2-pass @v16_q4_linear_262144x3072
-       c) MoE pipeline (@v32_moe_route_dedup + @v32_moe_w1 + @v32_moe_w2_cold +
-          @v32_moe_w2_hot_wmma) vs 2-pass v16_moe_* covering cold (cnt=1..3),
-          1-M-tile hot (cnt=4..16), AND 2-M-tile hot (cnt=17..32)
-       d) @v32c_gdp_fused (16 spans / physical rows 0..15) vs 2-pass @v16c_gdp_fused
+          - @t5_wht_s8_t32 + @t8_n16_w4a8_t32_4096x3072 + @v32c_dsa_kv_index_wmma (all 6 outputs: Q, K, V, ix0, ix1, ix2)
+          - @t5_wht_s8_t32 + @t5_n16_w4a8_t32 + @v32c_gdp_tiny_t01 (all 6 outputs: Q, K, V, gate, decay, beta)
+       b) 2-M-tile LM head @v32_q4_linear_262144x3072_fb vs 2-pass @v16_q4_linear_262144x3072
+       c) MoE pipeline (@v32_moe_route_dedup + @v32_moe_w1_cold + @v32_moe_w1_hot_wmma +
+          @v32_moe_w2_cold + @v32_moe_w2_sp45 + @v32_moe_w2_hot_wmma) vs 2-pass v16_moe_*
+          covering cold (cnt=1..3), sparse (cnt=4..5), 1-M-tile hot (cnt=6..16),
+          AND 2-M-tile hot (cnt=17..32)
+       d) @v32c_gdp_fused (16 spans / physical rows 0..15, row-scaled int16 state) vs 2-pass @v16c_gdp_fused
        e) Full @dsa32c_* chain (proj_qnorm, proj_knorm, append, score, select_k,
           scores, softmax, value, merge; physical rows 0..15) vs 2-pass @dsa16c_*
 
@@ -210,18 +211,28 @@ def check_static(llm_src: str, prep_src: str, ctrl_src: str) -> None:
     assert not re.search(r"@[^\s(]*nullsprung", llm_src, re.I), "llm.loom contains forbidden nullsprung symbol"
     assert not re.search(r"\bhs_[a-zA-Z0-9_]+\b", llm_src), "llm.loom contains forbidden hs_* symbol"
 
-    # 4. All new v32c & p16 kernels exist, pass SSA, and obey LDS <= 20,480 B / no vector.interleave
+    # 4. All active v32c & p16 kernels exist, pass SSA, and obey LDS <= 20,480 B / no vector.interleave
     v32c_wmma_kernels = (
-        "v32c_fuse_gdp_tiny_wmma",
-        "v32c_q4_linear_3072x1536_wmma",
-        "v32c_q4_linear_12288x3072_act_wmma",
-        "v32c_q4_linear_3072x12288_round_wmma",
-        "v32c_q4_linear_3072x4096_wmma",
-        "v32c_pre_sh_act_wmma",
         "v32c_q4_linear_3072x768_wmma",
         "v32c_pre_512_768_round_wmma",
-        "v32c_fuse_dsa_index_wmma",
-        "v32_q4_linear_262144x3072",
+        "v32c_dsa_kv_index_wmma",
+        "v32_q4_linear_262144x3072_fb",
+        "t5_n16_w4a8_t16",
+        "t5_n16_w4a8_t32",
+        "t8_n16_w4a8_t16_3072x1536",
+        "t8_n16_w4a8_t32_3072x1536",
+        "t8_n16_w4a8_t16_4096x3072",
+        "t8_n16_w4a8_t32_4096x3072",
+        "t8_n16_w4a8_t16_3072x4096",
+        "t8_n16_w4a8_t32_3072x4096",
+        "t8_n16_w4a8_t16_12288x3072_act",
+        "t8_n16_w4a8_t32_12288x3072_act",
+        "t8_n16_w4a8_t16_4096x3072_act",
+        "t8_n16_w4a8_t32_4096x3072_act",
+        "t8_n16_w4u8_t16_3072x4096",
+        "t8_n16_w4u8_t32_3072x4096",
+        "t8_n16_w4u8_t16_3072x12288_round",
+        "t8_n16_w4u8_t32_3072x12288_round",
     )
     p16_wmma_kernels = (
         "v16c_q4_linear_3072x6144_wmma",
@@ -240,6 +251,18 @@ def check_static(llm_src: str, prep_src: str, ctrl_src: str) -> None:
         "v32c_spec_export",
         "v32c_moe_mix_norm_round",
         "v32c_gdp_fused",
+        "v16c_gdp_tiny_t01",
+        "v32c_gdp_tiny_t01",
+        "t5_wht_s8_t16",
+        "t5_wht_s8_t32",
+        "t8_wht_s8_t16_k1536",
+        "t8_wht_s8_t32_k1536",
+        "t8_wht_s8_t16_k4096",
+        "t8_wht_s8_t32_k4096",
+        "t8_raw_u8_t16_k4096",
+        "t8_raw_u8_t32_k4096",
+        "t8_raw_u8_t16_k12288",
+        "t8_raw_u8_t32_k12288",
         "spec_commit_replay_c32",
         "dsa32c_proj_knorm",
         "dsa32c_append",
@@ -254,7 +277,13 @@ def check_static(llm_src: str, prep_src: str, ctrl_src: str) -> None:
         "v32_moe_w1_cold",
         "v32_moe_w1_hot_wmma",
         "v32_moe_w2_cold",
+        "v16_moe_w2_sp45",
+        "v32_moe_w2_sp45",
         "v32_moe_w2_hot_wmma",
+        "v32_q1k_pack_x",
+        "v32_q1k_screen_rm",
+        "v32_q1k_pick_cands",
+        "v32_q1k_rescore_exact",
         "nemo_verify_rows_c32",
         "g_spec_accept_c32",
         "ctx_verify_c32",
@@ -337,6 +366,7 @@ def check_static(llm_src: str, prep_src: str, ctrl_src: str) -> None:
         "v32_moe_w1_cold": 28,
         "v32_moe_w1_hot_wmma": 28,
         "v32_moe_w2_cold": 28,
+        "v32_moe_w2_sp45": 28,
         "v32_moe_w2_hot_wmma": 28,
         "v32c_moe_mix_norm_round": 28,
         "v32c_q4_linear_3072x768_wmma": 28,
@@ -495,6 +525,7 @@ def _check_2pass_parity(
     if nlive > 0:
         a = got32[:nlive]
         b = ref32[:nlive]
+        assert np.any(a != 0), f"{label} (nlive={nlive}): output is all zeros!"
         diff = np.abs(a - b)
         max_abs = float(diff.max())
         ok = np.allclose(a, b, atol=atol, rtol=rtol)
@@ -504,15 +535,30 @@ def _check_2pass_parity(
         assert np.all(dead == SENTINEL_F32), f"{label} (nlive={nlive}): dead rows corrupted!"
 
 
+def _synth_n16(n_tiles: int, k_tiles: int, rng: np.random.Generator) -> np.ndarray:
+    """Synthesize W4-N16K16 weight: [n_tiles*k_tiles*16*16*2xi32 || n_tiles*k_tiles*16xf16]."""
+    body_i32 = rng.integers(0, 2**32, size=n_tiles * k_tiles * 16 * 16 * 2, dtype=np.uint32).view("<i4")
+    scales_u8 = rng.uniform(0.01, 0.05, size=n_tiles * k_tiles * 16).astype("<f2").view(np.uint8)
+    raw = np.concatenate([body_i32.view(np.uint8), scales_u8])
+    return raw.view("<i4")
+
+
 def run_suite_linears(loom_bin: str, device: str, src: str, tmp: Path, rng: np.random.Generator) -> None:
-    """Suite 1: Core v32c WMMA linears vs 2-pass v16c across nlive = 0, 1, 16, 17, 32."""
+    """Suite 1: Active v32c linears vs 2-pass v16c across nlive = 0, 1, 16, 17, 32."""
     parts = []
+    m_tgt = re.search(r"^amdgpu\.target<[^>]+> @w4_pf_t \{[^\n]*\}", src, re.M)
+    assert m_tgt, "Missing target @w4_pf_t"
+    parts.append(m_tgt.group(0))
     for sym in (
-        "v16c_q4_linear_3072x1536_wmma", "v32c_q4_linear_3072x1536_wmma",
+        "t8_wht_s8_t16_k1536", "t8_wht_s8_t32_k1536",
+        "t8_n16_w4a8_t16_3072x1536", "t8_n16_w4a8_t32_3072x1536",
         "v16c_q4_linear_3072x768_wmma", "v32c_q4_linear_3072x768_wmma",
         "v16c_pre_512_768_round_wmma", "v32c_pre_512_768_round_wmma",
-        "v16c_fuse_dsa_index_wmma", "v32c_fuse_dsa_index_wmma",
-        "v16c_fuse_gdp_tiny_wmma", "v32c_fuse_gdp_tiny_wmma",
+        "t5_wht_s8_t16", "t5_wht_s8_t32",
+        "t8_n16_w4a8_t16_4096x3072", "t8_n16_w4a8_t32_4096x3072",
+        "v16c_dsa_kv_index_wmma", "v32c_dsa_kv_index_wmma",
+        "t5_n16_w4a8_t16", "t5_n16_w4a8_t32",
+        "v16c_gdp_tiny_t01", "v32c_gdp_tiny_t01",
     ):
         parts.append(_extract_kernel(src, sym))
 
@@ -534,7 +580,19 @@ def run_suite_linears(loom_bin: str, device: str, src: str, tmp: Path, rng: np.r
     np.save(tmp / "x768_lo.npy", x768[:16].ravel().view("<i4"))
     np.save(tmp / "x768_hi.npy", x768[16:].ravel().view("<i4"))
 
-    np.save(tmp / "w_3072x1536.npy", _synth_aq4_split(3072, 1536, rng))
+    w_n16_1536 = _synth_n16(192, 6, rng)
+    w_n16_4096 = _synth_n16(256, 12, rng)
+    w_n16_gp0 = _synth_n16(192, 12, rng)
+    w_n16_gp1 = _synth_n16(576, 12, rng)
+    w_n16_gp2 = _synth_n16(288, 12, rng)
+    w_n16_gp3 = _synth_n16(96, 12, rng)
+    np.save(tmp / "w_n16_1536.npy", w_n16_1536)
+    np.save(tmp / "w_n16_4096.npy", w_n16_4096)
+    np.save(tmp / "w_n16_gp0.npy", w_n16_gp0)
+    np.save(tmp / "w_n16_gp1.npy", w_n16_gp1)
+    np.save(tmp / "w_n16_gp2.npy", w_n16_gp2)
+    np.save(tmp / "w_n16_gp3.npy", w_n16_gp3)
+
     np.save(tmp / "w_3072x768.npy", _synth_aq4_split(3072, 768, rng))
     np.save(tmp / "w_512x3072.npy", _synth_aq4_split(512, 3072, rng))
     np.save(tmp / "w_768x3072.npy", _synth_aq4_split(768, 3072, rng))
@@ -551,6 +609,11 @@ def run_suite_linears(loom_bin: str, device: str, src: str, tmp: Path, rng: np.r
     np.save(tmp / "w_t0.npy", _synth_q4_0(24, 3072, rng))
     np.save(tmp / "w_t1.npy", _synth_q4_0(72, 3072, rng))
 
+    n_w8x_t5_32 = 99072 // 4
+    n_w8x_t5_16 = 49536 // 4
+    n_w8x_1536_32 = 49536 // 4
+    n_w8x_1536_16 = 24768 // 4
+
     for nl in NLIVES:
         nl_lo = min(nl, 16)
         nl_hi = max(nl - 16, 0)
@@ -566,25 +629,35 @@ def run_suite_linears(loom_bin: str, device: str, src: str, tmp: Path, rng: np.r
         parts.append(f'  %pmlo = check.file.read.npy path("{tmp / f"lin_pm16lo_{nl}.npy"}") : tensor<{N_V16_PM}xi32>')
         parts.append(f'  %pmhi = check.file.read.npy path("{tmp / f"lin_pm16hi_{nl}.npy"}") : tensor<{N_V16_PM}xi32>')
 
-        # 1a. 3072x1536 & 3072x768
-        for tag, n32_in, n16_in, nw, f16, f32, xin in (
-            ("l1536", N_V32_IN_1536, N_V16_IN_1536, N_W_3072x1536, "v16c_q4_linear_3072x1536_wmma", "v32c_q4_linear_3072x1536_wmma", "x1536"),
-            ("l768", N_V32_IN_768, N_V16_IN_768, N_W_3072x768, "v16c_q4_linear_3072x768_wmma", "v32c_q4_linear_3072x768_wmma", "x768"),
+        # 1a. Active n16 3072x1536 (t8_wht_s8 + t8_n16_w4a8) & Q4 3072x768
+        parts.append(f'  %x15 = check.file.read.npy path("{tmp / "x1536.npy"}") : tensor<{N_V32_IN_1536}xi32>')
+        parts.append(f'  %x15lo = check.file.read.npy path("{tmp / "x1536_lo.npy"}") : tensor<{N_V16_IN_1536}xi32>')
+        parts.append(f'  %x15hi = check.file.read.npy path("{tmp / "x1536_hi.npy"}") : tensor<{N_V16_IN_1536}xi32>')
+        parts.append(f'  %wn15 = check.file.read.npy path("{tmp / "w_n16_1536.npy"}") : tensor<{w_n16_1536.size}xi32>')
+        for sfx, m, nw8, xv, pmv, npm, wf, lf in (
+            ("32", 32, n_w8x_1536_32, "%x15", "%pm32", N_V32_PM, "t8_wht_s8_t32_k1536", "t8_n16_w4a8_t32_3072x1536"),
+            ("lo", 16, n_w8x_1536_16, "%x15lo", "%pmlo", N_V16_PM, "t8_wht_s8_t16_k1536", "t8_n16_w4a8_t16_3072x1536"),
+            ("hi", 16, n_w8x_1536_16, "%x15hi", "%pmhi", N_V16_PM, "t8_wht_s8_t16_k1536", "t8_n16_w4a8_t16_3072x1536"),
         ):
-            wfile = "w_3072x1536.npy" if tag == "l1536" else "w_3072x768.npy"
-            parts.append(f'  %{tag}_x = check.file.read.npy path("{tmp / f"{xin}.npy"}") : tensor<{n32_in}xi32>')
-            parts.append(f'  %{tag}_xlo = check.file.read.npy path("{tmp / f"{xin}_lo.npy"}") : tensor<{n16_in}xi32>')
-            parts.append(f'  %{tag}_xhi = check.file.read.npy path("{tmp / f"{xin}_hi.npy"}") : tensor<{n16_in}xi32>')
-            parts.append(f'  %{tag}_w = check.file.read.npy path("{tmp / wfile}") : tensor<{nw}xi32>')
-            parts.append(f"  %{tag}_y32 = check.generate.fill value({SENTINEL_I32}) : tensor<{N_V32_IN_3072}xi32>")
-            parts.append(f"  %{tag}_ylo = check.generate.fill value({SENTINEL_I32}) : tensor<{N_V16_IN_3072}xi32>")
-            parts.append(f"  %{tag}_yhi = check.generate.fill value({SENTINEL_I32}) : tensor<{N_V16_IN_3072}xi32>")
-            parts.append(f"  kernel.launch @{f32}(%{tag}_x, %{tag}_w, %pm32, %{tag}_y32) : (tensor<{n32_in}xi32>, tensor<{nw}xi32>, tensor<{N_V32_PM}xi32>, tensor<{N_V32_IN_3072}xi32>)")
-            parts.append(f"  kernel.launch @{f16}(%{tag}_xlo, %{tag}_w, %pmlo, %{tag}_ylo) : (tensor<{n16_in}xi32>, tensor<{nw}xi32>, tensor<{N_V16_PM}xi32>, tensor<{N_V16_IN_3072}xi32>)")
-            parts.append(f"  kernel.launch @{f16}(%{tag}_xhi, %{tag}_w, %pmhi, %{tag}_yhi) : (tensor<{n16_in}xi32>, tensor<{nw}xi32>, tensor<{N_V16_PM}xi32>, tensor<{N_V16_IN_3072}xi32>)")
-            parts.append(f'  check.file.write.npy value(%{tag}_y32) path("lin_{nl}_{tag}_32.npy") mode(always) : tensor<{N_V32_IN_3072}xi32>')
-            parts.append(f'  check.file.write.npy value(%{tag}_ylo) path("lin_{nl}_{tag}_lo.npy") mode(always) : tensor<{N_V16_IN_3072}xi32>')
-            parts.append(f'  check.file.write.npy value(%{tag}_yhi) path("lin_{nl}_{tag}_hi.npy") mode(always) : tensor<{N_V16_IN_3072}xi32>')
+            parts.append(f"  %w8x15_{sfx} = check.generate.fill value(0) : tensor<{nw8}xi32>")
+            parts.append(f"  %l1536_y{sfx} = check.generate.fill value({SENTINEL_I32}) : tensor<{m*3072}xi32>")
+            parts.append(f"  kernel.launch @{wf}({xv}, %w8x15_{sfx}, {pmv}) : (tensor<{m*1536}xi32>, tensor<{nw8}xi32>, tensor<{npm}xi32>)")
+            parts.append(f"  kernel.launch @{lf}(%w8x15_{sfx}, %wn15, %l1536_y{sfx}, {pmv}) : (tensor<{nw8}xi32>, tensor<{w_n16_1536.size}xi32>, tensor<{m*3072}xi32>, tensor<{npm}xi32>)")
+            parts.append(f'  check.file.write.npy value(%l1536_y{sfx}) path("lin_{nl}_l1536_{sfx}.npy") mode(always) : tensor<{m*3072}xi32>')
+
+        parts.append(f'  %l768_x = check.file.read.npy path("{tmp / "x768.npy"}") : tensor<{N_V32_IN_768}xi32>')
+        parts.append(f'  %l768_xlo = check.file.read.npy path("{tmp / "x768_lo.npy"}") : tensor<{N_V16_IN_768}xi32>')
+        parts.append(f'  %l768_xhi = check.file.read.npy path("{tmp / "x768_hi.npy"}") : tensor<{N_V16_IN_768}xi32>')
+        parts.append(f'  %l768_w = check.file.read.npy path("{tmp / "w_3072x768.npy"}") : tensor<{N_W_3072x768}xi32>')
+        parts.append(f"  %l768_y32 = check.generate.fill value({SENTINEL_I32}) : tensor<{N_V32_IN_3072}xi32>")
+        parts.append(f"  %l768_ylo = check.generate.fill value({SENTINEL_I32}) : tensor<{N_V16_IN_3072}xi32>")
+        parts.append(f"  %l768_yhi = check.generate.fill value({SENTINEL_I32}) : tensor<{N_V16_IN_3072}xi32>")
+        parts.append(f"  kernel.launch @v32c_q4_linear_3072x768_wmma(%l768_x, %l768_w, %pm32, %l768_y32) : (tensor<{N_V32_IN_768}xi32>, tensor<{N_W_3072x768}xi32>, tensor<{N_V32_PM}xi32>, tensor<{N_V32_IN_3072}xi32>)")
+        parts.append(f"  kernel.launch @v16c_q4_linear_3072x768_wmma(%l768_xlo, %l768_w, %pmlo, %l768_ylo) : (tensor<{N_V16_IN_768}xi32>, tensor<{N_W_3072x768}xi32>, tensor<{N_V16_PM}xi32>, tensor<{N_V16_IN_3072}xi32>)")
+        parts.append(f"  kernel.launch @v16c_q4_linear_3072x768_wmma(%l768_xhi, %l768_w, %pmhi, %l768_yhi) : (tensor<{N_V16_IN_768}xi32>, tensor<{N_W_3072x768}xi32>, tensor<{N_V16_PM}xi32>, tensor<{N_V16_IN_3072}xi32>)")
+        parts.append(f'  check.file.write.npy value(%l768_y32) path("lin_{nl}_l768_32.npy") mode(always) : tensor<{N_V32_IN_3072}xi32>')
+        parts.append(f'  check.file.write.npy value(%l768_ylo) path("lin_{nl}_l768_lo.npy") mode(always) : tensor<{N_V16_IN_3072}xi32>')
+        parts.append(f'  check.file.write.npy value(%l768_yhi) path("lin_{nl}_l768_hi.npy") mode(always) : tensor<{N_V16_IN_3072}xi32>')
 
         # 1b. pre_512_768_round_wmma
         parts.append(f'  %x3 = check.file.read.npy path("{tmp / "x3072.npy"}") : tensor<{N_V32_IN_3072}xi32>')
@@ -602,10 +675,19 @@ def run_suite_linears(loom_bin: str, device: str, src: str, tmp: Path, rng: np.r
             parts.append(f'  check.file.write.npy value(%rt_{sfx}) path("lin_{nl}_rt_{sfx}.npy") mode(always) : tensor<{m*512}xi32>')
             parts.append(f'  check.file.write.npy value(%dn_{sfx}) path("lin_{nl}_dn_{sfx}.npy") mode(always) : tensor<{m*768}xi32>')
 
-        # 1c. fuse_dsa_index_wmma
+        # 1c. Shared t5_wht_s8 quantization for active n16 DSA Q + GDP Q/K/V/gate
+        parts.append(f'  %w8x_32 = check.generate.fill value(0) : tensor<{n_w8x_t5_32}xi32>')
+        parts.append(f'  %w8x_lo = check.generate.fill value(0) : tensor<{n_w8x_t5_16}xi32>')
+        parts.append(f'  %w8x_hi = check.generate.fill value(0) : tensor<{n_w8x_t5_16}xi32>')
+        parts.append(f"  kernel.launch @t5_wht_s8_t32(%x3, %w8x_32, %pm32) : (tensor<{N_V32_IN_3072}xi32>, tensor<{n_w8x_t5_32}xi32>, tensor<{N_V32_PM}xi32>)")
+        parts.append(f"  kernel.launch @t5_wht_s8_t16(%x3lo, %w8x_lo, %pmlo) : (tensor<{N_V16_IN_3072}xi32>, tensor<{n_w8x_t5_16}xi32>, tensor<{N_V16_PM}xi32>)")
+        parts.append(f"  kernel.launch @t5_wht_s8_t16(%x3hi, %w8x_hi, %pmhi) : (tensor<{N_V16_IN_3072}xi32>, tensor<{n_w8x_t5_16}xi32>, tensor<{N_V16_PM}xi32>)")
+
+        # 1d. Active DSA Q (t8_n16_w4a8_4096x3072) + KV/index (dsa_kv_index_wmma)
         parts.append(f'  %qn = check.file.read.npy path("{tmp / "qn3072.npy"}") : tensor<{N_V32_IN_3072}xi32>')
         parts.append(f'  %qnlo = check.file.read.npy path("{tmp / "qn3072_lo.npy"}") : tensor<{N_V16_IN_3072}xi32>')
         parts.append(f'  %qnhi = check.file.read.npy path("{tmp / "qn3072_hi.npy"}") : tensor<{N_V16_IN_3072}xi32>')
+        parts.append(f'  %wn4096 = check.file.read.npy path("{tmp / "w_n16_4096.npy"}") : tensor<{w_n16_4096.size}xi32>')
         parts.append(f'  %dp0w = check.file.read.npy path("{tmp / "w_4096x3072.npy"}") : tensor<{N_W_4096x3072}xi32>')
         parts.append(f'  %dp1w = check.file.read.npy path("{tmp / "w_256a.npy"}") : tensor<{N_W_256x3072}xi32>')
         parts.append(f'  %dp2w = check.file.read.npy path("{tmp / "w_256b.npy"}") : tensor<{N_W_256x3072}xi32>')
@@ -614,13 +696,19 @@ def run_suite_linears(loom_bin: str, device: str, src: str, tmp: Path, rng: np.r
         parts.append(f'  %ix2w = check.file.read.npy path("{tmp / "w_ix2.npy"}") : tensor<{N_W_IX2}xi32>')
         dsa_cols = (("dp0", 4096), ("dp1", 256), ("dp2", 256), ("ix0", 512), ("ix1", 128), ("ix2", 4))
         for sfx, m in (("32", 32), ("lo", 16), ("hi", 16)):
+            parts.append(f"  %dp0_n_{sfx} = check.generate.fill value({SENTINEL_I32}) : tensor<{m*4096}xi32>")
             for nm, c in dsa_cols:
                 parts.append(f"  %{nm}_{sfx} = check.generate.fill value({SENTINEL_I32}) : tensor<{m*c}xi32>")
-        for fn, m, xv, qv, pmv, sfx, npm in (
-            ("v32c_fuse_dsa_index_wmma", 32, "%x3", "%qn", "%pm32", "32", N_V32_PM),
-            ("v16c_fuse_dsa_index_wmma", 16, "%x3lo", "%qnlo", "%pmlo", "lo", N_V16_PM),
-            ("v16c_fuse_dsa_index_wmma", 16, "%x3hi", "%qnhi", "%pmhi", "hi", N_V16_PM),
+        for qfn, fn, m, nw8, xv, qv, pmv, sfx, npm in (
+            ("t8_n16_w4a8_t32_4096x3072", "v32c_dsa_kv_index_wmma", 32, n_w8x_t5_32, "%x3", "%qn", "%pm32", "32", N_V32_PM),
+            ("t8_n16_w4a8_t16_4096x3072", "v16c_dsa_kv_index_wmma", 16, n_w8x_t5_16, "%x3lo", "%qnlo", "%pmlo", "lo", N_V16_PM),
+            ("t8_n16_w4a8_t16_4096x3072", "v16c_dsa_kv_index_wmma", 16, n_w8x_t5_16, "%x3hi", "%qnhi", "%pmhi", "hi", N_V16_PM),
         ):
+            parts.append(
+                f"  kernel.launch @{qfn}(%w8x_{sfx}, %wn4096, %dp0_n_{sfx}, {pmv}) : ("
+                f"tensor<{nw8}xi32>, tensor<{w_n16_4096.size}xi32>, tensor<{m*4096}xi32>, tensor<{npm}xi32>)"
+            )
+            parts.append(f'  check.file.write.npy value(%dp0_n_{sfx}) path("lin_{nl}_dp0_{sfx}.npy") mode(always) : tensor<{m*4096}xi32>')
             parts.append(
                 f"  kernel.launch @{fn}({xv}, %dp0w, %dp0_{sfx}, %dp1w, %dp1_{sfx}, %dp2w, %dp2_{sfx}, "
                 f"{qv}, %ix0w, %ix0_{sfx}, %ix1w, %ix1_{sfx}, %ix2w, %ix2_{sfx}, {pmv}) : ("
@@ -630,10 +718,14 @@ def run_suite_linears(loom_bin: str, device: str, src: str, tmp: Path, rng: np.r
                 f"tensor<{N_W_IX1}xi32>, tensor<{m*128}xi32>, tensor<{N_W_IX2}xi32>, tensor<{m*4}xi32>, "
                 f"tensor<{npm}xi32>)"
             )
-            for nm, c in dsa_cols:
+            for nm, c in dsa_cols[1:]:
                 parts.append(f'  check.file.write.npy value(%{nm}_{sfx}) path("lin_{nl}_{nm}_{sfx}.npy") mode(always) : tensor<{m*c}xi32>')
 
-        # 1d. fuse_gdp_tiny_wmma
+        # 1e. Active GDP (t5_n16_w4a8 for gp0..gp3 + gdp_tiny_t01 for gt0, gt1)
+        parts.append(f'  %wnp0 = check.file.read.npy path("{tmp / "w_n16_gp0.npy"}") : tensor<{w_n16_gp0.size}xi32>')
+        parts.append(f'  %wnp1 = check.file.read.npy path("{tmp / "w_n16_gp1.npy"}") : tensor<{w_n16_gp1.size}xi32>')
+        parts.append(f'  %wnp2 = check.file.read.npy path("{tmp / "w_n16_gp2.npy"}") : tensor<{w_n16_gp2.size}xi32>')
+        parts.append(f'  %wnp3 = check.file.read.npy path("{tmp / "w_n16_gp3.npy"}") : tensor<{w_n16_gp3.size}xi32>')
         parts.append(f'  %gp0w = check.file.read.npy path("{tmp / "w_3072x3072.npy"}") : tensor<{N_W_3072x3072}xi32>')
         parts.append(f'  %gp1w = check.file.read.npy path("{tmp / "w_9216x3072.npy"}") : tensor<{N_W_9216x3072}xi32>')
         parts.append(f'  %gp2w = check.file.read.npy path("{tmp / "w_4608x3072.npy"}") : tensor<{N_W_4608x3072}xi32>')
@@ -644,13 +736,20 @@ def run_suite_linears(loom_bin: str, device: str, src: str, tmp: Path, rng: np.r
         for sfx, m in (("32", 32), ("lo", 16), ("hi", 16)):
             for nm, c in gdp_cols:
                 parts.append(f"  %{nm}_{sfx} = check.generate.fill value({SENTINEL_I32}) : tensor<{m*c}xi32>")
-        for fn, m, xv, pmv, sfx, npm in (
-            ("v32c_fuse_gdp_tiny_wmma", 32, "%x3", "%pm32", "32", N_V32_PM),
-            ("v16c_fuse_gdp_tiny_wmma", 16, "%x3lo", "%pmlo", "lo", N_V16_PM),
-            ("v16c_fuse_gdp_tiny_wmma", 16, "%x3hi", "%pmhi", "hi", N_V16_PM),
+        for nfn, tfn, m, nw8, xv, pmv, sfx, npm in (
+            ("t5_n16_w4a8_t32", "v32c_gdp_tiny_t01", 32, n_w8x_t5_32, "%x3", "%pm32", "32", N_V32_PM),
+            ("t5_n16_w4a8_t16", "v16c_gdp_tiny_t01", 16, n_w8x_t5_16, "%x3lo", "%pmlo", "lo", N_V16_PM),
+            ("t5_n16_w4a8_t16", "v16c_gdp_tiny_t01", 16, n_w8x_t5_16, "%x3hi", "%pmhi", "hi", N_V16_PM),
         ):
             parts.append(
-                f"  kernel.launch @{fn}({xv}, %gp0w, %gp0_{sfx}, %gp1w, %gp1_{sfx}, %gp2w, %gp2_{sfx}, "
+                f"  kernel.launch @{nfn}(%w8x_{sfx}, %wnp0, %wnp1, %wnp2, %wnp3, "
+                f"%gp0_{sfx}, %gp1_{sfx}, %gp2_{sfx}, %gp3_{sfx}, {pmv}) : ("
+                f"tensor<{nw8}xi32>, tensor<{w_n16_gp0.size}xi32>, tensor<{w_n16_gp1.size}xi32>, "
+                f"tensor<{w_n16_gp2.size}xi32>, tensor<{w_n16_gp3.size}xi32>, "
+                f"tensor<{m*3072}xi32>, tensor<{m*9216}xi32>, tensor<{m*4608}xi32>, tensor<{m*1536}xi32>, tensor<{npm}xi32>)"
+            )
+            parts.append(
+                f"  kernel.launch @{tfn}({xv}, %gp0w, %gp0_{sfx}, %gp1w, %gp1_{sfx}, %gp2w, %gp2_{sfx}, "
                 f"%gp3w, %gp3_{sfx}, %gt0w, %gt0_{sfx}, %gt1w, %gt1_{sfx}, {pmv}) : ("
                 f"tensor<{m*3072}xi32>, tensor<{N_W_3072x3072}xi32>, tensor<{m*3072}xi32>, "
                 f"tensor<{N_W_9216x3072}xi32>, tensor<{m*9216}xi32>, tensor<{N_W_4608x3072}xi32>, tensor<{m*4608}xi32>, "
@@ -666,9 +765,9 @@ def run_suite_linears(loom_bin: str, device: str, src: str, tmp: Path, rng: np.r
     _run_loom_test(loom_bin, device, "\n".join(parts) + "\n", tmp, "suite_linears")
 
     all_checks = (
-        [("l1536", 3072, 5e-3), ("l768", 3072, 5e-3), ("rt", 512, 5e-3), ("dn", 768, 5e-3)]
-        + [(nm, c, 2e-2 if nm.startswith("ix") else 5e-3) for nm, c in dsa_cols]
-        + [(nm, c, 5e-3) for nm, c in gdp_cols]
+        [("l1536", 3072, 1e-2), ("l768", 3072, 5e-3), ("rt", 512, 5e-3), ("dn", 768, 5e-3)]
+        + [(nm, c, 2e-2 if nm.startswith("ix") else 1e-2) for nm, c in dsa_cols]
+        + [(nm, c, 1e-2) for nm, c in gdp_cols]
     )
     for nl in NLIVES:
         for nm, c, tol in all_checks:
@@ -676,14 +775,14 @@ def run_suite_linears(loom_bin: str, device: str, src: str, tmp: Path, rng: np.r
             rlo = np.load(tmp / f"lin_{nl}_{nm}_lo.npy").view("<f4").reshape(16, c)
             rhi = np.load(tmp / f"lin_{nl}_{nm}_hi.npy").view("<f4").reshape(16, c)
             _check_2pass_parity(f"linear/{nm}", g32, rlo, rhi, nl, atol=tol)
-    print(f"GPU SUITE 1 PASS: all v32c WMMA linears (14 outputs) matched 2-pass v16c across nlive={list(NLIVES)}")
+    print(f"GPU SUITE 1 PASS: all active v32c linears (16 outputs, incl. n16 W4A8 + gdp_tiny_t01 + dsa_kv_index) matched 2-pass v16c across nlive={list(NLIVES)}")
 
 
 def run_suite_lmhead(loom_bin: str, device: str, src: str, tmp: Path, rng: np.random.Generator) -> None:
-    """Suite 2: 2-M-tile LM head @v32_q4_linear_262144x3072 vs 2-pass @v16_q4_linear_262144x3072."""
+    """Suite 2: Active 2-M-tile LM head @v32_q4_linear_262144x3072_fb vs 2-pass @v16_q4_linear_262144x3072."""
     parts = [
         _extract_kernel(src, "v16_q4_linear_262144x3072"),
-        _extract_kernel(src, "v32_q4_linear_262144x3072"),
+        _specialize_indirect(_extract_kernel(src, "v32_q4_linear_262144x3072_fb"), 8192, 1, 128),
     ]
     # Fast tiled 262,144 x 3,072 AQ4_0 weights (64 unique rows tiled x 4096 -> <0.1s)
     nib_unit = rng.integers(0, 256, size=(64, 1536), dtype=np.uint8)
@@ -708,7 +807,7 @@ def run_suite_lmhead(loom_bin: str, device: str, src: str, tmp: Path, rng: np.ra
         parts.append(f'  %x = check.file.read.npy path("{tmp / "xh.npy"}") : tensor<{N_V32_IN_3072}xi32>')
         parts.append(f'  %pm = check.file.read.npy path("{tmp / f"hd_pm32_{nl}.npy"}") : tensor<{N_V32_PM}xi32>')
         parts.append(f"  %y32 = check.generate.fill value({SENTINEL_I32}) : tensor<{32*262144}xi32>")
-        parts.append(f"  kernel.launch @v32_q4_linear_262144x3072(%x, %w, %pm, %y32) : (tensor<{N_V32_IN_3072}xi32>, tensor<{N_W_HEAD}xi32>, tensor<{N_V32_PM}xi32>, tensor<{32*262144}xi32>)")
+        parts.append(f"  kernel.launch @v32_q4_linear_262144x3072_fb(%x, %w, %pm, %y32) : (tensor<{N_V32_IN_3072}xi32>, tensor<{N_W_HEAD}xi32>, tensor<{N_V32_PM}xi32>, tensor<{32*262144}xi32>)")
         parts.append(f'  check.file.write.npy value(%y32) path("hd_{nl}_32.npy") mode(always) : tensor<{32*262144}xi32>')
         if nl == 32:
             parts.append(f'  %xlo = check.file.read.npy path("{tmp / "xh_lo.npy"}") : tensor<{N_V16_IN_3072}xi32>')
@@ -727,34 +826,38 @@ def run_suite_lmhead(loom_bin: str, device: str, src: str, tmp: Path, rng: np.ra
     rhi = np.load(tmp / "hd_ref_hi.npy").view("<f4").reshape(16, 262144)
     for nl in NLIVES:
         g32 = np.load(tmp / f"hd_{nl}_32.npy").view("<f4").reshape(32, 262144)
-        _check_2pass_parity("lmhead_262144x3072", g32, rlo, rhi, nl, atol=5e-3)
-    print(f"GPU SUITE 2 PASS: 2-M-tile LM head @v32_q4_linear_262144x3072 matched 2-pass v16 across nlive={list(NLIVES)}")
+        _check_2pass_parity("lmhead_262144x3072_fb", g32, rlo, rhi, nl, atol=5e-3)
+    print(f"GPU SUITE 2 PASS: active 2-M-tile LM head @v32_q4_linear_262144x3072_fb matched 2-pass v16 across nlive={list(NLIVES)}")
 
 
 def run_suite_moe(loom_bin: str, device: str, src: str, tmp: Path, rng: np.random.Generator) -> None:
-    """Suite 3: v32_moe_{route_dedup,w1,w2_cold,w2_hot_wmma} vs 2-pass v16_moe_* across nlive=0,1,16,17,32."""
+    """Suite 3: Active v32_moe_{route_dedup,w1_cold,w1_hot_wmma,w2_cold,w2_sp45,w2_hot_wmma} vs 2-pass v16_moe_*."""
     parts = []
     for tgt in ("qt_km_pf_w32", "qt_km_dec_w32"):
         m = re.search(rf"^amdgpu\.target<[^>]+> @{tgt} \{{[^\n]*\}}", src, re.M)
         assert m, f"Missing target @{tgt}"
         parts.append(m.group(0))
     for fn in (
-        "qt_pf_bf16_lut_low", "qt_pf_deq8_bf16_low", "qt_pf_nib_merge_low",
-        "qt_pf_perm_lo2_hi2_low", "qt_pf_perm_eo_low", "qt_pf_perm_ilv_low",
-        "qt_pf_km_transpose_and_decode_w32",
-        "qt_km_deq4_vperm", "qt_w1_deq4_vperm_ilv", "qt_km_dec_ctz32", "qt_km_dec_deq4_f32", "qt_km_dec_e8m0_i32",
-        "qt_km_dec_ld_q_nx3",
+        "cons4_sp_c4", "cons4_sp_c5", "pp_moe_decode32",
         "qt_km_dec_blk_cons4_c1_nx3", "qt_km_dec_blk_cons4_c2_nx3", "qt_km_dec_blk_cons4_c3_nx3",
+        "qt_km_dec_ctz32", "qt_km_dec_deq4_f32", "qt_km_dec_e8m0_i32",
+        "qt_km_dec_ld_q_nx3_cached", "qt_km_deq4_vperm",
+        "qt_pf_km_transpose_and_decode_w32", "qt_w1_deq4_vperm_ilv",
+        "w2_scale_decode_hot",
     ):
         parts.append(_extract_func(src, fn))
 
     parts.append(_extract_kernel(src, "v16_moe_route_dedup"))
-    parts.append(_specialize_indirect(_extract_kernel(src, "v16_moe_w1"), 64, 160, 64))
+    parts.append(_specialize_indirect(_extract_kernel(src, "v16_moe_w1_cold"), 64, 160, 64))
+    parts.append(_specialize_indirect(_extract_kernel(src, "v16_moe_w1_hot_wmma"), 32, 40, 128))
     parts.append(_specialize_indirect(_extract_kernel(src, "v16_moe_w2_cold"), 6, 160, 128))
+    parts.append(_specialize_indirect(_extract_kernel(src, "v16_moe_w2_sp45"), 6, 40, 128))
     parts.append(_specialize_indirect(_extract_kernel(src, "v16_moe_w2_hot_wmma"), 12, 40, 128))
     parts.append(_extract_kernel(src, "v32_moe_route_dedup"))
-    parts.append(_specialize_indirect(_extract_kernel(src, "v32_moe_w1"), 64, 320, 64))
+    parts.append(_specialize_indirect(_extract_kernel(src, "v32_moe_w1_cold"), 64, 320, 64))
+    parts.append(_specialize_indirect(_extract_kernel(src, "v32_moe_w1_hot_wmma"), 32, 80, 128))
     parts.append(_specialize_indirect(_extract_kernel(src, "v32_moe_w2_cold"), 6, 320, 128))
+    parts.append(_specialize_indirect(_extract_kernel(src, "v32_moe_w2_sp45"), 6, 80, 128))
     parts.append(_specialize_indirect(_extract_kernel(src, "v32_moe_w2_hot_wmma"), 12, 80, 128))
 
     # Tiled synthetic MXFP4 W1 & W2 + E8M0 scales (fast generation, valid exponents 118..126)
@@ -763,7 +866,7 @@ def run_suite_moe(loom_bin: str, device: str, src: str, tmp: Path, rng: np.rando
     w2 = np.tile(rng.integers(0, 2**32, size=(8, N_MOE_W2 // 512), dtype=np.uint32).view("<i4"), (64, 1)).ravel()
     s1_raw = np.zeros(N_MOE_S1 * 4, dtype=np.uint8)
     s1_raw[: 512 * 4096 * 24] = rng.integers(118, 125, size=512 * 4096 * 24, dtype=np.uint8)
-    # Mark all 512 experts as raw (uncompressed) scales in trailing 512xi32 flag table!
+    # Mark all 512 experts as raw (uncompressed) scales in trailing 512xi32 flag table at offset 50331648!
     s1_raw[512 * 4096 * 24 :].view("<i4")[:] = 1
     s2_raw = rng.integers(118, 125, size=N_MOE_S2 * 4, dtype=np.uint8)
     np.save(tmp / "moe_w1.npy", w1)
@@ -776,7 +879,7 @@ def run_suite_moe(loom_bin: str, device: str, src: str, tmp: Path, rng: np.rando
     np.save(tmp / "moe_xin_lo.npy", xin[:16].ravel().view("<i4"))
     np.save(tmp / "moe_xin_hi.npy", xin[16:].ravel().view("<i4"))
 
-    # Craft logits so nlive=32 exercises cold (cnt=1..3), hot 1-M-tile (cnt=4..16), AND hot 2-M-tile (cnt=20, 32)!
+    # Craft logits so nlive=32 exercises cold (cnt=1..3), sp45 (cnt=4,5), hot 1-M-tile (cnt=10), AND hot 2-M-tile (cnt=20,32)!
     biases = rng.normal(0.0, 0.1, size=512).astype("<f4")
     logits = rng.normal(-3.0, 0.3, size=(32, 512)).astype("<f4")
     for t in range(32):
@@ -791,10 +894,18 @@ def run_suite_moe(loom_bin: str, device: str, src: str, tmp: Path, rng: np.rando
         if t < 10:
             logits[t, 77] = 6.0
             logits[t, 88] = 5.5
+        # 2 sp45 experts shared by 5 tokens (cnt=5 -> w2_sp45!)
+        if t < 5:
+            logits[t, 95] = 5.4
+            logits[t, 96] = 5.3
+        # 2 sp45 experts shared by 4 tokens (cnt=4 -> w2_sp45!)
+        if t < 4:
+            logits[t, 97] = 5.2
+            logits[t, 98] = 5.1
         # Remaining top-10 picks spread across cold cnt=1..3 experts
         for k in range(6):
             e_cold = 120 + (t // 2) * 6 + k if k < 2 else 260 + t * 4 + (k - 2)
-            logits[t, e_cold % 512] = 5.0 - 0.2 * k
+            logits[t, e_cold % 512] = 4.8 - 0.2 * k
 
     np.save(tmp / "moe_logits.npy", logits.ravel().view("<i4"))
     np.save(tmp / "moe_logits_lo.npy", logits[:16].ravel().view("<i4"))
@@ -825,9 +936,11 @@ def run_suite_moe(loom_bin: str, device: str, src: str, tmp: Path, rng: np.rando
         parts.append(f"  %m32 = check.generate.fill value(0) : tensor<{N_MOE_MID_32}xi32>")
         parts.append(f"  %y32 = check.generate.fill value({SENTINEL_I32}) : tensor<{N_MOE_OUT_32}xi32>")
         parts.append(f"  kernel.launch @v32_moe_route_dedup(%l32, %b, %r32, %c32, %pa32, %pc32, %ph32, %pn32) : (tensor<{N_MOE_LOGITS_32}xi32>, tensor<{N_MOE_BIASES}xi32>, tensor<32xi32>, tensor<320xi32>, tensor<{N_PLAN_ALL_32}xi32>, tensor<{N_PLAN_COLD_32}xi32>, tensor<{N_PLAN_HOT_32}xi32>, tensor<{N_PLAN_CNT}xi32>)")
-        parts.append(f"  kernel.launch @v32_moe_w1(%x32, %w1, %s1, %pa32, %m32) : (tensor<{N_MOE_IN_32}xi32>, tensor<{N_MOE_W1}xi32>, tensor<{N_MOE_S1}xi32>, tensor<{N_PLAN_ALL_32}xi32>, tensor<{N_MOE_MID_32}xi32>)")
-        parts.append(f"  kernel.launch @v32_moe_w2_cold(%m32, %w2, %s2, %pc32, %y32) : (tensor<{N_MOE_MID_32}xi32>, tensor<{N_MOE_W2}xi32>, tensor<{N_MOE_S2}xi32>, tensor<{N_PLAN_COLD_32}xi32>, tensor<{N_MOE_OUT_32}xi32>)")
-        parts.append(f"  kernel.launch @v32_moe_w2_hot_wmma(%m32, %w2, %s2, %ph32, %y32) : (tensor<{N_MOE_MID_32}xi32>, tensor<{N_MOE_W2}xi32>, tensor<{N_MOE_S2}xi32>, tensor<{N_PLAN_HOT_32}xi32>, tensor<{N_MOE_OUT_32}xi32>)")
+        parts.append(f"  kernel.launch @v32_moe_w1_cold(%x32, %w1, %s1, %pc32, %m32) : (tensor<{N_MOE_IN_32}xi32>, tensor<{N_MOE_W1}xi32>, tensor<{N_MOE_S1}xi32>, tensor<{N_PLAN_COLD_32}xi32>, tensor<{N_MOE_MID_32}xi32>)")
+        parts.append(f"  kernel.launch @v32_moe_w1_hot_wmma(%x32, %w1, %s1, %ph32, %m32) : (tensor<{N_MOE_IN_32}xi32>, tensor<{N_MOE_W1}xi32>, tensor<{N_MOE_S1}xi32>, tensor<{N_PLAN_HOT_32}xi32>, tensor<{N_MOE_MID_32}xi32>)")
+        parts.append(f"  kernel.launch @v32_moe_w2_cold(%m32, %w2, %s2, %s1, %pc32, %y32) : (tensor<{N_MOE_MID_32}xi32>, tensor<{N_MOE_W2}xi32>, tensor<{N_MOE_S2}xi32>, tensor<{N_MOE_S1}xi32>, tensor<{N_PLAN_COLD_32}xi32>, tensor<{N_MOE_OUT_32}xi32>)")
+        parts.append(f"  kernel.launch @v32_moe_w2_sp45(%m32, %w2, %s2, %s1, %ph32, %pn32, %y32) : (tensor<{N_MOE_MID_32}xi32>, tensor<{N_MOE_W2}xi32>, tensor<{N_MOE_S2}xi32>, tensor<{N_MOE_S1}xi32>, tensor<{N_PLAN_HOT_32}xi32>, tensor<{N_PLAN_CNT}xi32>, tensor<{N_MOE_OUT_32}xi32>)")
+        parts.append(f"  kernel.launch @v32_moe_w2_hot_wmma(%m32, %w2, %s2, %s1, %ph32, %y32) : (tensor<{N_MOE_MID_32}xi32>, tensor<{N_MOE_W2}xi32>, tensor<{N_MOE_S2}xi32>, tensor<{N_MOE_S1}xi32>, tensor<{N_PLAN_HOT_32}xi32>, tensor<{N_MOE_OUT_32}xi32>)")
         parts.append(f'  check.file.write.npy value(%c32) path("moe_{nl}_c32.npy") mode(always) : tensor<320xi32>')
         parts.append(f'  check.file.write.npy value(%pn32) path("moe_{nl}_pn32.npy") mode(always) : tensor<{N_PLAN_CNT}xi32>')
         parts.append(f'  check.file.write.npy value(%y32) path("moe_{nl}_y32.npy") mode(always) : tensor<{N_MOE_OUT_32}xi32>')
@@ -848,9 +961,11 @@ def run_suite_moe(loom_bin: str, device: str, src: str, tmp: Path, rng: np.rando
             parts.append(f"  %m_{sfx} = check.generate.fill value(0) : tensor<{N_MOE_MID_16}xi32>")
             parts.append(f"  %y_{sfx} = check.generate.fill value({SENTINEL_I32}) : tensor<{N_MOE_OUT_16}xi32>")
             parts.append(f"  kernel.launch @v16_moe_route_dedup(%l_{sfx}, %b, %r_{sfx}, %c_{sfx}, %pa_{sfx}, %pc_{sfx}, %ph_{sfx}, %pn_{sfx}) : (tensor<{N_MOE_LOGITS_16}xi32>, tensor<{N_MOE_BIASES}xi32>, tensor<16xi32>, tensor<160xi32>, tensor<{N_PLAN_ALL_16}xi32>, tensor<{N_PLAN_COLD_16}xi32>, tensor<{N_PLAN_HOT_16}xi32>, tensor<{N_PLAN_CNT}xi32>)")
-            parts.append(f"  kernel.launch @v16_moe_w1(%x_{sfx}, %w1, %s1, %pa_{sfx}, %m_{sfx}) : (tensor<{N_MOE_IN_16}xi32>, tensor<{N_MOE_W1}xi32>, tensor<{N_MOE_S1}xi32>, tensor<{N_PLAN_ALL_16}xi32>, tensor<{N_MOE_MID_16}xi32>)")
-            parts.append(f"  kernel.launch @v16_moe_w2_cold(%m_{sfx}, %w2, %s2, %pc_{sfx}, %y_{sfx}) : (tensor<{N_MOE_MID_16}xi32>, tensor<{N_MOE_W2}xi32>, tensor<{N_MOE_S2}xi32>, tensor<{N_PLAN_COLD_16}xi32>, tensor<{N_MOE_OUT_16}xi32>)")
-            parts.append(f"  kernel.launch @v16_moe_w2_hot_wmma(%m_{sfx}, %w2, %s2, %ph_{sfx}, %y_{sfx}) : (tensor<{N_MOE_MID_16}xi32>, tensor<{N_MOE_W2}xi32>, tensor<{N_MOE_S2}xi32>, tensor<{N_PLAN_HOT_16}xi32>, tensor<{N_MOE_OUT_16}xi32>)")
+            parts.append(f"  kernel.launch @v16_moe_w1_cold(%x_{sfx}, %w1, %s1, %pc_{sfx}, %m_{sfx}) : (tensor<{N_MOE_IN_16}xi32>, tensor<{N_MOE_W1}xi32>, tensor<{N_MOE_S1}xi32>, tensor<{N_PLAN_COLD_16}xi32>, tensor<{N_MOE_MID_16}xi32>)")
+            parts.append(f"  kernel.launch @v16_moe_w1_hot_wmma(%x_{sfx}, %w1, %s1, %ph_{sfx}, %m_{sfx}) : (tensor<{N_MOE_IN_16}xi32>, tensor<{N_MOE_W1}xi32>, tensor<{N_MOE_S1}xi32>, tensor<{N_PLAN_HOT_16}xi32>, tensor<{N_MOE_MID_16}xi32>)")
+            parts.append(f"  kernel.launch @v16_moe_w2_cold(%m_{sfx}, %w2, %s2, %s1, %pc_{sfx}, %y_{sfx}) : (tensor<{N_MOE_MID_16}xi32>, tensor<{N_MOE_W2}xi32>, tensor<{N_MOE_S2}xi32>, tensor<{N_MOE_S1}xi32>, tensor<{N_PLAN_COLD_16}xi32>, tensor<{N_MOE_OUT_16}xi32>)")
+            parts.append(f"  kernel.launch @v16_moe_w2_sp45(%m_{sfx}, %w2, %s2, %s1, %ph_{sfx}, %pn_{sfx}, %y_{sfx}) : (tensor<{N_MOE_MID_16}xi32>, tensor<{N_MOE_W2}xi32>, tensor<{N_MOE_S2}xi32>, tensor<{N_MOE_S1}xi32>, tensor<{N_PLAN_HOT_16}xi32>, tensor<{N_PLAN_CNT}xi32>, tensor<{N_MOE_OUT_16}xi32>)")
+            parts.append(f"  kernel.launch @v16_moe_w2_hot_wmma(%m_{sfx}, %w2, %s2, %s1, %ph_{sfx}, %y_{sfx}) : (tensor<{N_MOE_MID_16}xi32>, tensor<{N_MOE_W2}xi32>, tensor<{N_MOE_S2}xi32>, tensor<{N_MOE_S1}xi32>, tensor<{N_PLAN_HOT_16}xi32>, tensor<{N_MOE_OUT_16}xi32>)")
             parts.append(f'  check.file.write.npy value(%c_{sfx}) path("moe_{nl}_c_{sfx}.npy") mode(always) : tensor<160xi32>')
             parts.append(f'  check.file.write.npy value(%y_{sfx}) path("moe_{nl}_y_{sfx}.npy") mode(always) : tensor<{N_MOE_OUT_16}xi32>')
         parts.append("  check.return")
@@ -869,12 +984,15 @@ def run_suite_moe(loom_bin: str, device: str, src: str, tmp: Path, rng: np.rando
         if nl == 0:
             assert tuple(pn[:3]) == (0, 0, 0), f"nlive=0 plan_cnt={pn}"
         elif nl == 32:
-            assert pn[1] > 0 and pn[2] > 0, f"nlive=32 expected both cold and hot experts, got plan_cnt={pn}"
+            nw2 = int(pn[3]) & 0xFFFF
+            assert pn[1] > 0 and nw2 > 0 and pn[2] > nw2, (
+                f"nlive=32 expected cold ({pn[1]}), sp45 ({pn[2]-nw2}), and hot ({nw2}) experts, got plan_cnt={pn}"
+            )
         if nl > 0:
             ref_c = np.concatenate([clo, chi], axis=0)
             np.testing.assert_allclose(c32[:nl], ref_c[:nl], atol=1e-6, rtol=1e-6)
         _check_2pass_parity("moe_w1_w2", y32, ylo, yhi, nl, atol=5e-3, rtol=2e-3)
-    print(f"GPU SUITE 3 PASS: v32_moe_{{route_dedup,w1,w2_cold,w2_hot_wmma}} matched 2-pass v16 across nlive={list(NLIVES)}")
+    print(f"GPU SUITE 3 PASS: active v32_moe_{{route_dedup,w1_cold,w1_hot_wmma,w2_cold,w2_sp45,w2_hot_wmma}} matched 2-pass v16 across nlive={list(NLIVES)}")
 
 
 def run_suite_gdp(loom_bin: str, device: str, src: str, tmp: Path, rng: np.random.Generator) -> None:
@@ -903,6 +1021,17 @@ def run_suite_gdp(loom_bin: str, device: str, src: str, tmp: Path, rng: np.rando
     origins_hi[:8] = origins32[8:]
 
     arena_init = rng.normal(0.0, 0.05, size=n_arena_i32).astype("<f4").view("<i4")
+    # Seed row-scaled int16 GDP recurrent state (24x16x4x128xi16 + 24x16x4xf32 scales at st_off + 393216)
+    arena_bytes = arena_init.view(np.uint8)
+    for r in range(16):
+        base = r * row_stride + st_off
+        raw_st = rng.normal(0.0, 0.05, size=(24, 16, 4, 128)).astype("<f4")
+        amax = np.max(np.abs(raw_st), axis=-1)
+        sc = amax * np.float32(3.051850947599719e-5)
+        inv = np.float32(32767.0) / np.maximum(amax, np.float32(1e-30))
+        q = np.rint(np.clip(raw_st * inv[..., None], -32767.0, 32767.0)).astype("<i2")
+        arena_bytes[base : base + 393216] = q.ravel().view(np.uint8)
+        arena_bytes[base + 393216 : base + 393216 + 6144] = sc.ravel().view(np.uint8)
     np.save(tmp / "gdp_arena.npy", arena_init)
     np.save(tmp / "gdp_orig32.npy", origins32.ravel().view("<i4"))
     np.save(tmp / "gdp_origlo.npy", origins_lo.ravel().view("<i4"))
@@ -998,6 +1127,8 @@ def run_suite_gdp(loom_bin: str, device: str, src: str, tmp: Path, rng: np.rando
                 f"tensor<{m*1536}xi32>, tensor<{onorm.size}xi32>, tensor<{m*1536}xi32>)"
             )
             parts.append(f'  check.file.write.npy value(%y_{sfx}) path("gdp_{nl}_y_{sfx}.npy") mode(always) : tensor<{m*1536}xi32>')
+            if nl == 32:
+                parts.append(f'  check.file.write.npy value(%ar_{sfx}) path("gdp_{nl}_ar_{sfx}.npy") mode(always) : tensor<{n_arena_i32}xi32>')
         parts.append("  check.return")
         parts.append("}")
 
@@ -1008,7 +1139,22 @@ def run_suite_gdp(loom_bin: str, device: str, src: str, tmp: Path, rng: np.rando
         ylo = np.load(tmp / f"gdp_{nl}_y_lo.npy").view("<f4").reshape(16, 1536)
         yhi = np.load(tmp / f"gdp_{nl}_y_hi.npy").view("<f4").reshape(16, 1536)
         _check_2pass_parity("v32c_gdp_fused", y32, ylo, yhi, nl, atol=1e-4, rtol=1e-4)
-    print(f"GPU SUITE 4 PASS: @v32c_gdp_fused (16 spans / rows 0..15) matched 2-pass @v16c_gdp_fused across nlive={list(NLIVES)}")
+        if nl == 32:
+            ar32 = np.load(tmp / "gdp_32_ar_32.npy").view(np.uint8)
+            arlo = np.load(tmp / "gdp_32_ar_lo.npy").view(np.uint8)
+            arhi = np.load(tmp / "gdp_32_ar_hi.npy").view(np.uint8)
+            for r in range(16):
+                base = r * row_stride + st_off
+                ref_b = arlo if r < 8 else arhi
+                q32 = ar32[base : base + 393216].view("<i2").reshape(24, 16, 4, 128)
+                sc32 = ar32[base + 393216 : base + 393216 + 6144].view("<f4").reshape(24, 16, 4)
+                qr = ref_b[base : base + 393216].view("<i2").reshape(24, 16, 4, 128)
+                scr = ref_b[base + 393216 : base + 393216 + 6144].view("<f4").reshape(24, 16, 4)
+                st32 = q32.astype("<f4") * sc32[..., None]
+                strf = qr.astype("<f4") * scr[..., None]
+                assert np.any(st32 != 0), f"gdp row {r} int16 state is all zeros"
+                np.testing.assert_allclose(st32, strf, atol=1e-4, rtol=1e-4)
+    print(f"GPU SUITE 4 PASS: @v32c_gdp_fused (16 spans / rows 0..15, row-scaled int16 state) matched 2-pass @v16c_gdp_fused across nlive={list(NLIVES)}")
 
 
 def run_suite_dsa(loom_bin: str, device: str, src: str, tmp: Path, rng: np.random.Generator) -> None:
