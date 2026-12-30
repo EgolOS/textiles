@@ -307,7 +307,9 @@ def check_static(llm_src: str, prep_src: str, ctrl_src: str) -> None:
     expected_counts = {
         "map_tokens_c32": 1,
         "v32c_nemo_embed": 1,
-        "v32c_fuse_gdp_tiny_wmma": 32,
+        "t5_wht_s8_t32": 32,
+        "t5_n16_w4a8_t32": 32,
+        "v32c_gdp_tiny_t01": 32,
         "v32c_gdp_fused": 32,
         "v32c_q4_linear_3072x1536_wmma": 32,
         "dsa32c_proj_qnorm": 8,
