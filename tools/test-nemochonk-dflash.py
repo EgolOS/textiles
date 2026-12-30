@@ -31,7 +31,8 @@ def check_package(tmp):
     assert fast[-1] == sampling.IMAGE and "HALOGEN_LOOM_SAMPLER=1" in fast
     assert "HALOGEN_KV_SLOTS=16" in fast
     assert f"{tmp / 'fast_sampling' / Path(sampling.TEMPLATE).name}:{sampling.TEMPLATE}:ro" in fast
-    assert f"{tmp / 'fast_sampling/llm.loom'}:/models/package/program/llm.loom:ro" in fast
+    for name in ("llm.loom", "control.loom", "prepare.loom"):
+        assert f"{tmp / 'fast_sampling' / name}:/models/package/program/{name}:ro" in fast
     assert not any(sampling.TEMPLATE in arg or "fast_sampling" in arg for arg in launch(NEMO, tmp))
     for version in ("0.24.2", "0.26.99", "0.27.0-rc1", ""):
         with patch("subprocess.check_output", return_value=version):
@@ -83,12 +84,29 @@ def check_package(tmp):
     for variant in variants:
         staged = tmp / variant
         (staged / "fast_sampling").mkdir()
+        portable = {name: (staged / "program" / name).read_bytes() for name in ("control.loom", "prepare.loom")}
         sampling.build(staged)
         assert (staged / "program/llm.loom").read_text() == text
         generated = (staged / "fast_sampling/llm.loom").read_text()
         assert generated.count("kernel.launch @one_allowed_token(%metadata, %halogen_table,") == 1
-        assert generated.count("kernel.launch @unmasked_head[%gate]") == 1
+        assert generated.count("kernel.launch @unmasked_head[%gate]") == 2
         assert generated.count("kernel.launch @forced_head[%gate]") == 1
+        assert generated.count("kernel.launch @forced_head[%sp_force]") == 1
+        assert generated.count("kernel.launch @batch_v8_gdp_step[%sp_block]") == 32
+        advance = generated.split("command.def public @llm_advance()", 1)[1].split("\n}", 1)[0]
+        order = ("@span_decide(", "@batch_span_frontier[", "@batch_recurrent_fork[",
+                 "@batch_v8_spec_export[", "@batch_ctx_single[",
+                 "@batch_defer_context[%sp_block](%sp_force, %residual)")
+        positions = [advance.index(name) for name in order]
+        assert positions == sorted(positions)
+        assert 'export("span_slice_warm")' not in generated
+        assert 'export("span_frontier")' not in generated
+        assert generated.count('export("batch_span_slice_warm")') == 1
+        for i in range(4):
+            assert f"kernel.launch @batch_span_slice_warm[%sp_pairs, %sp_pair{i}]" in generated
+        for name, original in portable.items():
+            assert (staged / "program" / name).read_bytes() == original
+            assert b"1952 : offset" in (staged / "fast_sampling" / name).read_bytes()
         assert "kernel.launch @q4_linear_262144x3072(%t9, %w1111, %adv_log)" not in generated
         assert generated.index("kernel.launch @ctx_single(%adv_log") < generated.index("kernel.launch @defer_context")
         propose = generated.split("command.def public @llm_mtp_propose()", 1)[1].split("\n}", 1)[0]
@@ -100,6 +118,22 @@ def check_package(tmp):
     legacy = alternate / "variants/dflash/w2_cache.loom"
     legacy.write_text("// previous W2 fragment\n", encoding="utf-8")
     assert dict(draft.source_fragments(legacy.parent))[legacy.name] == legacy.read_text()
+    # Older refs without the overlay still install, partial overlays do not.
+    directory = alternate / "variants/fast_sampling"
+    (directory / "dispatch.patch").unlink()
+    try:
+        sampling.build(alternate)
+    except ValueError as exc:
+        assert "Incomplete" in str(exc)
+    else:
+        raise AssertionError("accepted a partial batching overlay")
+    (directory / "batch.loom").unlink()
+    sampling.build(alternate)
+    old_graph = (alternate / "fast_sampling/llm.loom").read_text()
+    assert "@span_commit" not in old_graph and "%sp_probe" not in old_graph
+    assert old_graph.count("kernel.launch @unmasked_head[%gate]") == 1
+    for name in ("control.loom", "prepare.loom"):
+        assert (alternate / "fast_sampling" / name).read_bytes() == (alternate / "program" / name).read_bytes()
     # Fail closed if a ref no longer has the expected scalar head.
     (alternate / "program/llm.loom").write_text(text.replace("@ctx_single(%adv_log", "@other(%adv_log"))
     try:
@@ -296,6 +330,14 @@ def check_pack(tmp):
 def kernel(text, name):
     start = text.rindex("\nkernel.def ", 0, text.index(f'export("{name}") @{name}(')) + 1
     body = text[start : text.index("\n}", text.index("} launch(", start)) + 2]
+    if "(%blocked: buffer" in body:
+        # Strip only the dynamic grid predicate. Use the same width as the
+        # enabled launch and exercise the generated body without rewriting it.
+        groups = re.search(r"%sp_width = scalar.constant (\d+) : i32", body)[1]
+        guard = "  %sp_stride =" if "%pair_index: index" in body else "  %sp_at ="
+        body = body[:body.index(guard)] + body[body.index("  kernel.launch.config"):]
+        body = re.sub(r"\(%blocked: buffer(?:, %pair_index: index)?\)", "()", body).replace(
+            "  kernel.launch.config", f"  %sp_gx = index.constant {groups} : index\n  kernel.launch.config")
     if "(%active: buffer)" in body:
         # loom-test cannot bind a launch-geometry argument. Use the enabled
         # grid, retaining the actual kernel body and group dimensions.
@@ -385,7 +427,7 @@ def gpu_checks(text, tmp):
         return np.full(n, value, "<i4")
 
     # Exercise the exact gate against the same row stride and bit numbering as the sampler.
-    forced = (SOURCE / "variants/fast_sampling/forced.loom").read_text()
+    forced = (tmp / "stock/fast_sampling/llm.loom").read_text()
     for name in ("one_allowed_token", "pending_context"):
         code.append(kernel(forced, name))
     stride = 532512
@@ -411,9 +453,197 @@ def gpu_checks(text, tmp):
             table.view("<u4")[base + 524320 + token // 32] |= np.uint32(1 << (token % 32))
         data("meta", meta)
         data("table", table)
-        data("gate", fill(1))
+        data("gate", fill(2))
         call("one_allowed_token", "meta", "table", "gate")
-        check("gate", ints(expected))
+        check("gate", ints(expected, 0 if flags & 2 else expected))
+        end()
+
+    # Use the generated GPU kernels, binding the mode to a constant for loom-test.
+    for name in ("span_collect", "batch_span_frontier", "span_restore", "span_restore_tokens", "span_commit"):
+        code.append(kernel(forced, name))
+    for name in ("span_decide", "span_result"):
+        for mode in (1, 2):
+            code.append(kernel(forced, name).replace(name, f"{name}{mode}").replace(
+                ", %mode: index) {", f") {{\n  %mode = index.constant {mode} : index"))
+
+    # A queue owns real inputs in a physical row. A full group, complete KV
+    # page, free draw or penalized draw must run, even after a forced draw.
+    for label, count, start, hint, defer in (
+        ("short", 3, 59, 72, True), ("limit", 7, 39, 72, False),
+        ("page", 3, 60, 72, False), ("stop", 2, 30, 0, False),
+    ):
+        case("batch_" + label)
+        meta = metadata(start + count, size=1, owner=15, credit=0)
+        q = 15 * 83008 + 331840 // 4
+        carry = fill(16 * 83008, -7)
+        carry[q:q+3] = [count, start + count, 4279]
+        carry[q+3:q+3+count] = np.arange(count) + 23
+        data("carry", carry)
+        data("meta", meta)
+        data("ids", ints(82, *([-9] * 7)))
+        data("gate", ints(hint, hint))
+        data("block", fill(1))
+        data("force", fill(1))
+        data("pairs", fill(4))
+        data("result", ints(71, -1))
+        call("span_collect", "carry", "meta", "ids")
+        call("span_decide1", "meta", "gate", "block", "force")
+        call("span_result1", "gate", "result", "meta")
+        call("span_commit", "carry", "meta", "ids", "pairs")
+        meta[3:6] = [count + 1, count + 1, start]
+        meta[13] = defer
+        check("meta", meta)
+        check("ids", ints(*range(23, 23 + count), 82, *([0] * (7 - count))))
+        check("block", ints(int(defer)))
+        check("force", ints(0 if defer else hint))
+        check("result", ints(71, 2 if defer else int(bool(hint))))
+        check("pairs", ints(*(int(defer or 2*i > count) for i in range(4))))
+        carry[q] = count + 1 if defer else 0
+        if defer:
+            carry[q+1] += 1
+            carry[q+3+count] = 82
+        check("carry", carry)
+        end()
+
+    # Reordered rows, including stale carry, a checkpoint fork, and a second
+    # replay after the only pending row has been drained.
+    code.append((SOURCE / "motif/recurrent_fork.loom").read_text(encoding="utf-8"))
+    # Shrink the copied region to 128 bytes without changing its origin checks.
+    code.append(re.sub(r"%vec4_count = index.constant \d+ : index", "%vec4_count = index.constant 8 : index",
+                       kernel(forced, "batch_recurrent_fork")))
+    case("batch_restore")
+    meta = metadata(98, size=1, spans=3, credit=0)
+    meta[7:34:9] = [3, 0, 1]
+    carry = fill(4 * 83008, 0)
+    q = 331840 // 4
+    carry[3*83008+q:3*83008+q+2] = [7, 97]
+    carry[q:q+2] = [8, 98]
+    q += 83008
+    carry[q:q+6] = [3, 98, 419, 111, 112, 113]
+    origins = np.zeros((16, 5), "<i8")
+    origins[1] = [128, 384, 1, 98, 209]
+    arena = np.arange(160, dtype="<i4")
+    data("arena", arena)
+    data("origins", origins.view("<i4"))
+    data("meta", meta)
+    data("carry", carry)
+    data("ids", np.arange(8, dtype="<i4"))
+    data("scratch", fill(22))
+    data("pairs", fill(4))
+    data("block", fill(1))
+    data("force", fill(1))
+    data("gate", ints(14, 14))
+    data("result", ints(61, 62, 63))
+    call("span_result1", "gate", "result", "meta")
+    check("result", ints(61, 62, 63))
+    call("span_restore", "carry", "meta", "scratch", "ids")
+    call("span_decide2", "scratch", "gate", "block", "force")
+    call("batch_span_frontier", "scratch", "origins")
+    call("batch_recurrent_fork", "scratch", "origins", "arena")
+    arena[96:128] = arena[32:64]
+    check("arena", arena)
+    origins[1, 3] = 95
+    check("origins", origins.view("<i4"))
+    check("block", ints(0))
+    check("ids", ints(111, 112, 113, 0, 0, 0, 0, 0))
+    check("scratch", ints(1, 0, 0, 3, 3, 95, 0, 1, 0, 0, 1, 0, 419, 0, *range(8)))
+    call("span_commit", "carry", "scratch", "ids", "pairs")
+    carry[q] = 0
+    check("carry", carry)
+    check("pairs", ints(0, 0, 1, 1))
+    data("unparked", fill(8))
+    call("span_restore_tokens", "scratch", "unparked")
+    check("unparked", np.arange(8, dtype="<i4"))
+    data("unused", fill(22))
+    data("other", fill(8))
+    data("disabled", fill(1))
+    call("span_restore", "carry", "meta", "unused", "other")
+    call("span_decide2", "unused", "gate", "disabled", "force")
+    check("disabled", ints(1))
+    check("meta", meta)
+    end()
+
+    # No projection occurs during replay. A valid-looking shortlist left by
+    # another row must be refreshed even when the new grant has no mask.
+    for name in ("batch_defer_context", "batch_ctx_save_multi"):
+        code.append(kernel(forced, name).replace("index.constant 50331648 : offset", "index.constant 0 : offset"))
+    case("batch_replay_free_draw")
+    data("meta", metadata(95, size=3, owner=2, credit=0))
+    data("gate", ints(0, 0))
+    data("block", fill(1))
+    data("force", fill(1))
+    data("ctx", fill(16*14336, 11))
+    data("carry", fill(3*83008, 8))
+    data("plan", fill(17))
+    call("span_decide2", "meta", "gate", "block", "force")
+    call("batch_defer_context", "force", "ctx")
+    call("batch_ctx_save_multi", "meta", "ctx", "carry")
+    call("pending_context", "meta", "carry", "plan")
+    check("block", ints(0))
+    check("plan", ints(1, 2, *([-1] * 15)))
+    end()
+
+    # Odd last pair. Copy both storage lanes, but advertise just one live row.
+    code.append(kernel(forced, "batch_span_slice_warm").replace(
+        ", %off: index) {", ") {\n  %off = index.constant 6 : index"))
+    case("batch_warm_tail")
+    hidden = np.arange(8*3072, dtype="<f4")
+    data("hidden", hidden)
+    data("meta", metadata(125, size=7, owner=15, credit=0))
+    data("tokens", ints(1, 2, 3, 4, 5, 6, 7, 0))
+    data("small", fill(13))
+    data("pair", np.zeros(2*3072, "<f4"))
+    data("ids", fill(2))
+    call("batch_span_slice_warm", "meta", "hidden", "tokens", "small", "pair", "ids")
+    check("small", metadata(131, size=1, owner=15, credit=0)[:13])
+    check("pair", hidden[6*3072:])
+    check("ids", ints(7, 0))
+    end()
+
+    # Compare the generated replay against repeated single-token GDP, including
+    # all output rows, packed int16 state and its per-row float32 scales.
+    start = text.index("func.def inline @recurrent_base(")
+    code.append(text[start:text.index("\n}", start) + 2])
+    batched = kernel(forced, "batch_v8_gdp_step")
+    # Bind the three constant arguments for loom-test.
+    batched = batched.replace(" %save_snap: index, %st_off: offset, %sn_off: offset,", "").replace(
+        "  %o = index.constant 0 : offset",
+        "  %save_snap = index.constant 0 : index\n  %st_off = index.constant 0 : offset\n"
+        "  %sn_off = index.constant 0 : offset\n  %o = index.constant 0 : offset")
+    code.append(batched)
+    single = kernel(text, "gdp_step")
+    # Route each serial output into its own slice, leaving the arithmetic alone.
+    for j in range(8):
+        code.append(single.replace("gdp_step", f"serial_step{j}").replace(
+            "  %out = buffer.view %buf_out[%offset]",
+            f"  %dst = index.constant {j*24*64*4} : offset\n  %out = buffer.view %buf_out[%dst]"))
+    rng = np.random.default_rng(263)
+    for length in (1, 3, 7, 8):
+        case(f"batch_recurrent_{length}")
+        data("origins", fill(160, 0))
+        data("meta", metadata(99, size=length, credit=0))
+        state = rng.integers(-32767, 32768, size=24*64*128, dtype="<i2").view("<i4")
+        scales = rng.uniform(1e-6, 1e-5, size=24*64).astype("<f4").view("<i4")
+        packed = np.concatenate([state, scales])
+        data("state", packed)
+        data("ref_state", packed)
+        data("scratch", fill(packed.size))
+        for name in ("out", "ref_out"):
+            data(name, np.full(8*24*64, -971.0, "<f4"))
+        for name, width in (("q", 128), ("k", 384), ("v", 192), ("g", 4)):
+            values = rng.normal(0, .08, (8, 24, width)).astype("<f4")
+            if name == "g":
+                values = rng.uniform(.25, 1, values.shape).astype("<f4")
+            data(name, values)
+            for j in range(length):
+                data(f"{name}{j}", values[j])
+        for j in range(length):
+            data(f"pos{j}", ints(99 + j))
+            call(f"serial_step{j}", f"pos{j}", f"q{j}", f"k{j}", f"v{j}", f"g{j}", "ref_state", "ref_out")
+        call("batch_v8_gdp_step", "origins", "meta", "state", "scratch", "q", "k", "v", "g", "out")
+        for name in ("state", "out"):
+            code.append(f"  check.expect.bitwise actual(%{name}) expected(%ref_{name}) : {types[name]}")
+        check("scratch", fill(packed.size))
         end()
 
     case("pending_physical_rows")
@@ -897,7 +1127,7 @@ def gpu_checks(text, tmp):
     assert report["sample_count"] == len(cases)
     assert not any(report[k] for k in ("failed_sample_count", "planning_issue_count", "skipped_case_count"))
     assert all(s["passed"] for s in report["samples"])
-    print(f"OK: {len(cases)} gfx1151 checks of panels, W2, shortlist, history, dispatch and n-gram fallback")
+    print(f"OK: {len(cases)} gfx1151 checks of batching, GDP, panels, W2, shortlist, history, dispatch and n-grams")
 
 
 if __name__ == "__main__":
