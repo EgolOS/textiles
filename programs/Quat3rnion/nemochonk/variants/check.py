@@ -14,7 +14,7 @@ except ModuleNotFoundError:
 
 
 ROOT = Path(__file__).resolve().parents[1]
-MEASURED = "a36f9b64418bcdeb607bb74aeec8d9a793e85a59f751d8245e906ebf504b4599"
+MEASURED = "dabd70e8c1eda434fd52566d54d1730b4f018b91a45ae692fdba266746024cae"
 
 
 def _selected_files(card_text: str, parsed: dict) -> list[str]:
