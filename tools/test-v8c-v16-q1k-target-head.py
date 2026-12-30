@@ -39,6 +39,8 @@ def check_static(src: str):
         "v8c_q1k_rescore_exact", "v8c_q4_linear_262144x3072_wmma_fb",
         "v16_q1k_pack_x", "v16_q1k_screen_rm", "v16_q1k_pick_cands",
         "v16_q1k_rescore_exact", "v16_q4_linear_262144x3072_fb",
+        "v32_q1k_pack_x", "v32_q1k_screen_rm", "v32_q1k_pick_cands",
+        "v32_q1k_rescore_exact", "v32_q4_linear_262144x3072_fb",
     ]
     for name in required:
         k = extract_kernel(src, name)
@@ -47,7 +49,7 @@ def check_static(src: str):
             limit = 12304 if "_q1k_" in name else 24576
             assert int(m.group(1)) <= limit, f"{name} LDS too large: {m.group(1)} > {limit}"
 
-    for name in ("v8c_q1k_pick_cands", "v16_q1k_pick_cands"):
+    for name in ("v8c_q1k_pick_cands", "v16_q1k_pick_cands", "v32_q1k_pick_cands"):
         k = extract_kernel(src, name)
         assert "%ov_a = scalar.cmpi sgt, %nchk_raw, %cap_chk : i32" in k, f"{name}: missing Pass A overflow check"
         assert "%ov_b = scalar.cmpi sgt, %nc_raw, %cap_cand : i32" in k, f"{name}: missing Pass B overflow check"
@@ -67,9 +69,16 @@ def check_static(src: str):
         "kernel.launch @v16_q1k_pick_cands[%v16_q1k_ctrl](",
         "kernel.launch @v16_q1k_rescore_exact[%v16_q1k_ctrl](",
         "kernel.launch @v16_q4_linear_262144x3072_fb[%v16_q1k_ctrl](",
+        "kernel.launch @v32_q1k_pack_x(",
+        "kernel.launch @v32_q1k_screen_rm[%v32_q1k_ctrl](",
+        "kernel.launch @v32_q1k_pick_cands[%v32_q1k_ctrl](",
+        "kernel.launch @v32_q1k_rescore_exact[%v32_q1k_ctrl](",
+        "kernel.launch @v32_q4_linear_262144x3072_fb[%v32_q1k_ctrl](",
+        "kernel.launch @v16_q1k_screen_rm[%vpf_q1k_ctrl](",
+        "kernel.launch @v16_q4_linear_262144x3072_fb[%vpf_q1k_ctrl](",
     ):
         assert call in ver, f"missing @llm_verify launch: {call}"
-    print("OK: static v8c + v16 Q1K target head & overflow-fallback checks passed")
+    print("OK: static v8c + v16 + v32 + vpf Q1K target head & overflow-fallback checks passed")
 
 
 def _specialize_indirect(k: str, gx: int, gy: int, nt: int) -> str:
@@ -98,9 +107,11 @@ def run_gpu(src: str):
             _specialize_indirect(extract_kernel(src, "v8c_q1k_pick_cands"), 8, 1, 256)
             + "\n"
             + _specialize_indirect(extract_kernel(src, "v16_q1k_pick_cands"), 16, 1, 256)
+            + "\n"
+            + _specialize_indirect(extract_kernel(src, "v32_q1k_pick_cands"), 32, 1, 256)
         )
         cases = []
-        for tag, nrows, kname in (("v8", 8, "v8c_q1k_pick_cands"), ("v16", 16, "v16_q1k_pick_cands")):
+        for tag, nrows, kname in (("v8", 8, "v8c_q1k_pick_cands"), ("v16", 16, "v16_q1k_pick_cands"), ("v32", 32, "v32_q1k_pick_cands")):
             # Case 1: Pass A overflow (400 chunks tied at 1.0, rest 0.0)
             cmax_a = np.zeros((nrows, 2048), dtype=np.float32)
             cmax_a[:, :400] = 1.0
@@ -157,7 +168,7 @@ check.case public @{tag}_{cname} {{
                 [loom_test, str(ir_path), "--device=amdgpu", "--target=amdgpu:gfx1151", f"--file-output-root={tmp}"],
                 cwd=tmp, check=True, stdout=subprocess.PIPE,
             )
-            for tag, nrows in (("v8", 8), ("v16", 16)):
+            for tag, nrows in (("v8", 8), ("v16", 16), ("v32", 32)):
                 for cname in ("ova", "ovb", "ok"):
                     ctrl_o = np.load(tmp / f"{tag}_{cname}_ctrl_out.npy")
                     ccnt_o = np.load(tmp / f"{tag}_{cname}_ccnt_out.npy")
@@ -177,7 +188,7 @@ check.case public @{tag}_{cname} {{
                         prev[key] = (ctrl_o.copy(), ccnt_o.copy())
                     else:
                         assert np.array_equal(prev[key][0], ctrl_o) and np.array_equal(prev[key][1], ccnt_o)
-        print("OK: gfx1151 GPU Pass A overflow, Pass B overflow, and normal selection checks passed (2x deterministic) on v8c + v16!")
+        print("OK: gfx1151 GPU Pass A overflow, Pass B overflow, and normal selection checks passed (2x deterministic) on v8c + v16 + v32!")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 

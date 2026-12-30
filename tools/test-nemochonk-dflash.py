@@ -145,9 +145,10 @@ def check_package(tmp):
     nested = checkout / "models" / "staged"
     shutil.copytree(SOURCE, nested)
     draft.apply_sources(nested)
-    for path in ("program/llm.loom", "program/storage.loom", "program/control.loom", "weights.loom"):
+    for path in ("program/llm.loom", "program/storage.loom", "program/control.loom"):
         assert (package / path).read_bytes() != (SOURCE / path).read_bytes(), path
         assert (nested / path).read_bytes() == (package / path).read_bytes(), path
+    assert (nested / "weights.loom").read_bytes() == (package / "weights.loom").read_bytes()
 
     # Fail if an overlay edit accidentally changes an existing sampler or verifier kernel.
     def kernels(source):
@@ -165,8 +166,7 @@ def check_package(tmp):
 
     assert set(new) - set(old) == launches(text) - launches(base)
     first = "qt_prep_w1_scales_2b_k"
-    expected = old[first].replace("2730", "1706").replace("2,730", "1,706")
-    assert new[first] == expected
+    assert new[first] == old[first]
     # Apart from these scheduling directives, the reduction order and
     # projection source must match the existing verifier exactly.
     mix, head = "v8c_moe_mix_norm_round", "v8c_q4_linear_262144x3072"
@@ -180,7 +180,6 @@ def check_package(tmp):
     assert {name for name in old if new.get(name) != old[name]} == {
         mix,
         head,
-        "qt_prep_w1_scales_2b_k",
         "hist_append_multi",
         "ngram_propose_1",
         "q1k_pick",

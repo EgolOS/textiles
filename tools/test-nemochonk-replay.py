@@ -131,12 +131,19 @@ def replay(code):
         for s, (first, length) in enumerate(((0, 3), (3, 4))):
             base = origins[records[s, 3], 1] + offset
             reset = records[s, 1] == 0
-            state = np.ndarray((24, 16, 4, 128), "<f4", arena, base + 202752)[head, block]
-            state[:] = rng.normal(size=state.shape)
-            initial = state.copy()
+            state_q = np.ndarray((24, 16, 4, 128), "<i2", arena, base + 202752)[head, block]
+            state_sc = np.ndarray((24, 16, 4), "<f4", arena, base + 202752 + 393216)[head, block]
+            raw_init = rng.normal(size=state_q.shape).astype("<f4")
+            amax = np.max(np.abs(raw_init), axis=1)
+            state_sc[:] = amax * np.float32(3.051850947599719e-5)
+            inv = np.float32(32767.0) / np.maximum(amax, np.float32(1e-30))
+            state_q[:] = np.rint(np.clip(raw_init * inv[:, None], -32767.0, 32767.0)).astype("<i2")
+            initial_q, initial_sc = state_q.copy(), state_sc.copy()
+            initial = state_q.astype("<f4") * state_sc[:, None]
             launch(code, "v8c_gdp_step", origins, meta, pm, arena, pairs, 8704 + offset + 202752,
                    packet, query, output, groups=[(block, head, s)])
-            np.testing.assert_array_equal(state, initial)
+            np.testing.assert_array_equal(state_q, initial_q)
+            np.testing.assert_array_equal(state_sc, initial_sc)
             # Independent matrix recurrence. Save a snapshot after every input,
             # including the rejected suffix that the verifier had to evaluate.
             matrix = np.zeros_like(initial) if reset else initial
@@ -163,7 +170,8 @@ def replay(code):
                 before = np.zeros_like(taps) if reset else taps
                 histories.append((taps, np.vstack((before, raw[first:first + keep[s]]))[-3:]))
             launch(code, "spec_commit_replay", origins, meta, pm, committed, pairs, arena, 8704, groups=groups)
-            np.testing.assert_allclose(state, snapshots[keep[s] - 1], atol=3e-6)
+            committed_state = state_q.astype("<f4") * state_sc[:, None]
+            np.testing.assert_allclose(committed_state, snapshots[keep[s] - 1], atol=5e-4)
             for taps, expected in histories:
                 np.testing.assert_array_equal(taps, expected)
 
