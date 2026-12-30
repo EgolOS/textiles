@@ -246307,7 +246307,10 @@ kernel.def target(@w4_pf_t) export("t8_n16_w4a8_t32_4096x3072_act") @t8_n16_w4a8
   %zi_raw = vector.splati 0 : vector<8xi32>
   %zf = vector.splatf 0.0 : vector<8xf32>
   %sh4v = vector.splati 4 : vector<8xi32>
-  %r0, %r1 = scf.for %kg = [%c0 to %c_kg step %c1](%f0 = %zf : vector<8xf32>, %f1 = %zf : vector<8xf32>) -> (vector<8xf32>, vector<8xf32>) {
+  %r0, %r1 = scf.for %kg_it = [%c0 to %c_kg step %c1](%f0 = %zf : vector<8xf32>, %f1 = %zf : vector<8xf32>) -> (vector<8xf32>, vector<8xf32>) {
+    %kg_r = index.add %kg_it, %wg : index
+    %kg_m = index.rem %kg_r, %c_kg : index
+    %kg = index.assume %kg_m [range(%kg_m, 0, 11)] : index
     %ah = vector.load %vhi[%kg, %t_row, %t_col] : view<12x32x32xi32> -> vector<8xi32>
     vector.store %ah, %lds_hi[%t_row, %t_col] : vector<8xi32>, view<32x34xi32>
     %al = vector.load %vlo[%kg, %t_row, %t_col] : view<12x32x32xi32> -> vector<8xi32>
@@ -246881,7 +246884,10 @@ kernel.def target(@w4_pf_t) export("t8_n16_w4a8_t32_3072x4096") @t8_n16_w4a8_t32
   %zi_raw = vector.splati 0 : vector<8xi32>
   %zf = vector.splatf 0.0 : vector<8xf32>
   %sh4v = vector.splati 4 : vector<8xi32>
-  %r0, %r1 = scf.for %kg = [%c0 to %c_kg step %c1](%f0 = %zf : vector<8xf32>, %f1 = %zf : vector<8xf32>) -> (vector<8xf32>, vector<8xf32>) {
+  %r0, %r1 = scf.for %kg_it = [%c0 to %c_kg step %c1](%f0 = %zf : vector<8xf32>, %f1 = %zf : vector<8xf32>) -> (vector<8xf32>, vector<8xf32>) {
+    %kg_r = index.add %kg_it, %wg : index
+    %kg_m = index.rem %kg_r, %c_kg : index
+    %kg = index.assume %kg_m [range(%kg_m, 0, 15)] : index
     %ah = vector.load %vhi[%kg, %t_row, %t_col] : view<16x32x32xi32> -> vector<8xi32>
     vector.store %ah, %lds_hi[%t_row, %t_col] : vector<8xi32>, view<32x34xi32>
     %al = vector.load %vlo[%kg, %t_row, %t_col] : view<16x32x32xi32> -> vector<8xi32>
@@ -247308,7 +247314,10 @@ kernel.def target(@w4_pf_t) export("t8_n16_w4a8_t32_12288x3072_act") @t8_n16_w4a
   %zi_raw = vector.splati 0 : vector<8xi32>
   %zf = vector.splatf 0.0 : vector<8xf32>
   %sh4v = vector.splati 4 : vector<8xi32>
-  %r0, %r1 = scf.for %kg = [%c0 to %c_kg step %c1](%f0 = %zf : vector<8xf32>, %f1 = %zf : vector<8xf32>) -> (vector<8xf32>, vector<8xf32>) {
+  %r0, %r1 = scf.for %kg_it = [%c0 to %c_kg step %c1](%f0 = %zf : vector<8xf32>, %f1 = %zf : vector<8xf32>) -> (vector<8xf32>, vector<8xf32>) {
+    %kg_r = index.add %kg_it, %wg : index
+    %kg_m = index.rem %kg_r, %c_kg : index
+    %kg = index.assume %kg_m [range(%kg_m, 0, 11)] : index
     %ah = vector.load %vhi[%kg, %t_row, %t_col] : view<12x32x32xi32> -> vector<8xi32>
     vector.store %ah, %lds_hi[%t_row, %t_col] : vector<8xi32>, view<32x34xi32>
     %al = vector.load %vlo[%kg, %t_row, %t_col] : view<12x32x32xi32> -> vector<8xi32>
@@ -247882,7 +247891,10 @@ kernel.def target(@w4_pf_t) export("t8_n16_w4a8_t32_3072x1536") @t8_n16_w4a8_t32
   %zi_raw = vector.splati 0 : vector<8xi32>
   %zf = vector.splatf 0.0 : vector<8xf32>
   %sh4v = vector.splati 4 : vector<8xi32>
-  %r0, %r1 = scf.for %kg = [%c0 to %c_kg step %c1](%f0 = %zf : vector<8xf32>, %f1 = %zf : vector<8xf32>) -> (vector<8xf32>, vector<8xf32>) {
+  %r0, %r1 = scf.for %kg_it = [%c0 to %c_kg step %c1](%f0 = %zf : vector<8xf32>, %f1 = %zf : vector<8xf32>) -> (vector<8xf32>, vector<8xf32>) {
+    %kg_r = index.add %kg_it, %wg : index
+    %kg_m = index.rem %kg_r, %c_kg : index
+    %kg = index.assume %kg_m [range(%kg_m, 0, 5)] : index
     %ah = vector.load %vhi[%kg, %t_row, %t_col] : view<6x32x32xi32> -> vector<8xi32>
     vector.store %ah, %lds_hi[%t_row, %t_col] : vector<8xi32>, view<32x34xi32>
     %al = vector.load %vlo[%kg, %t_row, %t_col] : view<6x32x32xi32> -> vector<8xi32>
@@ -248309,7 +248321,10 @@ kernel.def target(@w4_pf_t) export("t8_n16_w4a8_t32_4096x3072") @t8_n16_w4a8_t32
   %zi_raw = vector.splati 0 : vector<8xi32>
   %zf = vector.splatf 0.0 : vector<8xf32>
   %sh4v = vector.splati 4 : vector<8xi32>
-  %r0, %r1 = scf.for %kg = [%c0 to %c_kg step %c1](%f0 = %zf : vector<8xf32>, %f1 = %zf : vector<8xf32>) -> (vector<8xf32>, vector<8xf32>) {
+  %r0, %r1 = scf.for %kg_it = [%c0 to %c_kg step %c1](%f0 = %zf : vector<8xf32>, %f1 = %zf : vector<8xf32>) -> (vector<8xf32>, vector<8xf32>) {
+    %kg_r = index.add %kg_it, %wg : index
+    %kg_m = index.rem %kg_r, %c_kg : index
+    %kg = index.assume %kg_m [range(%kg_m, 0, 11)] : index
     %ah = vector.load %vhi[%kg, %t_row, %t_col] : view<12x32x32xi32> -> vector<8xi32>
     vector.store %ah, %lds_hi[%t_row, %t_col] : vector<8xi32>, view<32x34xi32>
     %al = vector.load %vlo[%kg, %t_row, %t_col] : view<12x32x32xi32> -> vector<8xi32>
@@ -250629,7 +250644,10 @@ kernel.def target(@w4_pf_t) export("t8_n16_w4u8_t32_3072x4096") @t8_n16_w4u8_t32
   %zi_raw = vector.splati 0 : vector<8xi32>
   %zf = vector.splatf 0.0 : vector<8xf32>
   %sh4v = vector.splati 4 : vector<8xi32>
-  %r0, %r1 = scf.for %kg = [%c0 to %c_kg step %c1](%f0 = %zf : vector<8xf32>, %f1 = %zf : vector<8xf32>) -> (vector<8xf32>, vector<8xf32>) {
+  %r0, %r1 = scf.for %kg_it = [%c0 to %c_kg step %c1](%f0 = %zf : vector<8xf32>, %f1 = %zf : vector<8xf32>) -> (vector<8xf32>, vector<8xf32>) {
+    %kg_r = index.add %kg_it, %wg : index
+    %kg_m = index.rem %kg_r, %c_kg : index
+    %kg = index.assume %kg_m [range(%kg_m, 0, 15)] : index
     %ah = vector.load %vhi[%kg, %t_row, %t_col] : view<16x32x32xi32> -> vector<8xi32>
     vector.store %ah, %lds_hi[%t_row, %t_col] : vector<8xi32>, view<32x34xi32>
     %al = vector.load %vlo[%kg, %t_row, %t_col] : view<16x32x32xi32> -> vector<8xi32>
@@ -251036,9 +251054,9 @@ kernel.def target(@w4_pf_t) export("t8_n16_w4u8_t32_3072x4096") @t8_n16_w4u8_t32
 
 
 kernel.def target(@w4_pf_t) export("t8_n16_w4u8_t32_3072x12288_round") @t8_n16_w4u8_t32_3072x12288_round() {
-  %gx = index.constant 48 : index
+  %gx = index.constant 96 : index
   %c1 = index.constant 1 : index
-  %nt = index.constant 128 : index
+  %nt = index.constant 64 : index
   kernel.launch.config workgroups(%gx, %c1, %c1) workgroup_size(%nt, %c1, %c1) : index
 } launch(%w8x_a: buffer, %w_a: buffer, %o_a: buffer, %pm_a: buffer) {
   %w8x, %w, %out, %pm = buffer.assume.noalias %w8x_a, %w_a, %o_a, %pm_a : buffer, buffer, buffer, buffer
@@ -251058,7 +251076,7 @@ kernel.def target(@w4_pf_t) export("t8_n16_w4u8_t32_3072x12288_round") @t8_n16_w
   %lane = kernel.subgroup.lane.id : index
   %c0 = index.constant 0 : index
   %c1 = index.constant 1 : index
-  %c4 = index.constant 4 : index
+  %c4 = index.constant 2 : index
   %c_kg = index.constant 48 : index
   %c16 = index.constant 16 : index
   %c_ld = index.constant 4 : index
@@ -251090,11 +251108,20 @@ kernel.def target(@w4_pf_t) export("t8_n16_w4u8_t32_3072x12288_round") @t8_n16_w
   %zi_raw = vector.splati 0 : vector<8xi32>
   %zf = vector.splatf 0.0 : vector<8xf32>
   %sh4v = vector.splati 4 : vector<8xi32>
-  %r0, %r1 = scf.for %kg = [%c0 to %c_kg step %c1](%f0 = %zf : vector<8xf32>, %f1 = %zf : vector<8xf32>) -> (vector<8xf32>, vector<8xf32>) {
-    %ah = vector.load %vhi[%kg, %t_row, %t_col] : view<48x32x32xi32> -> vector<8xi32>
-    vector.store %ah, %lds_hi[%t_row, %t_col] : vector<8xi32>, view<32x34xi32>
-    %al = vector.load %vlo[%kg, %t_row, %t_col] : view<48x32x32xi32> -> vector<8xi32>
-    vector.store %al, %lds_lo[%t_row, %t_col] : vector<8xi32>, view<32x34xi32>
+  %r0, %r1 = scf.for %kg_it = [%c0 to %c_kg step %c1](%f0 = %zf : vector<8xf32>, %f1 = %zf : vector<8xf32>) -> (vector<8xf32>, vector<8xf32>) {
+    %kg_r = index.add %kg_it, %wg : index
+    %kg_m = index.rem %kg_r, %c_kg : index
+    %kg = index.assume %kg_m [range(%kg_m, 0, 47)] : index
+    %ah_s0 = vector.load %vhi[%kg, %t_row, %t_col] : view<48x32x32xi32> -> vector<8xi32>
+    vector.store %ah_s0, %lds_hi[%t_row, %t_col] : vector<8xi32>, view<32x34xi32>
+    %al_s0 = vector.load %vlo[%kg, %t_row, %t_col] : view<48x32x32xi32> -> vector<8xi32>
+    vector.store %al_s0, %lds_lo[%t_row, %t_col] : vector<8xi32>, view<32x34xi32>
+    %tr_s1_c = index.constant 16 : index
+    %tr_s1 = index.add %t_row, %tr_s1_c : index
+    %ah_s1 = vector.load %vhi[%kg, %tr_s1, %t_col] : view<48x32x32xi32> -> vector<8xi32>
+    vector.store %ah_s1, %lds_hi[%tr_s1, %t_col] : vector<8xi32>, view<32x34xi32>
+    %al_s1 = vector.load %vlo[%kg, %tr_s1, %t_col] : view<48x32x32xi32> -> vector<8xi32>
+    vector.store %al_s1, %lds_lo[%tr_s1, %t_col] : vector<8xi32>, view<32x34xi32>
     kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
     %ih0_0_p = vector.fragment<init> %zi_raw shape [%c16, %c16] : vector<8xi32>
     %il0_0_p = vector.fragment<init> %zi_raw shape [%c16, %c16] : vector<8xi32>
