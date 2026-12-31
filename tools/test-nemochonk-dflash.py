@@ -55,7 +55,6 @@ def check_package(tmp):
     wrong = copy.deepcopy(card)
     wrong["origins"]["dflash"]["revision"] = "0" * 40
     for variant, origin in variants.items():
-        assert draft.TARGETS[origin["repository"]] == origin["revision"]
         staged = tmp / variant
         shutil.copytree(SOURCE, staged)
         for model, source, message in (
@@ -253,8 +252,34 @@ def check_install(tmp):
             path.parent.mkdir(exist_ok=True, parents=True)
             path.write_bytes(b"fixture")
 
+    # Exercise the real build guard without allocating a 432 MiB output head.
+    heads = {
+        "prepared": "ac75d14ccc6c949b65f488906d1729b7f80e3435653bdfb7074d479551dc7b5d",
+        "prepared_abliterated": "5e76424a125aedf6ea5684f299d3e812c690cca6751b3185ed71b53b74ebd50b",
+    }
+    real_build = draft.build
+
+    class CalibrationReached(Exception):
+        pass
+
     def build(package, card, checkpoint):
         assert checkpoint == tmp / "local.safetensors"
+        assert card["origins"]["prepared"] == original["origins"][origin_key]
+        with (
+            patch.object(draft, "TensorFile") as tensors,
+            patch.object(draft.hashlib, "sha256") as sha,
+            patch.object(draft, "calibration_basis", side_effect=CalibrationReached) as calibrate,
+        ):
+            for key in sorted(heads, key=lambda k: k != origin_key):
+                tensors.return_value.raw.return_value.size = 452984832
+                sha.return_value.hexdigest.side_effect = [draft.EMBED_SHA, heads[key]]
+                if key == origin_key:
+                    with np.testing.assert_raises(CalibrationReached):
+                        real_build(package, card, checkpoint)
+                else:
+                    with np.testing.assert_raises_regex(ValueError, "Unexpected NemoChonk target head"):
+                        real_build(package, card, checkpoint)
+            calibrate.assert_called_once()
         card["model"]["name"] += " + adaptive DFlash2"
 
     for variant, suffix, origin_key, slots in (
