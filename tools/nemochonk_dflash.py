@@ -12,15 +12,20 @@ import numpy as np
 
 REPO = "tlwu/NemoChonk-Nano-95B-A7B-DFlash2"
 REV = "9ab9d4aa5aa89e631f4f2e8b640e96e03943abd6"
-# Both conversions share the token embeddings and Q4 head. The 5-layer
-# draft uses the same feature layout with either set of target layers.
-TARGETS = {
-    "Quat3rnion/NemoChonk-Nano-95B-A7B-Preview-Halogen-Loom": "fe2c2ccf32ad2f8170a155b143a82b1413fe6916",
-    "Quat3rnion/NemoChonk-Nano-95B-A7B-Preview-abliterated-Halogen-Loom": "b46a5dc6b534fd152fa47fa77ea18521a2448460",
+# The conversions share token embeddings, but each pinned Q4 output head
+# has its own digest. The shortlist projection uses the selected head.
+HEAD_SHA = {
+    (
+        "Quat3rnion/NemoChonk-Nano-95B-A7B-Preview-Halogen-Loom",
+        "fe2c2ccf32ad2f8170a155b143a82b1413fe6916",
+    ): "ac75d14ccc6c949b65f488906d1729b7f80e3435653bdfb7074d479551dc7b5d",
+    (
+        "Quat3rnion/NemoChonk-Nano-95B-A7B-Preview-abliterated-Halogen-Loom",
+        "b46a5dc6b534fd152fa47fa77ea18521a2448460",
+    ): "5e76424a125aedf6ea5684f299d3e812c690cca6751b3185ed71b53b74ebd50b",
 }
 EMBED_SHA = "b3f42f3fb5c7bdb98093d5f9671498f423a0e6336fc6d79f918fae898e12ece3"
 DRAFT_SHA = "928390b772c95b052c76b27d497ac7e5ba568f4556c11dc439517a38f58bcf53"
-HEAD_SHA = "ac75d14ccc6c949b65f488906d1729b7f80e3435653bdfb7074d479551dc7b5d"
 VOCAB, WIDTH, RANK = 262144, 3072, 256
 GROUPS = (
     ("attention_conv.kernel_projection",),
@@ -340,7 +345,7 @@ def apply_sources(package):
 
 def prepare(package, card, origin, checkpoint):
     """Validate inputs and resolve the auxiliary checkpoint before the target download."""
-    if TARGETS.get(origin["repository"]) != origin["revision"]:
+    if (origin["repository"], origin["revision"]) not in HEAD_SHA:
         raise ValueError("DFlash2 requires a pinned stock or abliterated NemoChonk target")
     if card["origins"].get("dflash") != {"kind": "hf", "repository": REPO, "revision": REV}:
         raise ValueError("The selected ref does not declare the supported DFlash2 revision")
@@ -368,7 +373,9 @@ def build(package, card, checkpoint):
         raise ValueError("Unexpected NemoChonk token embeddings")
     target = TensorFile(params / "aq.safetensors")
     head = target.raw("aq.q4.output.weight")
-    if head.size != 452984832 or hashlib.sha256(head).hexdigest() != HEAD_SHA:
+    origin = card["origins"]["prepared"]
+    expected = HEAD_SHA.get((origin["repository"], origin["revision"]))
+    if head.size != 452984832 or hashlib.sha256(head).hexdigest() != expected:
         raise ValueError("Unexpected NemoChonk target head")
     print("Calibrating the draft shortlist from the pinned weights...", flush=True)
     basis = calibration_basis(weights, TensorFile(io))
