@@ -4,7 +4,9 @@ Reusable, target-aware Loom 0.3.0 `template.decl` / `template.def` kernel
 libraries for `peonist-ai/textiles`.
 
 See [docs/kernel-kit.md](../docs/kernel-kit.md) for the full cross-model
-inventory, hardware design boundaries, and phased migration roadmap.
+inventory, hardware design boundaries, and phased migration roadmap, and
+[kernels/BENCHMARKS.md](BENCHMARKS.md) for measured `gfx1151` cold-DRAM and
+warm-MALL throughput/latency lookup tables across all shared kernels.
 
 ## Quickstart
 
