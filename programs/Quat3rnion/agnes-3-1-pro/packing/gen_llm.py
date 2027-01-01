@@ -188,7 +188,7 @@ def emit_target_body(lines, is_verify: bool):
     lines.append("")
 
     consts = sorted({
-        0, 1, 3, 4, 5, 8, 10, 12, 15, 16, 20, 32, 40, 48, 63, 64, 80, 96, 128, 160, 192,
+        0, 1, 3, 4, 5, 8, 10, 12, 15, 16, 20, 31, 32, 40, 48, 63, 64, 80, 96, 128, 160, 192,
         255, 256, 320, 384, 512, 640, 768, 1024, 1280, 1536, 1792, 2560, 3072, 6144, 10240, 12288, 3880, 62080, 248320,
         *range(42),
     })
@@ -223,6 +223,13 @@ def emit_target_body(lines, is_verify: bool):
     lines.append("  %P_d16 = index.div %P_p15, %c_16 : index")
     lines.append("  %ng_cap = index.add %c_512, %P_d16 : index")
     if not is_verify:
+        lines.append("  %T_p31 = index.add %T, %c_31 : index")
+        lines.append("  %T_t32 = index.div %T_p31, %c_32 : index")
+        lines.append("  %S_le64 = index.cmp ule, %S, %c_64 : index")
+        lines.append("  %use_gdn_chunk = scalar.andi %use_wmma, %S_le64 : i1")
+        lines.append("  %gdn_nc_raw = index.add %T_t32, %S : index")
+        lines.append("  %gdn_nc_cap = scf.select %use_gdn_chunk, %gdn_nc_raw, %c_1 : index")
+        lines.append("  %gdn_t_alloc = scf.select %use_gdn_chunk, %T, %c_1 : index")
         lines.append("  %ctx_p255 = index.add %ctx, %c_255 : index")
         lines.append("  %max_cblk64 = index.div %ctx_p255, %c_256 : index")
         lines.append("  %max_cblk = index.mul %max_cblk64, %c_64 : index")
@@ -279,6 +286,12 @@ def emit_target_body(lines, is_verify: bool):
         allocs.extend([
             ("idx_bk", "%idx_alloc_n", 256),
             ("idx_sc", "%idx_alloc_n", 512),
+            ("gdn_qn", "%gdn_t_alloc", 4096),
+            ("gdn_kn", "%gdn_t_alloc", 4096),
+            ("gdn_vn", "%gdn_t_alloc", 12288),
+            ("gdn_wy_a", "%gdn_nc_cap", 98304),
+            ("gdn_wy_l", "%gdn_nc_cap", 98304),
+            ("gdn_wy_g", "%gdn_nc_cap", 24576),
             ("logits", "%S", 993280),
             ("partials", "%S", 7760),
         ])
@@ -370,8 +383,14 @@ def emit_target_body(lines, is_verify: bool):
                 lines.append(f"  kernel.launch @agnes_gdn_conv1d_silu_ro[%S](%T, %S, %R_cap, %c_{gdn_idx}, %metadata, %origins, %arena, %span_spec_base, %tmp_a, %{lp}_gcw, %gdn_a, %gdn_b, %{lp}_gal, %{lp}_gdt, %tmp_b, %spec_gdn_raw, %spec_gdn_qkv, %spec_gdn_ab, %spec_gdn_params) : [index](index, index, index, index, buffer, buffer, buffer, buffer, buffer, view<163840xi8>, buffer, buffer, view<192xi8>, view<192xi8>, buffer, buffer, buffer, buffer, buffer)")
                 lines.append(f"  kernel.launch @agnes_gdn_delta_span_ro[%S](%T, %S, %c_{gdn_idx}, %metadata, %origins, %arena, %span_spec_base, %tmp_b, %gdn_a, %gdn_b, %{lp}_gal, %{lp}_gdt, %tmp_d) : [index](index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<192xi8>, view<192xi8>, buffer)")
             else:
-                lines.append(f"  kernel.launch @agnes_gdn_conv1d_silu[%S](%T, %S, %c_{gdn_idx}, %metadata, %origins, %arena, %tmp_a, %{lp}_gcw, %tmp_b) : [index](index, index, index, buffer, buffer, buffer, buffer, view<163840xi8>, buffer)")
-                lines.append(f"  kernel.launch @agnes_gdn_delta_span[%S](%T, %S, %c_{gdn_idx}, %metadata, %origins, %arena, %tmp_b, %gdn_a, %gdn_b, %{lp}_gal, %{lp}_gdt, %tmp_d) : [index](index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, view<192xi8>, view<192xi8>, buffer)")
+                lines.append("  scf.if %use_gdn_chunk {")
+                lines.append(f"    kernel.launch @agnes_gdn_conv1d_norm_prefill[%T_t32, %S](%T, %S, %c_{gdn_idx}, %metadata, %origins, %arena, %tmp_a, %{lp}_gcw, %gdn_qn, %gdn_kn, %gdn_vn) : [index, index](index, index, index, buffer, buffer, buffer, buffer, view<163840xi8>, buffer, buffer, buffer)")
+                lines.append(f"    kernel.launch @agnes_gdn_wy_prep32[%T_t32, %S](%T, %S, %gdn_nc_cap, %metadata, %gdn_qn, %gdn_kn, %gdn_a, %gdn_b, %{lp}_gal, %{lp}_gdt, %gdn_wy_a, %gdn_wy_l, %gdn_wy_g) : [index, index](index, index, index, buffer, buffer, buffer, buffer, buffer, view<192xi8>, view<192xi8>, buffer, buffer, buffer)")
+                lines.append(f"    kernel.launch @agnes_gdn_recur32_wmma[%S](%T, %S, %gdn_nc_cap, %c_{gdn_idx}, %metadata, %origins, %arena, %gdn_qn, %gdn_kn, %gdn_vn, %gdn_wy_a, %gdn_wy_l, %gdn_wy_g, %tmp_d) : [index](index, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)")
+                lines.append("  } else {")
+                lines.append(f"    kernel.launch @agnes_gdn_conv1d_silu[%S](%T, %S, %c_{gdn_idx}, %metadata, %origins, %arena, %tmp_a, %{lp}_gcw, %tmp_b) : [index](index, index, index, buffer, buffer, buffer, buffer, view<163840xi8>, buffer)")
+                lines.append(f"    kernel.launch @agnes_gdn_delta_span[%S](%T, %S, %c_{gdn_idx}, %metadata, %origins, %arena, %tmp_b, %gdn_a, %gdn_b, %{lp}_gal, %{lp}_gdt, %tmp_d) : [index](index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, view<192xi8>, view<192xi8>, buffer)")
+                lines.append("  }")
             lines.append(f"  kernel.launch @agnes_gdn_rmsnorm_gated[%T](%T, %tmp_d, %tmp_c, %{lp}_gnw, %tmp_a) : [index](index, buffer, buffer, view<512xi8>, buffer)")
             emit_fp8_lin(lines, f"{wp}.gdn.out", 2560, 6144, "%tmp_a", "%blk_out", "%T", "%use_wmma", "%T_t64", f"{lp}_gout", is_verify_dyn=is_verify)
             gdn_idx += 1
@@ -797,7 +816,7 @@ def generate(dflash_fmt: str = "bf16") -> str:
     lines.append("")
 
     kdir = Path(__file__).resolve().parent / "kernels"
-    for kname in ("agnes_arch.loom", "agnes_qsa_prefill.loom", "agnes_fp8_blk64.loom", "agnes_w4_n16k16.loom", "agnes_sample.loom", "agnes_spec.loom", "agnes_dflash.loom"):
+    for kname in ("agnes_arch.loom", "agnes_qsa_prefill.loom", "agnes_gdn_prefill.loom", "agnes_fp8_blk64.loom", "agnes_w4_n16k16.loom", "agnes_sample.loom", "agnes_spec.loom", "agnes_dflash.loom"):
         lines.append(f"// ==================== {kname} ====================")
         lines.append((kdir / kname).read_text(encoding="utf-8").rstrip())
         lines.append("")
