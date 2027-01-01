@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" role="img" aria-labelledby="t d">
+<title id="t">From 13.45 to 29.61 tokens per second</title>
+<desc id="d">Agnes-3.1-Pro single-stream decode went from 13.45 to 29.61 tokens per second, Dec 31, 2026.</desc>
+<style>.s{font-family:Arial, 'Liberation Sans', Helvetica, sans-serif}.m{font-family:Consolas, Menlo, 'DejaVu Sans Mono', 'Liberation Mono', monospace}.b{font-weight:700}</style>
+<defs>
+<linearGradient id="g0" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#4eecd8" stop-opacity=".2"/><stop offset="1" stop-color="#4eecd8" stop-opacity="0"/></linearGradient>
+<linearGradient id="g1" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#ff85b8" stop-opacity=".2"/><stop offset="1" stop-color="#ff85b8" stop-opacity="0"/></linearGradient>
+<linearGradient id="g2" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#ff85b8" stop-opacity=".2"/><stop offset="1" stop-color="#ff85b8" stop-opacity="0"/></linearGradient>
+<linearGradient id="g3" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#7ab8ff" stop-opacity=".2"/><stop offset="1" stop-color="#7ab8ff" stop-opacity="0"/></linearGradient>
+<linearGradient id="g4" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#ff9e6b" stop-opacity=".2"/><stop offset="1" stop-color="#ff9e6b" stop-opacity="0"/></linearGradient>
+<linearGradient id="g5" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#ffcb66" stop-opacity=".2"/><stop offset="1" stop-color="#ffcb66" stop-opacity="0"/></linearGradient>
+</defs>
+<rect width="1920" height="1080" fill="#080e1f"/>
+<rect x="170.0" y="772.5" width="278.5" height="97.5" fill="url(#g0)"/>
+<rect x="448.5" y="709.3" width="278.5" height="160.7" fill="url(#g1)"/>
+<rect x="727.0" y="594.0" width="278.5" height="276.0" fill="url(#g2)"/>
+<rect x="1005.5" y="444.0" width="278.5" height="426.0" fill="url(#g3)"/>
+<rect x="1284.0" y="388.9" width="278.5" height="481.1" fill="url(#g4)"/>
+<rect x="1562.5" y="316.0" width="278.5" height="554.0" fill="url(#g5)"/>
+<path d="M132.0 870.0L1841.0 870.0" stroke="#26324d" stroke-width="2"/>
+<path d="M132.0 728.7L156.0 728.7" stroke="#26324d" stroke-width="2"/>
+<path d="M291.1 728.7L1841.0 728.7" stroke="#26324d" stroke-width="2"/>
+<path d="M132.0 587.5L1402.0 587.5" stroke="#26324d" stroke-width="2"/>
+<path d="M1819.5 587.5L1841.0 587.5" stroke="#26324d" stroke-width="2"/>
+<path d="M132.0 446.2L1289.0 446.2" stroke="#26324d" stroke-width="2"/>
+<path d="M1516.4 446.2L1841.0 446.2" stroke="#26324d" stroke-width="2"/>
+<path d="M85.0 958.0L1841.0 958.0" stroke="#26324d" stroke-width="2"/>
+<path d="M170.0 772.5H448.5" stroke="#4eecd8" stroke-width="7" fill="none" stroke-linejoin="round"/>
+<path d="M448.5 772.5V709.3H727.0" stroke="#ff85b8" stroke-width="7" fill="none" stroke-linejoin="round"/>
+<path d="M727.0 709.3V594.0H1005.5" stroke="#ff85b8" stroke-width="7" fill="none" stroke-linejoin="round"/>
+<path d="M1005.5 594.0V444.0H1284.0" stroke="#7ab8ff" stroke-width="7" fill="none" stroke-linejoin="round"/>
+<path d="M1284.0 444.0V388.9H1562.5" stroke="#ff9e6b" stroke-width="7" fill="none" stroke-linejoin="round"/>
+<path d="M1562.5 388.9V316.0H1841.0" stroke="#ffcb66" stroke-width="7" fill="none" stroke-linejoin="round"/>
+<circle cx="170.0" cy="772.5" r="20" fill="#4eecd8" opacity=".16"/><circle cx="170.0" cy="772.5" r="9" fill="#f5f5ff" stroke="#4eecd8" stroke-width="4"/>
+<circle cx="448.5" cy="709.3" r="20" fill="#ff85b8" opacity=".16"/><circle cx="448.5" cy="709.3" r="9" fill="#f5f5ff" stroke="#ff85b8" stroke-width="4"/>
+<circle cx="727.0" cy="594.0" r="20" fill="#ff85b8" opacity=".16"/><circle cx="727.0" cy="594.0" r="9" fill="#f5f5ff" stroke="#ff85b8" stroke-width="4"/>
+<circle cx="1005.5" cy="444.0" r="20" fill="#7ab8ff" opacity=".16"/><circle cx="1005.5" cy="444.0" r="9" fill="#f5f5ff" stroke="#7ab8ff" stroke-width="4"/>
+<circle cx="1284.0" cy="388.9" r="20" fill="#ff9e6b" opacity=".16"/><circle cx="1284.0" cy="388.9" r="9" fill="#f5f5ff" stroke="#ff9e6b" stroke-width="4"/>
+<circle cx="1562.5" cy="316.0" r="20" fill="#ffcb66" opacity=".16"/><circle cx="1562.5" cy="316.0" r="9" fill="#f5f5ff" stroke="#ffcb66" stroke-width="4"/>
+<text x="85.0" y="72.0" class="m b" font-size="24" fill="#4eecd8">AGNES-3.1-PRO    /    DEC 31, 2026</text>
+<text x="1841.0" y="72.0" class="m b" font-size="24" fill="#4eecd8" text-anchor="end">AMD STRIX HALO    •    GFX1151</text>
+<text x="81.0" y="184.0" class="s b" font-size="92" fill="#f5f5ff">From 13.45 to 29.61 tokens per second</text>
+<text x="85.0" y="246.0" class="s" font-size="22.9" fill="#a3aed0">W4-N16K16, L20..23 dedup, fused kernels, dynamic t4 verify, DSpark gating, and 536 MB W4/FP8 DFlash2 lifted C=1 prose 2.20x (39.3 tok/s code).</text>
+<text x="154.0" y="306.0" class="m b" font-size="20" fill="#a3aed0">SINGLE-STREAM DECODE  /  TOKENS PER SECOND</text>
+<text x="166.0" y="750.5" class="s b" font-size="46" fill="#4eecd8">13.45</text>
+<text x="185.0" y="814.5" class="m b" font-size="22" fill="#4eecd8">Quat3rnion</text>
+<text x="185.0" y="846.5" class="s b" font-size="24" fill="#f5f5ff">DualPerm-4b + FP8</text>
+<text x="185.0" y="909.0" class="m b" font-size="22" fill="#a3aed0">DEC 31</text>
+<text x="444.5" y="687.3" class="s b" font-size="46" fill="#ff85b8">15.69</text>
+<text x="463.5" y="751.3" class="m b" font-size="22" fill="#ff85b8">Quat3rnion</text>
+<text x="463.5" y="783.3" class="s b" font-size="24" fill="#f5f5ff">W4-N16K16 +</text>
+<text x="463.5" y="815.3" class="s b" font-size="24" fill="#f5f5ff">surgical FP8</text>
+<text x="463.5" y="909.0" class="m b" font-size="22" fill="#a3aed0">DEC 31</text>
+<text x="723.0" y="572.0" class="s b" font-size="46" fill="#ff85b8">19.77</text>
+<text x="742.0" y="636.0" class="m b" font-size="22" fill="#ff85b8">Quat3rnion</text>
+<text x="742.0" y="668.0" class="s b" font-size="24" fill="#f5f5ff">Wave32 QSA + 64b</text>
+<text x="742.0" y="700.0" class="s b" font-size="24" fill="#f5f5ff">W4 GEMV</text>
+<text x="742.0" y="909.0" class="m b" font-size="22" fill="#a3aed0">DEC 31</text>
+<text x="1001.5" y="422.0" class="s b" font-size="46" fill="#7ab8ff">25.08</text>
+<text x="1020.5" y="486.0" class="m b" font-size="22" fill="#7ab8ff">Quat3rnion</text>
+<text x="1020.5" y="518.0" class="s b" font-size="24" fill="#f5f5ff">L20..23 dedup + 5</text>
+<text x="1020.5" y="550.0" class="s b" font-size="24" fill="#f5f5ff">fusions</text>
+<text x="1020.5" y="909.0" class="m b" font-size="22" fill="#a3aed0">DEC 31</text>
+<text x="1280.0" y="366.9" class="s b" font-size="46" fill="#ff9e6b">27.03</text>
+<text x="1299.0" y="430.9" class="m b" font-size="22" fill="#ff9e6b">Quat3rnion</text>
+<text x="1299.0" y="462.9" class="s b" font-size="24" fill="#f5f5ff">BF16 DFlash2 + t4</text>
+<text x="1299.0" y="494.9" class="s b" font-size="24" fill="#f5f5ff">(d=3)</text>
+<text x="1299.0" y="909.0" class="m b" font-size="22" fill="#a3aed0">DEC 31</text>
+<text x="1841.0" y="294.0" class="s b" font-size="66" fill="#ffcb66" text-anchor="end">29.61</text>
+<text x="1577.5" y="358.0" class="m b" font-size="22" fill="#ffcb66">#70  Quat3rnion</text>
+<text x="1577.5" y="390.0" class="s b" font-size="24" fill="#f5f5ff">DSpark + W4/FP8</text>
+<text x="1577.5" y="422.0" class="s b" font-size="24" fill="#f5f5ff">DFlash2 (d=3)</text>
+<text x="1577.5" y="909.0" class="m b" font-size="22" fill="#a3aed0">DEC 31</text>
+<text x="1412.0" y="525.0" class="s b" font-size="30" fill="#f5f5ff">66.90 GB resident, 39.3 tok/s</text>
+<text x="1412.0" y="561.0" class="s b" font-size="30" fill="#f5f5ff">code</text>
+<text x="1412.0" y="597.0" class="s" font-size="25" fill="#a3aed0">L24..31 dedup (-10.73 GB), 536 MB</text>
+<text x="1412.0" y="631.0" class="s" font-size="25" fill="#a3aed0">W4/FP8 DFlash2 (-670 MB), and</text>
+<text x="1412.0" y="665.0" class="s" font-size="25" fill="#a3aed0">DSpark gating hit 39.30 code, 32.07</text>
+<text x="1412.0" y="699.0" class="s" font-size="25" fill="#a3aed0">math, and 29.61 prose.</text>
+<text x="105.0" y="877.0" class="m b" font-size="22" fill="#a3aed0" text-anchor="end">10</text>
+<text x="105.0" y="735.7" class="m b" font-size="22" fill="#a3aed0" text-anchor="end">15</text>
+<text x="105.0" y="594.5" class="m b" font-size="22" fill="#a3aed0" text-anchor="end">20</text>
+<text x="105.0" y="453.2" class="m b" font-size="22" fill="#a3aed0" text-anchor="end">25</text>
+<text x="85.0" y="1001.0" class="s" font-size="24" fill="#a3aed0">Single-stream verify-suite dense prose decode (256 tokens, T=0) on Frame (gfx1151, 100 W PPT, stock 110 GB pool, HALOGEN_KV_SLOTS=4).</text>
+<text x="85.0" y="1040.0" class="m" font-size="21" fill="#a3aed0">github.com/peonist-ai/textiles   /   DSpark + W4/FP8 DFlash2 (d=3) verified on Halogen 0.27.1 (39.30 tok/s Python coding)</text>
+</svg>
