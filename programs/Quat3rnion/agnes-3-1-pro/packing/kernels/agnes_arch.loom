@@ -92,7 +92,10 @@ kernel.def target(@agnes_w32) export("agnes_embed_hc4") @agnes_embed_hc4(%T: ind
   %zf = scalar.constant 0.0 : f32
   %val = scf.if %is_l -> (f32) {
     %raw = view.load %tv[%t] : view<[%T]xi32> -> i32
-    %id_b = scalar.assume %raw [range(%raw, 0, 248319)] : i32
+    %vlim = scalar.constant 248320 : i32
+    %vok = scalar.cmpi ult, %raw, %vlim : i32
+    %raw_c = scf.select %vok, %raw, %z32 : i32
+    %id_b = scalar.assume %raw_c [range(%raw_c, 0, 248319)] : i32
     %id = index.cast %id_b : i32 to index
     %bf = view.load %ev[%id, %d] : view<248320x2560xbf16> -> bf16
     %f = scalar.extf %bf : bf16 to f32
@@ -786,31 +789,40 @@ kernel.def target(@agnes_w32) export("agnes_gdn_rmsnorm_gated") @agnes_gdn_rmsno
   %c1 = index.constant 1 : index
   %th = index.constant 128 : index
   kernel.launch.config workgroups(%c48, %T, %c1) workgroup_size(%th, %c1, %c1) : index
-} launch(%T_a: index, %x_b: buffer, %z_b: buffer, %w_b: buffer, %out_b: buffer) {
+} launch(%T_a: index, %desc_b: buffer, %x_b: buffer, %z_b: buffer, %w_b: buffer, %out_b: buffer) {
   %T = index.assume %T_a [range(%T_a, 1, 4096)] : index
   %o0 = index.constant 0 : offset
   %h = kernel.workgroup.id<x> : index
   %t_raw = kernel.workgroup.id<y> : index
   %t = index.assume %t_raw [lt(%t_raw, %T)] : index
   %d = kernel.workitem.id<x> : index
-  %xv = buffer.view %x_b[%o0] : buffer -> view<[%T]x48x128xf32>
-  %zv = buffer.view %z_b[%o0] : buffer -> view<[%T]x48x128xf32>
-  %wv = buffer.view %w_b[%o0] : buffer -> view<128xf32>
+  %dv = buffer.view %desc_b[%o0] : buffer -> view<[%T]x4xi32>
   %ov = buffer.view %out_b[%o0] : buffer -> view<[%T]x48x128xf32>
-  %x = view.load %xv[%t, %h, %d] : view<[%T]x48x128xf32> -> f32
-  %z = view.load %zv[%t, %h, %d] : view<[%T]x48x128xf32> -> f32
-  %w = view.load %wv[%d] : view<128xf32> -> f32
-  %x2 = scalar.mulf %x, %x : f32
-  %ss = kernel.workgroup.reduce<addf> %x2 : f32
-  %inv128 = scalar.constant 0.0078125 : f32
-  %eps = scalar.constant 1.0e-6 : f32
-  %var = scalar.fmaf %ss, %inv128, %eps : f32
-  %rstd = scalar.rsqrtf<afn> %var : f32
-  %xn = scalar.mulf %x, %rstd : f32
-  %xw = scalar.mulf %xn, %w : f32
-  %zg = scalar.logisticf<afn> %z : f32
-  %y = scalar.mulf %xw, %zg : f32
-  view.store %y, %ov[%t, %h, %d] : f32, view<[%T]x48x128xf32>
+  %live = view.load %dv[%t, 3] : view<[%T]x4xi32> -> i32
+  %z32 = scalar.constant 0 : i32
+  %is_l = scalar.cmpi ne, %live, %z32 : i32
+  scf.if %is_l {
+    %xv = buffer.view %x_b[%o0] : buffer -> view<[%T]x48x128xf32>
+    %zv = buffer.view %z_b[%o0] : buffer -> view<[%T]x48x128xf32>
+    %wv = buffer.view %w_b[%o0] : buffer -> view<128xf32>
+    %x = view.load %xv[%t, %h, %d] : view<[%T]x48x128xf32> -> f32
+    %z = view.load %zv[%t, %h, %d] : view<[%T]x48x128xf32> -> f32
+    %w = view.load %wv[%d] : view<128xf32> -> f32
+    %x2 = scalar.mulf %x, %x : f32
+    %ss = kernel.workgroup.reduce<addf> %x2 : f32
+    %inv128 = scalar.constant 0.0078125 : f32
+    %eps = scalar.constant 1.0e-6 : f32
+    %var = scalar.fmaf %ss, %inv128, %eps : f32
+    %rstd = scalar.rsqrtf<afn> %var : f32
+    %xn = scalar.mulf %x, %rstd : f32
+    %xw = scalar.mulf %xn, %w : f32
+    %zg = scalar.logisticf<afn> %z : f32
+    %y = scalar.mulf %xw, %zg : f32
+    view.store %y, %ov[%t, %h, %d] : f32, view<[%T]x48x128xf32>
+  } else {
+    %zf_p = scalar.constant 0.0 : f32
+    view.store %zf_p, %ov[%t, %h, %d] : f32, view<[%T]x48x128xf32>
+  }
   kernel.return
 }
 
@@ -1183,6 +1195,14 @@ kernel.def target(@agnes_w32) export("agnes_qsa_prep_store") @agnes_qsa_prep_sto
           }
         }
       }
+    }
+  } else {
+    %is_q_pad = index.cmp ult, %wg, %c24 : index
+    scf.if %is_q_pad {
+      %hq_pad = index.assume %wg [range(%wg, 0, 23)] : index
+      %qzv = buffer.view %qr_b[%o0] : buffer -> view<[%T]x24x256xf32>
+      %zf_pad = scalar.constant 0.0 : f32
+      view.store %zf_pad, %qzv[%t, %hq_pad, %d] : f32, view<[%T]x24x256xf32>
     }
   }
   kernel.return
@@ -2074,8 +2094,17 @@ kernel.def target(@agnes_w32) export("agnes_moe_router_topk10") @agnes_moe_route
       view.store %win, %iv[%t, %k] : i32, view<[%T]x10xi32>
       view.store %bv, %wv[%t, %k] : f32, view<[%T]x10xf32>
     }
+    %no_win = scalar.cmpi eq, %win, %big_id : i32
+    %z_tid = scalar.constant 0 : i32
+    %is_t0_fb = scalar.cmpi eq, %tid32, %z_tid : i32
+    %do_fb = scalar.andi %no_win, %is_t0_fb : i1
+    scf.if %do_fb {
+      view.store %z_tid, %iv[%t, %k] : i32, view<[%T]x10xi32>
+      view.store %zf, %wv[%t, %k] : f32, view<[%T]x10xf32>
+    }
     %p_next = scf.select %is_win, %neg1, %p_cur : f32
-    %acc_n = scalar.addf %acc, %bv : f32
+    %bv_fin = scf.select %no_win, %zf, %bv : f32
+    %acc_n = scalar.addf %acc, %bv_fin : f32
     scf.yield %p_next, %acc_n : f32, f32
   }
   kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
@@ -2083,7 +2112,9 @@ kernel.def target(@agnes_w32) export("agnes_moe_router_topk10") @agnes_moe_route
   scf.if %in10 {
     %k_ix = index.assume %tid [range(%tid, 0, 9)] : index
     %w = view.load %wv[%t, %k_ix] : view<[%T]x10xf32> -> f32
-    %wn = scalar.divf<afn> %w, %sum_k : f32
+    %has_sum = scalar.cmpf ogt, %sum_k, %zf : f32
+    %wn_raw = scalar.divf<afn> %w, %sum_k : f32
+    %wn = scf.select %has_sum, %wn_raw, %zf : f32
     view.store %wn, %wv[%t, %k_ix] : f32, view<[%T]x10xf32>
   }
   kernel.return

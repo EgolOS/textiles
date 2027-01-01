@@ -446,7 +446,7 @@ def emit_target_body(lines, is_verify: bool):
                 lines.append(f"    kernel.launch @agnes_gdn_conv1d_silu[%S](%T, %S, %c_{gdn_idx}, %metadata, %origins, %arena, %tmp_a, %{lp}_gcw, %tmp_b) : [index](index, index, index, buffer, buffer, buffer, buffer, view<163840xi8>, buffer)")
                 lines.append(f"    kernel.launch @agnes_gdn_delta_span[%S](%T, %S, %c_{gdn_idx}, %metadata, %origins, %arena, %tmp_b, %gdn_a, %gdn_b, %{lp}_gal, %{lp}_gdt, %tmp_d) : [index](index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, view<192xi8>, view<192xi8>, buffer)")
                 lines.append("  }")
-            lines.append(f"  kernel.launch @agnes_gdn_rmsnorm_gated[%T](%T, %tmp_d, %tmp_c, %{lp}_gnw, %tmp_a) : [index](index, buffer, buffer, view<512xi8>, buffer)")
+            lines.append(f"  kernel.launch @agnes_gdn_rmsnorm_gated[%T](%T, %desc, %tmp_d, %tmp_c, %{lp}_gnw, %tmp_a) : [index](index, buffer, buffer, buffer, view<512xi8>, buffer)")
             emit_fp8_lin(lines, f"{wp}.gdn.out", 2560, 6144, "%tmp_a", "%blk_out", "%T", "%use_wmma", "%T_t64", f"{lp}_gout", is_verify_dyn=is_verify)
             gdn_idx += 1
         else:

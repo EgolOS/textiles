@@ -1571,7 +1571,9 @@ kernel.def target(@agnes_w4_w32) export("agnes_moe_w4_gemv") @agnes_moe_w4_gemv(
 
   %vr = buffer.view %rids[%o0] : buffer -> view<[%P]xi32>
   %eid_i = view.load %vr[%p] : view<[%P]xi32> -> i32
-  %eid_r = index.cast %eid_i : i32 to index
+  %c511_m = scalar.constant 511 : i32
+  %eid_cl = scalar.andi %eid_i, %c511_m : i32
+  %eid_r = index.cast %eid_cl : i32 to index
   %eid = index.assume %eid_r [range(%eid_r, 0, 511)] : index
   %tok_r = index.div %p, %c10 : index
   %xrow_r = scf.select %x_per_pair, %p, %tok_r : index
@@ -1736,7 +1738,9 @@ kernel.def target(@agnes_w4_w32) export("agnes_moe_w4_gemv_dyn") @agnes_moe_w4_g
 
   %vr = buffer.view %rids[%o0] : buffer -> view<[%P]xi32>
   %eid_i = view.load %vr[%p] : view<[%P]xi32> -> i32
-  %eid_r = index.cast %eid_i : i32 to index
+  %c511_m = scalar.constant 511 : i32
+  %eid_cl = scalar.andi %eid_i, %c511_m : i32
+  %eid_r = index.cast %eid_cl : i32 to index
   %eid = index.assume %eid_r [range(%eid_r, 0, 511)] : index
   %xrow_r = scf.select %x_per_pair, %p, %tok_i : index
   %xrow = index.assume %xrow_r [ge(%xrow_r, 0), lt(%xrow_r, %xr)] : index
@@ -1861,7 +1865,9 @@ kernel.def target(@agnes_w4_w32) export("agnes_moe_w4_wmma16") @agnes_moe_w4_wmm
     %eid_i = view.load %vgrp[%g, 0] : view<[%ng_cap]x3xi32> -> i32
     %st_i = view.load %vgrp[%g, 1] : view<[%ng_cap]x3xi32> -> i32
     %cnt_i = view.load %vgrp[%g, 2] : view<[%ng_cap]x3xi32> -> i32
-    %eid_r = index.cast %eid_i : i32 to index
+    %c511_m = scalar.constant 511 : i32
+    %eid_cl = scalar.andi %eid_i, %c511_m : i32
+    %eid_r = index.cast %eid_cl : i32 to index
     %eid = index.assume %eid_r [range(%eid_r, 0, 511)] : index
     %st_r = index.cast %st_i : i32 to index
     %st = index.assume %st_r [range(%st_r, 0, 40960)] : index
