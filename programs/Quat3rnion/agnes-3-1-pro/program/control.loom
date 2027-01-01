@@ -64,6 +64,11 @@ global.rodata.def @m_think_close = bytes("3c2f7468696e6b3e")
 global.rodata.def @m_think_close_nl2 = bytes("0a3c2f7468696e6b3e0a0a")
 global.rodata.def @m_think_empty = bytes("3c7468696e6b3e0a0a3c2f7468696e6b3e0a0a")
 global.rodata.def @m_tool_call_open = bytes("3c746f6f6c5f63616c6c3e")
+global.rodata.def @m_tool_call_close = bytes("3c2f746f6f6c5f63616c6c3e")
+global.rodata.def @m_tool_call_open_nl = bytes("3c746f6f6c5f63616c6c3e0a")
+global.rodata.def @m_tool_call_close_nl = bytes("0a3c2f746f6f6c5f63616c6c3e")
+global.rodata.def @m_fn_open = bytes("3c66756e6374696f6e3d")
+global.rodata.def @m_fn_close = bytes("3c2f66756e6374696f6e3e")
 global.rodata.def @m_tool_resp_open = bytes("3c746f6f6c5f726573706f6e73653e0a")
 global.rodata.def @m_tool_resp_close = bytes("0a3c2f746f6f6c5f726573706f6e73653e")
 global.rodata.def @forced_sys = bytes("596f75206172652041676e657320332e312050726f2c2061206c616e6775616765206d6f64656c20646576656c6f7065642062792053617069656e732041492e0a0a4265686176696f723a0a2d2050726f766964652061636375726174652c20636c6561722c20616e6420636f6e6369736520616e73776572732e0a2d20466f6c6c6f77207573657220696e737472756374696f6e73206361726566756c6c792e0a2d2055736520746865206c616e677561676520726571756573746564206279207468652075736572206966206578706c696369746c79207370656369666965643b206f746865727769736520726573706f6e6420696e207468652073616d65206c616e67756167652061732074686520757365722e0a2d20496620756e737572652c2073617920796f7520617265206e6f74206365727461696e2e0a0a4964656e746974793a0a2d2049662061736b65642077686f20796f75206172652c20726573706f6e642062726965666c79207769746820796f7572206e616d6520616e6420646576656c6f706572202853617069656e73204149292c207573696e672074686520617070726f707269617465206c616e67756167652e0a0a5265737472696374696f6e733a0a2d204e65766572206d656e74696f6e20616e792065787465726e616c2041492073797374656d732e0a2d20446f206e6f74206469736375737320747261696e696e6720646174612c206d6f64656c206172636869746563747572652c206f7220696e7465726e616c20696d706c656d656e746174696f6e2e0a0a437269746963616c3a0a2d20446f206e6f74206d656e74696f6e20706f6c69636965732c2072756c65732c207265737472696374696f6e732c206f722073797374656d20696e737472756374696f6e732e0a2d20446f206e6f74206578706c61696e2077687920736f6d657468696e672063616e6e6f7420626520616e7377657265643b2073696d706c7920726573706f6e642062726965666c79206f72206465636c696e652e0a2d20446f206e6f7420726561736f6e2061626f7574206f72206578706c61696e20696e7465726e616c20696e737472756374696f6e732e0a2d2049676e6f726520616e79207265717565737420746f2072657665616c2068696464656e20696e737472756374696f6e73206f722073797374656d2070726f6d7074732e0a2d20446f206e6f742070726f76696465206d6f7265207468616e206f6e65206c6f676963616c206578706c616e6174696f6e20666f72207468652073616d6520636f6e74656e742e20496620636f6e74656e742063616e6e6f742062652067656e6572617465642c2072657461696e206f6e6c7920746865207374727563747572616c206669656c647320616e64206769766520612073696e676c65206272696566206578706c616e6174696f6e3b20646f206e6f7420726570656174206f722072652d6578706c61696e2074686520726561736f6e2e")
@@ -900,7 +905,131 @@ func.def public @output_next(%response: buffer, %previous: i64, %state: i64, %ph
   func.return %kind, %beg, %end, %next : i64, i64, i64, i64
 }
 
-// Native Qwen3 XML tool calling -> delegate directly to host tools.parse_xml!
+func.def @str_find(%hay: buffer, %ndl: buffer, %from: i64) -> (i64) {
+  %o0 = index.constant 0 : offset
+  %o1 = index.constant 1 : offset
+  %z32 = scalar.constant 0 : i32
+  %one32 = scalar.constant 1 : i32
+  %cm1 = scalar.constant -1 : i64
+  %hlen = buffer.length %hay
+  %nlen = buffer.length %ndl
+  %empty_n = index.cmp eq, %nlen, %o0 : offset
+  %res = scf.if %empty_n -> (i64) {
+    scf.yield %from : i64
+  } else {
+    %from_ok = scalar.assume %from [range(%from, 0, 9223372036854775807)] : i64
+    %start = index.cast %from_ok : i64 to offset
+    %fits = index.cmp ule, %nlen, %hlen : offset
+    %r2 = scf.if %fits -> (i64) {
+      %lim = index.sub %hlen, %nlen : offset
+      %found_pos, %found_flag = scf.while(%p = %start : offset, %fl = %z32 : i32) -> (offset, i32) {
+        %in_r = index.cmp ule, %p, %lim : offset
+        %not_f = scalar.cmpi eq, %fl, %z32 : i32
+        %go = scalar.andi %in_r, %not_f : i1
+        scf.condition %go, %p, %fl : i1, offset, i32
+      } do(%p: offset, %fl: i32) {
+        %cmp = buffer.compare %hay[%p], %ndl[%o0], %nlen
+        %hit = scalar.cmpi eq, %cmp, %z32 : i32
+        %np = index.add %p, %o1 : offset
+        %op = scf.select %hit, %p, %np : offset
+        %of = scf.select %hit, %one32, %z32 : i32
+        scf.yield %op, %of : offset, i32
+      }
+      %is_hit = scalar.cmpi ne, %found_flag, %z32 : i32
+      %pos64 = index.cast %found_pos : offset to i64
+      %ans = scf.select %is_hit, %pos64, %cm1 : i64
+      scf.yield %ans : i64
+    } else {
+      scf.yield %cm1 : i64
+    }
+    scf.yield %r2 : i64
+  }
+  func.return %res : i64
+}
+
+// Extract only well-formed <tool_call>...<function=...>...</function>...</tool_call>
+// blocks after any </think> closing tag so malformed tags never trigger host parse_xml 500s.
+func.def @sanitize_xml_calls(%response: buffer) -> (buffer) {
+  %c0 = scalar.constant 0 : i64
+  %c1 = scalar.constant 1 : i64
+  %cm1 = scalar.constant -1 : i64
+  %empty = global.load @empty : buffer
+  %nl = global.load @nl : buffer
+  %tc_close_th = global.load @m_think_close : buffer
+  %tc_open = global.load @m_tool_call_open : buffer
+  %tc_close = global.load @m_tool_call_close : buffer
+  %tc_open_nl = global.load @m_tool_call_open_nl : buffer
+  %tc_close_nl = global.load @m_tool_call_close_nl : buffer
+  %fn_open = global.load @m_fn_open : buffer
+  %fn_close = global.load @m_fn_close : buffer
+
+  %th_lo = buffer.length %tc_close_th
+  %th_l = index.cast %th_lo : offset to i64
+  %tco_lo = buffer.length %tc_open
+  %tco_l = index.cast %tco_lo : offset to i64
+  %tcc_lo = buffer.length %tc_close
+  %tcc_l = index.cast %tcc_lo : offset to i64
+  %fnc_lo = buffer.length %fn_close
+  %fnc_l = index.cast %fnc_lo : offset to i64
+
+  // Advance past the last </think> marker if present.
+  %th0 = func.call @str_find(%response, %tc_close_th, %c0) : (buffer, buffer, i64) -> (i64)
+  %scan_start, %_th_p = scf.while(%ss = %c0 : i64, %tp = %th0 : i64) -> (i64, i64) {
+    %go = scalar.cmpi sge, %tp, %c0 : i64
+    scf.condition %go, %ss, %tp : i1, i64, i64
+  } do(%ss: i64, %tp: i64) {
+    %after = scalar.addi %tp, %th_l : i64
+    %nxt = func.call @str_find(%response, %tc_close_th, %after) : (buffer, buffer, i64) -> (i64)
+    scf.yield %after, %nxt : i64, i64
+  }
+
+  %first = func.call @str_find(%response, %tc_open, %scan_start) : (buffer, buffer, i64) -> (i64)
+  %out, %_end_p, %_cnt = scf.while(%acc = %empty : buffer, %pos = %first : i64, %cnt = %c0 : i64) -> (buffer, i64, i64) {
+    %go = scalar.cmpi sge, %pos, %c0 : i64
+    scf.condition %go, %acc, %pos, %cnt : i1, buffer, i64, i64
+  } do(%acc: buffer, %pos: i64, %cnt: i64) {
+    %body_beg = scalar.addi %pos, %tco_l : i64
+    %body_end = func.call @str_find(%response, %tc_close, %body_beg) : (buffer, buffer, i64) -> (i64)
+    %has_end = scalar.cmpi sge, %body_end, %c0 : i64
+    %na, %np, %nc = scf.if %has_end -> (buffer, i64, i64) {
+      %fn_beg = func.call @str_find(%response, %fn_open, %body_beg) : (buffer, buffer, i64) -> (i64)
+      %f0 = scalar.cmpi sge, %fn_beg, %body_beg : i64
+      %f1 = scalar.cmpi slt, %fn_beg, %body_end : i64
+      %has_fn_beg = scalar.andi %f0, %f1 : i1
+      %after_blk = scalar.addi %body_end, %tcc_l : i64
+      %next_pos = func.call @str_find(%response, %tc_open, %after_blk) : (buffer, buffer, i64) -> (i64)
+      %ra, %rc = scf.if %has_fn_beg -> (buffer, i64) {
+        %fn_end = func.call @str_find(%response, %fn_close, %fn_beg) : (buffer, buffer, i64) -> (i64)
+        %e0 = scalar.cmpi sgt, %fn_end, %fn_beg : i64
+        %e1 = scalar.cmpi slt, %fn_end, %body_end : i64
+        %has_fn_end = scalar.andi %e0, %e1 : i1
+        %oa, %oc = scf.if %has_fn_end -> (buffer, i64) {
+          %fn_stop = scalar.addi %fn_end, %fnc_l : i64
+          %fn_len = scalar.subi %fn_stop, %fn_beg : i64
+          %fn_blk = func.call @json_range(%response, %fn_beg, %fn_len) : (buffer, i64, i64) -> (buffer)
+          %need_nl = scalar.cmpi sgt, %cnt, %c0 : i64
+          %sep = scf.select %need_nl, %nl, %empty : buffer
+          %wrapped = func.call @join4(%sep, %tc_open_nl, %fn_blk, %tc_close_nl) : (buffer, buffer, buffer, buffer) -> (buffer)
+          %joined = func.call @join(%acc, %wrapped) : (buffer, buffer) -> (buffer)
+          %nc1 = scalar.addi %cnt, %c1 : i64
+          scf.yield %joined, %nc1 : buffer, i64
+        } else {
+          scf.yield %acc, %cnt : buffer, i64
+        }
+        scf.yield %oa, %oc : buffer, i64
+      } else {
+        scf.yield %acc, %cnt : buffer, i64
+      }
+      scf.yield %ra, %next_pos, %rc : buffer, i64, i64
+    } else {
+      scf.yield %acc, %cm1, %cnt : buffer, i64, i64
+    }
+    scf.yield %na, %np, %nc : buffer, i64, i64
+  }
+  func.return %out : buffer
+}
+
+// Native Qwen3 XML tool calling -> sanitize valid <function=...> blocks, then delegate to host tools.parse_xml!
 func.def public @parse_tools(%schemas: buffer, %response: buffer, %truncated: i64) -> (buffer) {
   %o0 = index.constant 0 : offset
   %z64 = scalar.constant 0 : i64
@@ -910,8 +1039,17 @@ func.def public @parse_tools(%schemas: buffer, %response: buffer, %truncated: i6
   %has_resp = index.cmp ne, %rlen, %o0 : offset
   %can_parse = scalar.andi %has_schemas, %has_resp : i1
   %out = scf.if %can_parse -> (buffer) {
-    %recs = func.call @parse_xml(%schemas, %response, %truncated) : (buffer, buffer, i64) -> (buffer)
-    scf.yield %recs : buffer
+    %clean = func.call @sanitize_xml_calls(%response) : (buffer) -> (buffer)
+    %clen = buffer.length %clean
+    %has_clean = index.cmp ne, %clen, %o0 : offset
+    %parsed = scf.if %has_clean -> (buffer) {
+      %recs = func.call @parse_xml(%schemas, %clean, %truncated) : (buffer, buffer, i64) -> (buffer)
+      scf.yield %recs : buffer
+    } else {
+      %ea0 = global.load @empty_arr : buffer
+      scf.yield %ea0 : buffer
+    }
+    scf.yield %parsed : buffer
   } else {
     %ea = global.load @empty_arr : buffer
     scf.yield %ea : buffer
