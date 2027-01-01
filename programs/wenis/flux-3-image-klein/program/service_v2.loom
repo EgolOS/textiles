@@ -1,0 +1,30 @@
+type.decl import("hal", "buffer") @HalBuffer
+
+func.decl @prepare_v2(%height: i64, %width: i64, %text: i64, %directory: buffer, %adapter: buffer, %options: buffer) -> (i64, i64, buffer, buffer, buffer)
+
+func.def public @image_prepare_v2(%height: i64, %width: i64, %text: i64, %directory: buffer, %adapter: buffer, %options: buffer) -> (i64, i64, buffer, buffer, buffer) {
+  %r0, %r1, %r2, %r3, %r4 = func.call @prepare_v2(%height, %width, %text, %directory, %adapter, %options) : (i64, i64, i64, buffer, buffer, buffer) -> (i64, i64, buffer, buffer, buffer)
+  %tokenizer = buffer.constant utf8("prompt") : buffer
+  func.return %r0, %r1, %tokenizer, %r3, %r4 : i64, i64, buffer, buffer, buffer
+}
+
+func.decl @prepare_request_v2(%state: buffer, %height: i64, %width: i64, %prompt: buffer, %seed: i64, %loras: buffer, %steps: i64, %ref_meta: buffer) -> (buffer, i64, i64)
+
+func.def public @image_prepare_request_v2(%state: buffer, %height: i64, %width: i64, %prompt: buffer, %seed: i64, %loras: buffer, %steps: i64, %ref_meta: buffer) -> (buffer, i64, i64) {
+  %r0, %r1, %r2 = func.call @prepare_request_v2(%state, %height, %width, %prompt, %seed, %loras, %steps, %ref_meta) : (buffer, i64, i64, buffer, i64, buffer, i64, buffer) -> (buffer, i64, i64)
+  func.return %r0, %r1, %r2 : buffer, i64, i64
+}
+
+func.decl @prepare_batch_v2(%state: buffer, %tags: buffer, %ranges: buffer, %payload: buffer) -> (i32, buffer)
+
+func.def public @image_prepare_batch_v2(%state: buffer, %tags: buffer, %ranges: buffer, %payload: buffer) -> (i32, buffer) {
+  %r0, %r1 = func.call @prepare_batch_v2(%state, %tags, %ranges, %payload) : (buffer, buffer, buffer, buffer) -> (i32, buffer)
+  func.return %r0, %r1 : i32, buffer
+}
+
+func.decl @generate_v2(%first_part: i32, %part_count: i32, %cursor: i32, %output_bytes: i64, %request: ptr<@HalBuffer>, %ref_images: ptr<@HalBuffer>, %rgba: ptr<@HalBuffer>, %workspace: ptr<@HalBuffer>) -> (i32)
+
+func.def public @image_generate_v2(%first_part: i32, %part_count: i32, %cursor: i32, %output_bytes: i64, %request: ptr<@HalBuffer>, %ref_images: ptr<@HalBuffer>, %rgba: ptr<@HalBuffer>, %workspace: ptr<@HalBuffer>) -> (i32) {
+  %r0 = func.call @generate_v2(%first_part, %part_count, %cursor, %output_bytes, %request, %ref_images, %rgba, %workspace) : (i32, i32, i32, i64, ptr<@HalBuffer>, ptr<@HalBuffer>, ptr<@HalBuffer>, ptr<@HalBuffer>) -> (i32)
+  func.return %r0 : i32
+}

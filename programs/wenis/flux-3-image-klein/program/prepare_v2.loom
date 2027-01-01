@@ -1,0 +1,168 @@
+// FLUX.3 Image Klein cold preparation for image ABI v2 (T2I + multi-ref I2I + per-request steps).
+func.decl import("input") @require(%condition: i32, %diagnostic: buffer)
+func.decl import("json") @members(%json: buffer) -> (buffer, i32, i64)
+func.decl import("json") @parse_i64(%json: buffer, %offset: i64, %length: i64) -> (i64)
+func.decl import("prepare") @stage(%root: buffer, %tag: i64) -> (i32)
+func.decl import("prepare") @source_scope(%scope: buffer) -> (i32)
+func.decl import("prepare") @parameter(%stage: i32, %binding: i32, %input: i32, %source: i32, %policy: buffer)
+func.decl import("prepare") @config_i64(%stage: i32, %key: buffer, %value: i64)
+func.decl import("prepare") @workspace_limit(%stage: i32, %byte_length: i64)
+
+func.def @check_options_v2(%condition: i1) {
+  %val = scalar.extui %condition : i1 to i32
+  %err = buffer.constant utf8("flux-3-image-klein expects {} or {\"steps\": 1..50} in options") : buffer
+  func.call @require(%val, %err) : (i32, buffer)
+  func.return
+}
+
+func.def @parse_steps_v2(%options: buffer) -> (i64) {
+  %origin = index.constant 0 : offset
+  %zero64 = scalar.constant 0 : i64
+  %one64 = scalar.constant 1 : i64
+  %def_steps = scalar.constant 16 : i64
+  %max_steps = scalar.constant 50 : i64
+  %key_size = scalar.constant 5 : i64
+  %obj_kind = scalar.constant 2 : i32
+
+  %fields, %type, %count = func.call @members(%options) : (buffer) -> (buffer, i32, i64)
+  %is_obj = scalar.cmpi eq, %type, %obj_kind : i32
+  %cnt_ok = scalar.cmpi ule, %count, %one64 : i64
+  %hdr_ok = scalar.andi %is_obj, %cnt_ok : i1
+  func.call @check_options_v2(%hdr_ok) : (i1)
+
+  %is_empty = scalar.cmpi eq, %count, %zero64 : i64
+  %steps = scf.if %is_empty -> (i64) {
+    scf.yield %def_steps : i64
+  } else {
+    %rec = buffer.view %fields[%origin] : buffer -> view<1x5xi64>
+    %k_off = view.load %rec[0, 0] : view<1x5xi64> -> i64
+    %k_len = view.load %rec[0, 1] : view<1x5xi64> -> i64
+    %v_off = view.load %rec[0, 2] : view<1x5xi64> -> i64
+    %v_len = view.load %rec[0, 3] : view<1x5xi64> -> i64
+    %v_type = view.load %rec[0, 4] : view<1x5xi64> -> i64
+
+    %num_kind = scalar.constant 1 : i64
+    %is_num = scalar.cmpi eq, %v_type, %num_kind : i64
+    %len_ok = scalar.cmpi eq, %k_len, %key_size : i64
+    %fld_ok = scalar.andi %is_num, %len_ok : i1
+    func.call @check_options_v2(%fld_ok) : (i1)
+
+    %k_off_b = scalar.assume %k_off [range(%k_off, 0, 9223372036854775807)] : i64
+    %k_begin = index.cast %k_off_b : i64 to offset
+    %actual_key = buffer.view %options[%k_begin] : buffer -> view<5xi8>
+    %exp_buf = buffer.constant utf8("steps") : buffer
+    %exp_key = buffer.view %exp_buf[%origin] : buffer -> view<5xi8>
+    %c0 = index.constant 0 : index
+    %c1 = index.constant 1 : index
+    %c5 = index.constant 5 : index
+    scf.for %i = [%c0 to %c5 step %c1] {
+      %ab = view.load %actual_key[%i] : view<5xi8> -> i8
+      %eb = view.load %exp_key[%i] : view<5xi8> -> i8
+      %eq = scalar.cmpi eq, %ab, %eb : i8
+      func.call @check_options_v2(%eq) : (i1)
+    }
+    %val = func.call @parse_i64(%options, %v_off, %v_len) : (buffer, i64, i64) -> (i64)
+    scf.yield %val : i64
+  }
+  %s_ge = scalar.cmpi sge, %steps, %one64 : i64
+  %s_le = scalar.cmpi sle, %steps, %max_steps : i64
+  %s_ok = scalar.andi %s_ge, %s_le : i1
+  func.call @check_options_v2(%s_ok) : (i1)
+  func.return %steps : i64
+}
+
+func.def public @prepare_v2(%height: i64, %width: i64, %text: i64, %directory: buffer, %adapter: buffer, %options: buffer) -> (i64, i64, buffer, buffer, buffer) {
+  %c0 = scalar.constant 0 : i32
+  %c1 = scalar.constant 1 : i32
+  %c2 = scalar.constant 2 : i32
+  %c3 = scalar.constant 3 : i32
+  %c4 = scalar.constant 4 : i32
+  %zero64 = scalar.constant 0 : i64
+  %min_dim = scalar.constant 128 : i64
+  %max_dim = scalar.constant 2048 : i64
+  %c16 = scalar.constant 16 : i64
+  %min_txt = scalar.constant 80 : i64
+  %max_txt = scalar.constant 4096 : i64
+
+  %h_ge = scalar.cmpi uge, %height, %min_dim : i64
+  %h_le = scalar.cmpi ule, %height, %max_dim : i64
+  %h_rem = scalar.remui %height, %c16 : i64
+  %h_mul = scalar.cmpi eq, %h_rem, %zero64 : i64
+  %h_ok0 = scalar.andi %h_ge, %h_le : i1
+  %h_ok = scalar.andi %h_ok0, %h_mul : i1
+
+  %w_ge = scalar.cmpi uge, %width, %min_dim : i64
+  %w_le = scalar.cmpi ule, %width, %max_dim : i64
+  %w_rem = scalar.remui %width, %c16 : i64
+  %w_mul = scalar.cmpi eq, %w_rem, %zero64 : i64
+  %w_ok0 = scalar.andi %w_ge, %w_le : i1
+  %w_ok = scalar.andi %w_ok0, %w_mul : i1
+
+  %t_ge = scalar.cmpi uge, %text, %min_txt : i64
+  %t_le = scalar.cmpi ule, %text, %max_txt : i64
+  %t_ok = scalar.andi %t_ge, %t_le : i1
+
+  %origin = index.constant 0 : offset
+  %adapter_len = buffer.length %adapter
+  %no_adapter = index.cmp eq, %adapter_len, %origin : offset
+
+  %hw_ok = scalar.andi %h_ok, %w_ok : i1
+  %hwt_ok = scalar.andi %hw_ok, %t_ok : i1
+  %valid = scalar.andi %hwt_ok, %no_adapter : i1
+  %valid32 = scalar.extui %valid : i1 to i32
+  %err = buffer.constant utf8("flux-3-image-klein requires 128-2048 pixel extents (multiple of 16), 80-4096 text capacity, and no adapter") : buffer
+  func.call @require(%valid32, %err) : (i32, buffer)
+
+  %steps = func.call @parse_steps_v2(%options) : (buffer) -> (i64)
+
+  // 5 parameter scopes declared in model.json for edit v2:
+  //   0: text_encoder, 1: dit (shared), 2: vae (decoder), 3: dit_cond (image_cond), 4: vae_enc (encoder)
+  %te_scope = buffer.constant utf8("text_encoder") : buffer
+  %dit_scope = buffer.constant utf8("dit") : buffer
+  %vae_scope = buffer.constant utf8("vae") : buffer
+  %cond_scope = buffer.constant utf8("dit_cond") : buffer
+  %venc_scope = buffer.constant utf8("vae_enc") : buffer
+  %te_src = func.call @source_scope(%te_scope) : (buffer) -> (i32)
+  %dit_src = func.call @source_scope(%dit_scope) : (buffer) -> (i32)
+  %vae_src = func.call @source_scope(%vae_scope) : (buffer) -> (i32)
+  %cond_src = func.call @source_scope(%cond_scope) : (buffer) -> (i32)
+  %venc_src = func.call @source_scope(%venc_scope) : (buffer) -> (i32)
+  %policy = buffer.constant utf8("program/weights.loom") : buffer
+
+  // Cold stage 0: T2I at default (height, width), txt_len=160, steps=default, retaining all 5 weight domains
+  %cold_txt = scalar.constant 160 : i64
+  %root = buffer.constant utf8("generate_image_v2_t2i") : buffer
+  %stage0 = func.call @stage(%root, %zero64) : (buffer, i64) -> (i32)
+  // 16 GiB transient workspace ceiling (accommodates 2048x2048 VAE decode ~12 GiB peak + multi-ref I2I)
+  %ws_limit = scalar.constant 17179869184 : i64
+  func.call @workspace_limit(%stage0, %ws_limit) : (i32, i64)
+  %k_h = buffer.constant utf8("flux3.height") : buffer
+  %k_w = buffer.constant utf8("flux3.width") : buffer
+  %k_t = buffer.constant utf8("flux3.txt_len") : buffer
+  %k_s = buffer.constant utf8("flux3.steps") : buffer
+  func.call @config_i64(%stage0, %k_h, %height) : (i32, buffer, i64)
+  func.call @config_i64(%stage0, %k_w, %width) : (i32, buffer, i64)
+  func.call @config_i64(%stage0, %k_t, %cold_txt) : (i32, buffer, i64)
+  func.call @config_i64(%stage0, %k_s, %steps) : (i32, buffer, i64)
+  func.call @parameter(%stage0, %c0, %c0, %te_src, %policy) : (i32, i32, i32, i32, buffer)
+  func.call @parameter(%stage0, %c1, %c0, %dit_src, %policy) : (i32, i32, i32, i32, buffer)
+  func.call @parameter(%stage0, %c2, %c0, %vae_src, %policy) : (i32, i32, i32, i32, buffer)
+  func.call @parameter(%stage0, %c3, %c0, %cond_src, %policy) : (i32, i32, i32, i32, buffer)
+  func.call @parameter(%stage0, %c4, %c0, %venc_src, %policy) : (i32, i32, i32, i32, buffer)
+
+  // Persistent state: [text_capacity, cold_height, cold_width, cold_txt_len, default_steps]
+  %st_len = index.constant 40 : offset
+  %state = buffer.alloca<private> align(8) %st_len : buffer
+  %sv = buffer.view %state[%origin] : buffer -> view<5xi64>
+  view.store %text, %sv[0] : i64, view<5xi64>
+  view.store %height, %sv[1] : i64, view<5xi64>
+  view.store %width, %sv[2] : i64, view<5xi64>
+  view.store %cold_txt, %sv[3] : i64, view<5xi64>
+  view.store %steps, %sv[4] : i64, view<5xi64>
+
+  %batch_units = scalar.constant 1 : i64
+  %req_cap = scalar.constant 32768 : i64
+  %tok = buffer.constant utf8("prompt") : buffer
+  %name = buffer.constant utf8("wenis/flux-3-image-klein") : buffer
+  func.return %batch_units, %req_cap, %tok, %name, %state : i64, i64, buffer, buffer, buffer
+}

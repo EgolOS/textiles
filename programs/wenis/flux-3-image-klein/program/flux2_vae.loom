@@ -1,0 +1,2348 @@
+// Stage 2: FLUX.2 AutoencoderKL Decoder (ae.safetensors -> vae_decoder_cl.safetensors, exact F32, channels-last [H, W, C]).
+// Pipeline: BN denorm + 2x2 unpatchify -> post_quant_conv(32->32) -> conv_in(32->512)
+//        -> mid (block_1 + single-head online-softmax attn_1 + block_2)
+//        -> up.3 (512->512 + 2x) -> up.2 (512->512 + 2x) -> up.1 (512->256 + 2x) -> up.0 (256->128)
+//        -> norm_out + SiLU -> conv_out(128->3) -> row-major RGBA8 [H, W, 4].
+
+config.decl @flux3.height : %value: index where [range(%value, 128, 2048), multiple_of(%value, 16)]
+config.decl @flux3.width : %value: index where [range(%value, 128, 2048), multiple_of(%value, 16)]
+config.decl @flux3.ref_height : %value: index where [range(%value, 128, 2048), multiple_of(%value, 16)]
+config.decl @flux3.ref_width : %value: index where [range(%value, 128, 2048), multiple_of(%value, 16)]
+
+amdgpu.target<gfx11-generic> @vae_wave32 {subgroup_size = 32}
+
+// ============================================================================
+// 1. BN Denormalization + 2x2 Unpatchify: [H_lat*W_lat, 128] BF16 -> [H/8, W/8, 32] F32
+// ============================================================================
+kernel.def target(@vae_wave32) @vae_denorm_unpatchify() {
+  %h = config.get @flux3.height : index
+  %w = config.get @flux3.width : index
+  %c16 = index.constant 16 : index
+  %hl = index.div %h, %c16 : index
+  %wl = index.div %w, %c16 : index
+  %s_img = index.mul %hl, %wl : index
+  %c1 = index.constant 1 : index
+  %th = index.constant 128 : index
+  kernel.launch.config workgroups(%s_img, %c1, %c1) workgroup_size(%th, %c1, %c1) : index
+} launch(%latents_bf16: buffer, %bn_mean: buffer, %bn_std: buffer, %unpacked_f32: buffer) {
+  %h = config.get @flux3.height : index
+  %w = config.get @flux3.width : index
+  %c16 = index.constant 16 : index
+  %c8 = index.constant 8 : index
+  %c4 = index.constant 4 : index
+  %c2 = index.constant 2 : index
+  %hl = index.div %h, %c16 : index
+  %wl = index.div %w, %c16 : index
+  %s_img = index.mul %hl, %wl : index
+  %hv = index.div %h, %c8 : index
+  %wv = index.div %w, %c8 : index
+  %n_vae = index.mul %hv, %wv : index
+  %origin = index.constant 0 : offset
+
+  %tok = kernel.workgroup.id<x> : index
+  %ch128 = kernel.workitem.id<x> : index
+
+  %lv = buffer.view %latents_bf16[%origin] : buffer -> view<[%s_img]x128xbf16>
+  %mv = buffer.view %bn_mean[%origin] : buffer -> view<128xf32>
+  %sv = buffer.view %bn_std[%origin] : buffer -> view<128xf32>
+  %ov = buffer.view %unpacked_f32[%origin] : buffer -> view<[%n_vae]x32xf32>
+
+  %vb = view.load %lv[%tok, %ch128] : view<[%s_img]x128xbf16> -> bf16
+  %vf = scalar.extf %vb : bf16 to f32
+  %m = view.load %mv[%ch128] : view<128xf32> -> f32
+  %s = view.load %sv[%ch128] : view<128xf32> -> f32
+  %vs = scalar.mulf %vf, %s : f32
+  %denorm = scalar.addf %vs, %m : f32
+
+  // ch128 = (c * 2 + py) * 2 + px -> c = ch128 / 4, py = (ch128 / 2) % 2, px = ch128 % 2
+  %c = index.div %ch128, %c4 : index
+  %p2 = index.rem %ch128, %c4 : index
+  %py = index.div %p2, %c2 : index
+  %px = index.rem %p2, %c2 : index
+
+  %yh = index.div %tok, %wl : index
+  %xw = index.rem %tok, %wl : index
+  %y0 = index.mul %yh, %c2 : index
+  %x0 = index.mul %xw, %c2 : index
+  %yy = index.add %y0, %py : index
+  %xx = index.add %x0, %px : index
+  %pix = index.madd %yy, %wv, %xx : index
+  view.store %denorm, %ov[%pix, %c] : f32, view<[%n_vae]x32xf32>
+  kernel.return
+}
+
+// ============================================================================
+// 2. Parallel 2-Pass Exact GroupNorm(32 groups, eps=1e-6) + Optional SiLU
+//    Partials buffer: [32, 64, 2]xf32 (16 KB); Stats buffer: [32, 2]xf32 (256 B)
+// ============================================================================
+kernel.def target(@vae_wave32) @vae_gn_pass1() {
+  %c32 = index.constant 32 : index
+  %c64 = index.constant 64 : index
+  %c1 = index.constant 1 : index
+  %th = index.constant 256 : index
+  kernel.launch.config workgroups(%c32, %c64, %c1) workgroup_size(%th, %c1, %c1) : index
+} launch(%pixels: index, %channels: index, %in_buf: buffer, %partials: buffer) {
+  %origin = index.constant 0 : offset
+  %c0 = index.constant 0 : index
+  %c1 = index.constant 1 : index
+  %c32 = index.constant 32 : index
+  %c64 = index.constant 64 : index
+  %c256 = index.constant 256 : index
+  %channels_a = index.assume %channels [ge(%channels, 128), multiple_of(%channels, 32)] : index
+  %g = kernel.workgroup.id<x> : index
+  %chunk = kernel.workgroup.id<y> : index
+  %tid = kernel.workitem.id<x> : index
+
+  %g_ch = index.div %channels_a, %c32 : index
+  %c_base = index.mul %g, %g_ch : index
+  %stride = index.mul %c64, %c256 : index
+  %p_start = index.madd %chunk, %c256, %tid : index
+
+  %iv = buffer.view %in_buf[%origin] : buffer -> view<[%pixels]x[%channels_a]xf32>
+  %pv = buffer.view %partials[%origin] : buffer -> view<32x64x2xf32>
+  %z = scalar.constant 0.0 : f32
+
+  %lsum, %lsq = scf.for %p = [%p_start to %pixels step %stride](%s0 = %z : f32, %q0 = %z : f32) -> (f32, f32) {
+    %ns, %nq = scf.for %k = [%c0 to %g_ch step %c1](%s1 = %s0 : f32, %q1 = %q0 : f32) -> (f32, f32) {
+      %ch_raw = index.add %c_base, %k : index
+      %ch = index.assume %ch_raw [ge(%ch_raw, 0), lt(%ch_raw, %channels_a)] : index
+      %v = view.load %iv[%p, %ch] : view<[%pixels]x[%channels_a]xf32> -> f32
+      %vs = scalar.addf %s1, %v : f32
+      %v2 = scalar.mulf %v, %v : f32
+      %vq = scalar.addf %q1, %v2 : f32
+      scf.yield %vs, %vq : f32, f32
+    }
+    scf.yield %ns, %nq : f32, f32
+  }
+  %tsum = kernel.workgroup.reduce<addf> %lsum : f32
+  %tsq = kernel.workgroup.reduce<addf> %lsq : f32
+  %is0 = index.cmp eq, %tid, %c0 : index
+  scf.if %is0 {
+    view.store %tsum, %pv[%g, %chunk, 0] : f32, view<32x64x2xf32>
+    view.store %tsq, %pv[%g, %chunk, 1] : f32, view<32x64x2xf32>
+  }
+  kernel.return
+}
+
+kernel.def target(@vae_wave32) @vae_gn_pass2() {
+  %c32 = index.constant 32 : index
+  %c1 = index.constant 1 : index
+  %th = index.constant 64 : index
+  kernel.launch.config workgroups(%c32, %c1, %c1) workgroup_size(%th, %c1, %c1) : index
+} launch(%pixels: index, %channels: index, %partials: buffer, %stats: buffer) {
+  %origin = index.constant 0 : offset
+  %c0 = index.constant 0 : index
+  %c32 = index.constant 32 : index
+  %g = kernel.workgroup.id<x> : index
+  %tid = kernel.workitem.id<x> : index
+  %pv = buffer.view %partials[%origin] : buffer -> view<32x64x2xf32>
+  %sv = buffer.view %stats[%origin] : buffer -> view<32x2xf32>
+
+  %ps = view.load %pv[%g, %tid, 0] : view<32x64x2xf32> -> f32
+  %pq = view.load %pv[%g, %tid, 1] : view<32x64x2xf32> -> f32
+  %ts = kernel.workgroup.reduce<addf> %ps : f32
+  %tq = kernel.workgroup.reduce<addf> %pq : f32
+
+  %is0 = index.cmp eq, %tid, %c0 : index
+  scf.if %is0 {
+    %g_ch = index.div %channels, %c32 : index
+    %cnt = index.mul %pixels, %g_ch : index
+    %cnt_i32 = index.cast %cnt : index to i32
+    %cnt_f = scalar.uitofp %cnt_i32 : i32 to f32
+    %mean = scalar.divf %ts, %cnt_f : f32
+    %ex2 = scalar.divf %tq, %cnt_f : f32
+    %m2 = scalar.mulf %mean, %mean : f32
+    %var_raw = scalar.subf %ex2, %m2 : f32
+    %z = scalar.constant 0.0 : f32
+    %var = scalar.maxnumf %var_raw, %z : f32
+    %eps = scalar.constant 9.9999999999999995e-07 : f32
+    %ve = scalar.addf %var, %eps : f32
+    %inv_std = scalar.rsqrtf<afn> %ve : f32
+    view.store %mean, %sv[%g, 0] : f32, view<32x2xf32>
+    view.store %inv_std, %sv[%g, 1] : f32, view<32x2xf32>
+  }
+  kernel.return
+}
+
+// Apply GroupNorm affine + optional SiLU (vector<4xf32>, 1024 floats/WG)
+kernel.def target(@vae_wave32) @vae_gn_apply(%wgs: index) {
+  %c1 = index.constant 1 : index
+  %th = index.constant 256 : index
+  kernel.launch.config workgroups(%wgs, %c1, %c1) workgroup_size(%th, %c1, %c1) : index
+} launch(%pixels: index, %channels: index, %apply_silu: i1, %in_buf: buffer, %stats: buffer, %w_buf: buffer, %b_buf: buffer, %out_buf: buffer) {
+  %origin = index.constant 0 : offset
+  %c4 = index.constant 4 : index
+  %c32 = index.constant 32 : index
+  %c1024 = index.constant 1024 : index
+  %pix_a = index.assume %pixels [ge(%pixels, 4), multiple_of(%pixels, 4)] : index
+  %ch_a = index.assume %channels [ge(%channels, 128), multiple_of(%channels, 32)] : index
+  %wg = kernel.workgroup.id<x> : index
+  %tid = kernel.workitem.id<x> : index
+  %base = index.mul %wg, %c1024 : index
+  %off = index.mul %tid, %c4 : index
+  %idx = index.add %base, %off : index
+  %total = index.mul %pix_a, %ch_a : index
+  %total_m4 = index.sub %total, %c4 : index
+  %ch_m4 = index.sub %ch_a, %c4 : index
+  %ok = index.cmp ult, %idx, %total : index
+  scf.if %ok {
+    %idx_a = index.assume %idx [ge(%idx, 0), le(%idx, %total_m4)] : index
+    %ch_raw = index.rem %idx_a, %ch_a : index
+    %ch = index.assume %ch_raw [ge(%ch_raw, 0), le(%ch_raw, %ch_m4)] : index
+    %g_ch = index.div %ch_a, %c32 : index
+    %g_raw = index.div %ch, %g_ch : index
+    %g = index.assume %g_raw [ge(%g_raw, 0), lt(%g_raw, 32)] : index
+
+    %iv = buffer.view %in_buf[%origin] : buffer -> view<[%total]xf32>
+    %ov = buffer.view %out_buf[%origin] : buffer -> view<[%total]xf32>
+    %wv = buffer.view %w_buf[%origin] : buffer -> view<[%ch_a]xf32>
+    %bv = buffer.view %b_buf[%origin] : buffer -> view<[%ch_a]xf32>
+    %sv = buffer.view %stats[%origin] : buffer -> view<32x2xf32>
+
+    %x = vector.load %iv[%idx_a] : view<[%total]xf32> -> vector<4xf32>
+    %w = vector.load %wv[%ch] : view<[%ch_a]xf32> -> vector<4xf32>
+    %b = vector.load %bv[%ch] : view<[%ch_a]xf32> -> vector<4xf32>
+    %mean = view.load %sv[%g, 0] : view<32x2xf32> -> f32
+    %inv_s = view.load %sv[%g, 1] : view<32x2xf32> -> f32
+    %mv = vector.splat %mean : vector<4xf32>
+    %isv = vector.splat %inv_s : vector<4xf32>
+
+    %xc = vector.subf %x, %mv : vector<4xf32>
+    %xn = vector.mulf %xc, %isv : vector<4xf32>
+    %xw = vector.mulf %xn, %w : vector<4xf32>
+    %y = vector.addf %xw, %b : vector<4xf32>
+
+    %res = scf.if %apply_silu -> (vector<4xf32>) {
+      %ny = vector.negf %y : vector<4xf32>
+      %ex = vector.expf<afn> %ny : vector<4xf32>
+      %one = vector.splatf 1.0 : vector<4xf32>
+      %den = vector.addf %one, %ex : vector<4xf32>
+      %sig = vector.divf<arcp> %one, %den : vector<4xf32>
+      %sy = vector.mulf %y, %sig : vector<4xf32>
+      scf.yield %sy : vector<4xf32>
+    } else {
+      scf.yield %y : vector<4xf32>
+    }
+    vector.store %res, %ov[%idx_a] : vector<4xf32>, view<[%total]xf32>
+  }
+  kernel.return
+}
+
+// ============================================================================
+// 3. Tiled 64x64 4x4-Register-Blocked F32 Conv1x1 ([N, Cin] x [Cout, Cin]^T + bias + optional res)
+//    Requires N % 64 == 0, Cin % 16 == 0, Cout >= 32 (clamps co < Cout for post_quant_conv 32->32).
+// ============================================================================
+kernel.def target(@vae_wave32) @vae_conv1x1_f32(%ptiles: index, %ctiles: index) {
+  %c1 = index.constant 1 : index
+  %th = index.constant 256 : index
+  kernel.launch.config workgroups(%ptiles, %ctiles, %c1) workgroup_size(%th, %c1, %c1) : index
+} launch(%pixels: index, %cin: index, %cout: index, %add_res: i1, %in_buf: buffer, %w_buf: buffer, %b_buf: buffer, %res_buf: buffer, %out_buf: buffer) {
+  %origin = index.constant 0 : offset
+  %c0 = index.constant 0 : index
+  %c1 = index.constant 1 : index
+  %c2 = index.constant 2 : index
+  %c3 = index.constant 3 : index
+  %c4 = index.constant 4 : index
+  %c16 = index.constant 16 : index
+  %c32 = index.constant 32 : index
+  %c48 = index.constant 48 : index
+  %c63 = index.constant 63 : index
+  %c64 = index.constant 64 : index
+
+  %pix_a = index.assume %pixels [ge(%pixels, 4), multiple_of(%pixels, 4)] : index
+  %cin_a = index.assume %cin [ge(%cin, 16), multiple_of(%cin, 16)] : index
+  %cout_a = index.assume %cout [ge(%cout, 32), multiple_of(%cout, 32)] : index
+  %pix_p63 = index.add %pix_a, %c63 : index
+  %pt_cnt = index.div %pix_p63, %c64 : index
+  %pt_raw = kernel.workgroup.id<x> : index
+  %pt = index.assume %pt_raw [ge(%pt_raw, 0), lt(%pt_raw, %pt_cnt)] : index
+  %ct = kernel.workgroup.id<y> : index
+  %tid = kernel.workitem.id<x> : index
+  %p_base = index.mul %pt, %c64 : index
+  %co_base = index.mul %ct, %c64 : index
+
+  %ty = index.div %tid, %c16 : index
+  %tx = index.rem %tid, %c16 : index
+  %r1 = index.add %ty, %c16 : index
+  %r2 = index.add %ty, %c32 : index
+  %r3 = index.add %ty, %c48 : index
+  %c_off0 = index.mul %tx, %c4 : index
+  %c_off1 = index.add %c_off0, %c1 : index
+  %c_off2 = index.add %c_off0, %c2 : index
+  %c_off3 = index.add %c_off0, %c3 : index
+
+  %load_row = index.div %tid, %c4 : index
+  %load_pkt = index.rem %tid, %c4 : index
+  %load_col = index.mul %load_pkt, %c4 : index
+  %g_pix_raw = index.add %p_base, %load_row : index
+  %g_pix_ok = index.cmp ult, %g_pix_raw, %pix_a : index
+  %g_pix_sel = scf.select %g_pix_ok, %g_pix_raw, %c0 : index
+  %g_pix = index.assume %g_pix_sel [ge(%g_pix_sel, 0), lt(%g_pix_sel, %pix_a)] : index
+  %w_co_raw = index.add %co_base, %load_row : index
+  %w_co_ok = index.cmp ult, %w_co_raw, %cout_a : index
+  %w_co_sel = scf.select %w_co_ok, %w_co_raw, %c0 : index
+  %w_co = index.assume %w_co_sel [ge(%w_co_sel, 0), lt(%w_co_sel, %cout_a)] : index
+
+  %in_na, %w_na = buffer.assume.noalias %in_buf, %w_buf : buffer, buffer
+  %iv = buffer.view %in_na[%origin] : buffer -> view<[%pix_a]x[%cin_a]xf32>
+  %wv = buffer.view %w_na[%origin] : buffer -> view<[%cout_a]x[%cin_a]xf32>
+  %bv = buffer.view %b_buf[%origin] : buffer -> view<[%cout_a]xf32>
+  %rv = buffer.view %res_buf[%origin] : buffer -> view<[%pix_a]x[%cout_a]xf32>
+  %ov = buffer.view %out_buf[%origin] : buffer -> view<[%pix_a]x[%cout_a]xf32>
+
+  %lds_bytes = index.constant 4352 : offset
+  %a_lds = buffer.alloca<workgroup> align(16) %lds_bytes : buffer
+  %b_lds = buffer.alloca<workgroup> align(16) %lds_bytes : buffer
+  %av = buffer.view %a_lds[%origin] : buffer -> view<64x17xf32>
+  %bvl = buffer.view %b_lds[%origin] : buffer -> view<64x17xf32>
+  %z4 = vector.splatf 0.0 : vector<4xf32>
+
+  %cin_m4 = index.sub %cin_a, %c4 : index
+  %fin0, %fin1, %fin2, %fin3 = scf.for %k = [%c0 to %cin_a step %c16](%a0 = %z4 : vector<4xf32>, %a1 = %z4 : vector<4xf32>, %a2 = %z4 : vector<4xf32>, %a3 = %z4 : vector<4xf32>) -> (vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>) {
+    %k_col_r = index.add %k, %load_col : index
+    %k_col = index.assume %k_col_r [ge(%k_col_r, 0), le(%k_col_r, %cin_m4)] : index
+    %ap = vector.load %iv[%g_pix, %k_col] : view<[%pix_a]x[%cin_a]xf32> -> vector<4xf32>
+    %wp = vector.load %wv[%w_co, %k_col] : view<[%cout_a]x[%cin_a]xf32> -> vector<4xf32>
+    vector.store %ap, %av[%load_row, %load_col] : vector<4xf32>, view<64x17xf32>
+    vector.store %wp, %bvl[%load_row, %load_col] : vector<4xf32>, view<64x17xf32>
+    kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
+
+    %ka0, %ka1, %ka2, %ka3 = scf.for %kk = [%c0 to %c16 step %c1](%c0v = %a0 : vector<4xf32>, %c1v = %a1 : vector<4xf32>, %c2v = %a2 : vector<4xf32>, %c3v = %a3 : vector<4xf32>) -> (vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>) unroll {
+      %av0 = view.load %av[%ty, %kk] : view<64x17xf32> -> f32
+      %av1 = view.load %av[%r1, %kk] : view<64x17xf32> -> f32
+      %av2 = view.load %av[%r2, %kk] : view<64x17xf32> -> f32
+      %av3 = view.load %av[%r3, %kk] : view<64x17xf32> -> f32
+      %bv0 = view.load %bvl[%c_off0, %kk] : view<64x17xf32> -> f32
+      %bv1 = view.load %bvl[%c_off1, %kk] : view<64x17xf32> -> f32
+      %bv2 = view.load %bvl[%c_off2, %kk] : view<64x17xf32> -> f32
+      %bv3 = view.load %bvl[%c_off3, %kk] : view<64x17xf32> -> f32
+      %bvec = vector.from_elements %bv0, %bv1, %bv2, %bv3 : vector<4xf32>
+      %as0 = vector.splat %av0 : vector<4xf32>
+      %as1 = vector.splat %av1 : vector<4xf32>
+      %as2 = vector.splat %av2 : vector<4xf32>
+      %as3 = vector.splat %av3 : vector<4xf32>
+      %p0 = vector.mulf %as0, %bvec : vector<4xf32>
+      %p1 = vector.mulf %as1, %bvec : vector<4xf32>
+      %p2 = vector.mulf %as2, %bvec : vector<4xf32>
+      %p3 = vector.mulf %as3, %bvec : vector<4xf32>
+      %n0 = vector.addf %c0v, %p0 : vector<4xf32>
+      %n1 = vector.addf %c1v, %p1 : vector<4xf32>
+      %n2 = vector.addf %c2v, %p2 : vector<4xf32>
+      %n3 = vector.addf %c3v, %p3 : vector<4xf32>
+      scf.yield %n0, %n1, %n2, %n3 : vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>
+    }
+    kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
+    scf.yield %ka0, %ka1, %ka2, %ka3 : vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>
+  }
+
+  %cout_m4 = index.sub %cout_a, %c4 : index
+  %out_c = index.add %co_base, %c_off0 : index
+  %c_ok = index.cmp ult, %out_c, %cout_a : index
+  scf.if %c_ok {
+    %out_c_a = index.assume %out_c [ge(%out_c, 0), le(%out_c, %cout_m4)] : index
+    %bias_v = vector.load %bv[%out_c_a] : view<[%cout_a]xf32> -> vector<4xf32>
+    %po0_r = index.add %p_base, %ty : index
+    %po1_r = index.add %p_base, %r1 : index
+    %po2_r = index.add %p_base, %r2 : index
+    %po3_r = index.add %p_base, %r3 : index
+    %po0_ok = index.cmp ult, %po0_r, %pix_a : index
+    %po1_ok = index.cmp ult, %po1_r, %pix_a : index
+    %po2_ok = index.cmp ult, %po2_r, %pix_a : index
+    %po3_ok = index.cmp ult, %po3_r, %pix_a : index
+    %s0 = vector.addf %fin0, %bias_v : vector<4xf32>
+    %s1 = vector.addf %fin1, %bias_v : vector<4xf32>
+    %s2 = vector.addf %fin2, %bias_v : vector<4xf32>
+    %s3 = vector.addf %fin3, %bias_v : vector<4xf32>
+    scf.if %po0_ok {
+      %po0 = index.assume %po0_r [ge(%po0_r, 0), lt(%po0_r, %pix_a)] : index
+      scf.if %add_res {
+        %rv0 = vector.load %rv[%po0, %out_c_a] : view<[%pix_a]x[%cout_a]xf32> -> vector<4xf32>
+        %y0 = vector.addf %s0, %rv0 : vector<4xf32>
+        vector.store %y0, %ov[%po0, %out_c_a] : vector<4xf32>, view<[%pix_a]x[%cout_a]xf32>
+      } else {
+        vector.store %s0, %ov[%po0, %out_c_a] : vector<4xf32>, view<[%pix_a]x[%cout_a]xf32>
+      }
+    }
+    scf.if %po1_ok {
+      %po1 = index.assume %po1_r [ge(%po1_r, 0), lt(%po1_r, %pix_a)] : index
+      scf.if %add_res {
+        %rv1 = vector.load %rv[%po1, %out_c_a] : view<[%pix_a]x[%cout_a]xf32> -> vector<4xf32>
+        %y1 = vector.addf %s1, %rv1 : vector<4xf32>
+        vector.store %y1, %ov[%po1, %out_c_a] : vector<4xf32>, view<[%pix_a]x[%cout_a]xf32>
+      } else {
+        vector.store %s1, %ov[%po1, %out_c_a] : vector<4xf32>, view<[%pix_a]x[%cout_a]xf32>
+      }
+    }
+    scf.if %po2_ok {
+      %po2 = index.assume %po2_r [ge(%po2_r, 0), lt(%po2_r, %pix_a)] : index
+      scf.if %add_res {
+        %rv2 = vector.load %rv[%po2, %out_c_a] : view<[%pix_a]x[%cout_a]xf32> -> vector<4xf32>
+        %y2 = vector.addf %s2, %rv2 : vector<4xf32>
+        vector.store %y2, %ov[%po2, %out_c_a] : vector<4xf32>, view<[%pix_a]x[%cout_a]xf32>
+      } else {
+        vector.store %s2, %ov[%po2, %out_c_a] : vector<4xf32>, view<[%pix_a]x[%cout_a]xf32>
+      }
+    }
+    scf.if %po3_ok {
+      %po3 = index.assume %po3_r [ge(%po3_r, 0), lt(%po3_r, %pix_a)] : index
+      scf.if %add_res {
+        %rv3 = vector.load %rv[%po3, %out_c_a] : view<[%pix_a]x[%cout_a]xf32> -> vector<4xf32>
+        %y3 = vector.addf %s3, %rv3 : vector<4xf32>
+        vector.store %y3, %ov[%po3, %out_c_a] : vector<4xf32>, view<[%pix_a]x[%cout_a]xf32>
+      } else {
+        vector.store %s3, %ov[%po3, %out_c_a] : vector<4xf32>, view<[%pix_a]x[%cout_a]xf32>
+      }
+    }
+  }
+  kernel.return
+}
+
+// ============================================================================
+// 4. Tiled 64x128 4-Wave K32 BF16-WMMA Conv3x3 (F32 I/O + F32 Acc + LDS Epilogue + F32 Bias/Res)
+//    Requires (H*W) % 64 == 0, Cin % 32 == 0, Cout % 128 == 0 (all VAE 3x3 convs except conv_out!).
+//    Uses 32 KiB shared LDS (reused for A/B BF16 staging in main loop, then 64x128 F32 epilogue).
+// ============================================================================
+kernel.def target(@vae_wave32) @vae_conv3x3_wmma(%ptiles: index, %ctiles: index) {
+  %c1 = index.constant 1 : index
+  %th = index.constant 128 : index
+  kernel.launch.config workgroups(%ptiles, %ctiles, %c1) workgroup_size(%th, %c1, %c1) : index
+} launch(%hh: index, %ww: index, %cin: index, %cout: index, %add_res: i1, %in_buf: buffer, %w_buf: buffer, %b_buf: buffer, %res_buf: buffer, %out_buf: buffer) {
+  %origin = index.constant 0 : offset
+  %c0 = index.constant 0 : index
+  %c1 = index.constant 1 : index
+  %c2 = index.constant 2 : index
+  %c3 = index.constant 3 : index
+  %c4 = index.constant 4 : index
+  %c8 = index.constant 8 : index
+  %c9 = index.constant 9 : index
+  %c16 = index.constant 16 : index
+  %c32 = index.constant 32 : index
+  %c48 = index.constant 48 : index
+  %c63 = index.constant 63 : index
+  %c64 = index.constant 64 : index
+  %c80 = index.constant 80 : index
+  %c96 = index.constant 96 : index
+  %c112 = index.constant 112 : index
+  %c127 = index.constant 127 : index
+  %c128 = index.constant 128 : index
+
+  %hh_a = index.assume %hh [ge(%hh, 16), multiple_of(%hh, 2)] : index
+  %ww_a = index.assume %ww [ge(%ww, 16), multiple_of(%ww, 2)] : index
+  %cin_a = index.assume %cin [ge(%cin, 32), multiple_of(%cin, 32)] : index
+  %cout_a = index.assume %cout [ge(%cout, 64), multiple_of(%cout, 64)] : index
+  %pixels = index.mul %hh_a, %ww_a : index
+  %pix_p63 = index.add %pixels, %c63 : index
+  %pt_cnt = index.div %pix_p63, %c64 : index
+  %cout_p127 = index.add %cout_a, %c127 : index
+  %ct_cnt = index.div %cout_p127, %c128 : index
+  %pt_raw = kernel.workgroup.id<x> : index
+  %pt = index.assume %pt_raw [ge(%pt_raw, 0), lt(%pt_raw, %pt_cnt)] : index
+  %ct_raw = kernel.workgroup.id<y> : index
+  %ct = index.assume %ct_raw [ge(%ct_raw, 0), lt(%ct_raw, %ct_cnt)] : index
+  %tid_raw = kernel.workitem.id<x> : index
+  %tid = index.assume %tid_raw [ge(%tid_raw, 0), lt(%tid_raw, 128)] : index
+  %wave_raw = kernel.subgroup.id : index
+  %wave = index.assume %wave_raw [ge(%wave_raw, 0), lt(%wave_raw, 4)] : index
+  %lane_raw = kernel.subgroup.lane.id : index
+  %lane = index.assume %lane_raw [ge(%lane_raw, 0), lt(%lane_raw, 32)] : index
+  %lane16 = index.rem %lane, %c16 : index
+
+  %p_base = index.mul %pt, %c64 : index
+  %co_base = index.mul %ct, %c128 : index
+  %wy = index.div %wave, %c2 : index
+  %wx = index.rem %wave, %c2 : index
+  %w_rbase = index.mul %wy, %c32 : index
+  %w_cbase = index.mul %wx, %c64 : index
+  %sm0 = index.add %w_rbase, %c0 : index
+  %sm1 = index.add %w_rbase, %c16 : index
+  %smr0 = index.add %sm0, %lane16 : index
+  %smr1 = index.add %sm1, %lane16 : index
+  %sn0 = index.add %w_cbase, %c0 : index
+  %sn1 = index.add %w_cbase, %c16 : index
+  %sn2 = index.add %w_cbase, %c32 : index
+  %sn3 = index.add %w_cbase, %c48 : index
+  %snr0 = index.add %sn0, %lane16 : index
+  %snr1 = index.add %sn1, %lane16 : index
+  %snr2 = index.add %sn2, %lane16 : index
+  %snr3 = index.add %sn3, %lane16 : index
+
+  // Cooperative staging coordinates: 128 threads -> 16 rows x 8 vec4 cols (32 cols)
+  %ld_r0 = index.div %tid, %c8 : index
+  %ld_p = index.rem %tid, %c8 : index
+  %ld_c = index.mul %ld_p, %c4 : index
+
+  %lar0 = index.add %ld_r0, %c0 : index
+  %lar1 = index.add %ld_r0, %c16 : index
+  %lar2 = index.add %ld_r0, %c32 : index
+  %lar3 = index.add %ld_r0, %c48 : index
+  %gp0_r = index.add %p_base, %lar0 : index
+  %gp1_r = index.add %p_base, %lar1 : index
+  %gp2_r = index.add %p_base, %lar2 : index
+  %gp3_r = index.add %p_base, %lar3 : index
+  %gp0_ok = index.cmp ult, %gp0_r, %pixels : index
+  %gp1_ok = index.cmp ult, %gp1_r, %pixels : index
+  %gp2_ok = index.cmp ult, %gp2_r, %pixels : index
+  %gp3_ok = index.cmp ult, %gp3_r, %pixels : index
+  %gp0_s = scf.select %gp0_ok, %gp0_r, %c0 : index
+  %gp1_s = scf.select %gp1_ok, %gp1_r, %c0 : index
+  %gp2_s = scf.select %gp2_ok, %gp2_r, %c0 : index
+  %gp3_s = scf.select %gp3_ok, %gp3_r, %c0 : index
+  %gp0 = index.assume %gp0_s [ge(%gp0_s, 0), lt(%gp0_s, %pixels)] : index
+  %gp1 = index.assume %gp1_s [ge(%gp1_s, 0), lt(%gp1_s, %pixels)] : index
+  %gp2 = index.assume %gp2_s [ge(%gp2_s, 0), lt(%gp2_s, %pixels)] : index
+  %gp3 = index.assume %gp3_s [ge(%gp3_s, 0), lt(%gp3_s, %pixels)] : index
+
+  %gy0 = index.div %gp0, %ww_a : index
+  %gx0 = index.rem %gp0, %ww_a : index
+  %gy1 = index.div %gp1, %ww_a : index
+  %gx1 = index.rem %gp1, %ww_a : index
+  %gy2 = index.div %gp2, %ww_a : index
+  %gx2 = index.rem %gp2, %ww_a : index
+  %gy3 = index.div %gp3, %ww_a : index
+  %gx3 = index.rem %gp3, %ww_a : index
+  %gy0_i = index.cast %gy0 : index to i32
+  %gx0_i = index.cast %gx0 : index to i32
+  %gy1_i = index.cast %gy1 : index to i32
+  %gx1_i = index.cast %gx1 : index to i32
+  %gy2_i = index.cast %gy2 : index to i32
+  %gx2_i = index.cast %gx2 : index to i32
+  %gy3_i = index.cast %gy3 : index to i32
+  %gx3_i = index.cast %gx3 : index to i32
+
+  %lbr0 = index.add %ld_r0, %c0 : index
+  %lbr1 = index.add %ld_r0, %c16 : index
+  %lbr2 = index.add %ld_r0, %c32 : index
+  %lbr3 = index.add %ld_r0, %c48 : index
+  %lbr4 = index.add %ld_r0, %c64 : index
+  %lbr5 = index.add %ld_r0, %c80 : index
+  %lbr6 = index.add %ld_r0, %c96 : index
+  %lbr7 = index.add %ld_r0, %c112 : index
+  %gbr0_r = index.add %co_base, %lbr0 : index
+  %gbr1_r = index.add %co_base, %lbr1 : index
+  %gbr2_r = index.add %co_base, %lbr2 : index
+  %gbr3_r = index.add %co_base, %lbr3 : index
+  %gbr4_r = index.add %co_base, %lbr4 : index
+  %gbr5_r = index.add %co_base, %lbr5 : index
+  %gbr6_r = index.add %co_base, %lbr6 : index
+  %gbr7_r = index.add %co_base, %lbr7 : index
+  %gbr0_ok = index.cmp ult, %gbr0_r, %cout_a : index
+  %gbr1_ok = index.cmp ult, %gbr1_r, %cout_a : index
+  %gbr2_ok = index.cmp ult, %gbr2_r, %cout_a : index
+  %gbr3_ok = index.cmp ult, %gbr3_r, %cout_a : index
+  %gbr4_ok = index.cmp ult, %gbr4_r, %cout_a : index
+  %gbr5_ok = index.cmp ult, %gbr5_r, %cout_a : index
+  %gbr6_ok = index.cmp ult, %gbr6_r, %cout_a : index
+  %gbr7_ok = index.cmp ult, %gbr7_r, %cout_a : index
+  %gbr0_s = scf.select %gbr0_ok, %gbr0_r, %c0 : index
+  %gbr1_s = scf.select %gbr1_ok, %gbr1_r, %c0 : index
+  %gbr2_s = scf.select %gbr2_ok, %gbr2_r, %c0 : index
+  %gbr3_s = scf.select %gbr3_ok, %gbr3_r, %c0 : index
+  %gbr4_s = scf.select %gbr4_ok, %gbr4_r, %c0 : index
+  %gbr5_s = scf.select %gbr5_ok, %gbr5_r, %c0 : index
+  %gbr6_s = scf.select %gbr6_ok, %gbr6_r, %c0 : index
+  %gbr7_s = scf.select %gbr7_ok, %gbr7_r, %c0 : index
+  %gbr0 = index.assume %gbr0_s [ge(%gbr0_s, 0), lt(%gbr0_s, %cout_a)] : index
+  %gbr1 = index.assume %gbr1_s [ge(%gbr1_s, 0), lt(%gbr1_s, %cout_a)] : index
+  %gbr2 = index.assume %gbr2_s [ge(%gbr2_s, 0), lt(%gbr2_s, %cout_a)] : index
+  %gbr3 = index.assume %gbr3_s [ge(%gbr3_s, 0), lt(%gbr3_s, %cout_a)] : index
+  %gbr4 = index.assume %gbr4_s [ge(%gbr4_s, 0), lt(%gbr4_s, %cout_a)] : index
+  %gbr5 = index.assume %gbr5_s [ge(%gbr5_s, 0), lt(%gbr5_s, %cout_a)] : index
+  %gbr6 = index.assume %gbr6_s [ge(%gbr6_s, 0), lt(%gbr6_s, %cout_a)] : index
+  %gbr7 = index.assume %gbr7_s [ge(%gbr7_s, 0), lt(%gbr7_s, %cout_a)] : index
+
+  %in_na, %w_na = buffer.assume.noalias %in_buf, %w_buf : buffer, buffer
+  %iv = buffer.view %in_na[%origin] : buffer -> view<[%pixels]x[%cin_a]xf32>
+  %wv = buffer.view %w_na[%origin] : buffer -> view<9x[%cout_a]x[%cin_a]xf32>
+  %bv = buffer.view %b_buf[%origin] : buffer -> view<[%cout_a]xf32>
+  %rv = buffer.view %res_buf[%origin] : buffer -> view<[%pixels]x[%cout_a]xf32>
+  %ov = buffer.view %out_buf[%origin] : buffer -> view<[%pixels]x[%cout_a]xf32>
+
+  // 32 KiB shared LDS: sa [64x40xbf16] (5120 B) + sb [128x40xbf16] (10240 B) in loop;
+  // reused as out_lds [64x128xf32] (32768 B) in epilogue!
+  %lds_bytes = index.constant 32768 : offset
+  %sb_off = index.constant 5120 : offset
+  %lds = buffer.alloca<workgroup> align(16) %lds_bytes : buffer
+  %sa = buffer.view %lds[%origin] : buffer -> view<64x40xbf16>
+  %sb = buffer.view %lds[%sb_off] : buffer -> view<128x40xbf16>
+  %out_lds = buffer.view %lds[%origin] : buffer -> view<64x128xf32>
+
+  %zero = vector.splatf 0.0 : vector<8xf32>
+  %init = vector.fragment<init> %zero shape [%c16, %c16] : vector<8xf32>
+  %z4_b = vector.splatf 0.0 : vector<4xbf16>
+  %hh_i32 = index.cast %hh_a : index to i32
+  %ww_i32 = index.cast %ww_a : index to i32
+  %z32 = scalar.constant 0 : i32
+  %o32 = scalar.constant 1 : i32
+  %cin_m4 = index.sub %cin_a, %c4 : index
+
+  %s00, %s01, %s02, %s03, %s10, %s11, %s12, %s13 = scf.for %tap = [%c0 to %c9 step %c1](%t00 = %init : vector<8xf32>, %t01 = %init : vector<8xf32>, %t02 = %init : vector<8xf32>, %t03 = %init : vector<8xf32>, %t10 = %init : vector<8xf32>, %t11 = %init : vector<8xf32>, %t12 = %init : vector<8xf32>, %t13 = %init : vector<8xf32>) -> (vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>) {
+    %ky = index.div %tap, %c3 : index
+    %kx = index.rem %tap, %c3 : index
+    %ky_i = index.cast %ky : index to i32
+    %kx_i = index.cast %kx : index to i32
+    %dy = scalar.subi %ky_i, %o32 : i32
+    %dx = scalar.subi %kx_i, %o32 : i32
+
+    // Precompute neighbor pixel index & bounds for all 4 A-rows once per tap!
+    %iy0_s = scalar.addi %gy0_i, %dy : i32
+    %ix0_s = scalar.addi %gx0_i, %dx : i32
+    %y0a = scalar.cmpi sge, %iy0_s, %z32 : i32
+    %y0b = scalar.cmpi slt, %iy0_s, %hh_i32 : i32
+    %x0a = scalar.cmpi sge, %ix0_s, %z32 : i32
+    %x0b = scalar.cmpi slt, %ix0_s, %ww_i32 : i32
+    %ok0y = scalar.andi %y0a, %y0b : i1
+    %ok0x = scalar.andi %x0a, %x0b : i1
+    %ok0 = scalar.andi %ok0y, %ok0x : i1
+    %iy0_c = scf.select %ok0, %iy0_s, %z32 : i32
+    %ix0_c = scf.select %ok0, %ix0_s, %z32 : i32
+    %iy0 = index.cast %iy0_c : i32 to index
+    %ix0 = index.cast %ix0_c : i32 to index
+    %ip0_r = index.madd %iy0, %ww_a, %ix0 : index
+    %ip0 = index.assume %ip0_r [ge(%ip0_r, 0), lt(%ip0_r, %pixels)] : index
+
+    %iy1_s = scalar.addi %gy1_i, %dy : i32
+    %ix1_s = scalar.addi %gx1_i, %dx : i32
+    %y1a = scalar.cmpi sge, %iy1_s, %z32 : i32
+    %y1b = scalar.cmpi slt, %iy1_s, %hh_i32 : i32
+    %x1a = scalar.cmpi sge, %ix1_s, %z32 : i32
+    %x1b = scalar.cmpi slt, %ix1_s, %ww_i32 : i32
+    %ok1y = scalar.andi %y1a, %y1b : i1
+    %ok1x = scalar.andi %x1a, %x1b : i1
+    %ok1 = scalar.andi %ok1y, %ok1x : i1
+    %iy1_c = scf.select %ok1, %iy1_s, %z32 : i32
+    %ix1_c = scf.select %ok1, %ix1_s, %z32 : i32
+    %iy1 = index.cast %iy1_c : i32 to index
+    %ix1 = index.cast %ix1_c : i32 to index
+    %ip1_r = index.madd %iy1, %ww_a, %ix1 : index
+    %ip1 = index.assume %ip1_r [ge(%ip1_r, 0), lt(%ip1_r, %pixels)] : index
+
+    %iy2_s = scalar.addi %gy2_i, %dy : i32
+    %ix2_s = scalar.addi %gx2_i, %dx : i32
+    %y2a = scalar.cmpi sge, %iy2_s, %z32 : i32
+    %y2b = scalar.cmpi slt, %iy2_s, %hh_i32 : i32
+    %x2a = scalar.cmpi sge, %ix2_s, %z32 : i32
+    %x2b = scalar.cmpi slt, %ix2_s, %ww_i32 : i32
+    %ok2y = scalar.andi %y2a, %y2b : i1
+    %ok2x = scalar.andi %x2a, %x2b : i1
+    %ok2 = scalar.andi %ok2y, %ok2x : i1
+    %iy2_c = scf.select %ok2, %iy2_s, %z32 : i32
+    %ix2_c = scf.select %ok2, %ix2_s, %z32 : i32
+    %iy2 = index.cast %iy2_c : i32 to index
+    %ix2 = index.cast %ix2_c : i32 to index
+    %ip2_r = index.madd %iy2, %ww_a, %ix2 : index
+    %ip2 = index.assume %ip2_r [ge(%ip2_r, 0), lt(%ip2_r, %pixels)] : index
+
+    %iy3_s = scalar.addi %gy3_i, %dy : i32
+    %ix3_s = scalar.addi %gx3_i, %dx : i32
+    %y3a = scalar.cmpi sge, %iy3_s, %z32 : i32
+    %y3b = scalar.cmpi slt, %iy3_s, %hh_i32 : i32
+    %x3a = scalar.cmpi sge, %ix3_s, %z32 : i32
+    %x3b = scalar.cmpi slt, %ix3_s, %ww_i32 : i32
+    %ok3y = scalar.andi %y3a, %y3b : i1
+    %ok3x = scalar.andi %x3a, %x3b : i1
+    %ok3 = scalar.andi %ok3y, %ok3x : i1
+    %iy3_c = scf.select %ok3, %iy3_s, %z32 : i32
+    %ix3_c = scf.select %ok3, %ix3_s, %z32 : i32
+    %iy3 = index.cast %iy3_c : i32 to index
+    %ix3 = index.cast %ix3_c : i32 to index
+    %ip3_r = index.madd %iy3, %ww_a, %ix3 : index
+    %ip3 = index.assume %ip3_r [ge(%ip3_r, 0), lt(%ip3_r, %pixels)] : index
+
+    %k00, %k01, %k02, %k03, %k10, %k11, %k12, %k13 = scf.for %k = [%c0 to %cin_a step %c32](%a00 = %t00 : vector<8xf32>, %a01 = %t01 : vector<8xf32>, %a02 = %t02 : vector<8xf32>, %a03 = %t03 : vector<8xf32>, %a10 = %t10 : vector<8xf32>, %a11 = %t11 : vector<8xf32>, %a12 = %t12 : vector<8xf32>, %a13 = %t13 : vector<8xf32>) -> (vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>) {
+      %k_col_r = index.add %k, %ld_c : index
+      %k_col = index.assume %k_col_r [ge(%k_col_r, 0), le(%k_col_r, %cin_m4)] : index
+
+      // Load 4 A rows (F32 -> BF16) into sa[64x40]
+      %ab0 = scf.if %ok0 -> (vector<4xbf16>) {
+        %vf = vector.load %iv[%ip0, %k_col] : view<[%pixels]x[%cin_a]xf32> -> vector<4xf32>
+        %vb = vector.fptrunc %vf : vector<4xf32> to vector<4xbf16>
+        scf.yield %vb : vector<4xbf16>
+      } else {
+        scf.yield %z4_b : vector<4xbf16>
+      }
+      %ab1 = scf.if %ok1 -> (vector<4xbf16>) {
+        %vf = vector.load %iv[%ip1, %k_col] : view<[%pixels]x[%cin_a]xf32> -> vector<4xf32>
+        %vb = vector.fptrunc %vf : vector<4xf32> to vector<4xbf16>
+        scf.yield %vb : vector<4xbf16>
+      } else {
+        scf.yield %z4_b : vector<4xbf16>
+      }
+      %ab2 = scf.if %ok2 -> (vector<4xbf16>) {
+        %vf = vector.load %iv[%ip2, %k_col] : view<[%pixels]x[%cin_a]xf32> -> vector<4xf32>
+        %vb = vector.fptrunc %vf : vector<4xf32> to vector<4xbf16>
+        scf.yield %vb : vector<4xbf16>
+      } else {
+        scf.yield %z4_b : vector<4xbf16>
+      }
+      %ab3 = scf.if %ok3 -> (vector<4xbf16>) {
+        %vf = vector.load %iv[%ip3, %k_col] : view<[%pixels]x[%cin_a]xf32> -> vector<4xf32>
+        %vb = vector.fptrunc %vf : vector<4xf32> to vector<4xbf16>
+        scf.yield %vb : vector<4xbf16>
+      } else {
+        scf.yield %z4_b : vector<4xbf16>
+      }
+      vector.store %ab0, %sa[%lar0, %ld_c] : vector<4xbf16>, view<64x40xbf16>
+      vector.store %ab1, %sa[%lar1, %ld_c] : vector<4xbf16>, view<64x40xbf16>
+      vector.store %ab2, %sa[%lar2, %ld_c] : vector<4xbf16>, view<64x40xbf16>
+      vector.store %ab3, %sa[%lar3, %ld_c] : vector<4xbf16>, view<64x40xbf16>
+
+      // Load 8 B rows (F32 -> BF16) into sb[128x40]
+      %wf0 = vector.load %wv[%tap, %gbr0, %k_col] : view<9x[%cout_a]x[%cin_a]xf32> -> vector<4xf32>
+      %wf1 = vector.load %wv[%tap, %gbr1, %k_col] : view<9x[%cout_a]x[%cin_a]xf32> -> vector<4xf32>
+      %wf2 = vector.load %wv[%tap, %gbr2, %k_col] : view<9x[%cout_a]x[%cin_a]xf32> -> vector<4xf32>
+      %wf3 = vector.load %wv[%tap, %gbr3, %k_col] : view<9x[%cout_a]x[%cin_a]xf32> -> vector<4xf32>
+      %wf4 = vector.load %wv[%tap, %gbr4, %k_col] : view<9x[%cout_a]x[%cin_a]xf32> -> vector<4xf32>
+      %wf5 = vector.load %wv[%tap, %gbr5, %k_col] : view<9x[%cout_a]x[%cin_a]xf32> -> vector<4xf32>
+      %wf6 = vector.load %wv[%tap, %gbr6, %k_col] : view<9x[%cout_a]x[%cin_a]xf32> -> vector<4xf32>
+      %wf7 = vector.load %wv[%tap, %gbr7, %k_col] : view<9x[%cout_a]x[%cin_a]xf32> -> vector<4xf32>
+      %wb0 = vector.fptrunc %wf0 : vector<4xf32> to vector<4xbf16>
+      %wb1 = vector.fptrunc %wf1 : vector<4xf32> to vector<4xbf16>
+      %wb2 = vector.fptrunc %wf2 : vector<4xf32> to vector<4xbf16>
+      %wb3 = vector.fptrunc %wf3 : vector<4xf32> to vector<4xbf16>
+      %wb4 = vector.fptrunc %wf4 : vector<4xf32> to vector<4xbf16>
+      %wb5 = vector.fptrunc %wf5 : vector<4xf32> to vector<4xbf16>
+      %wb6 = vector.fptrunc %wf6 : vector<4xf32> to vector<4xbf16>
+      %wb7 = vector.fptrunc %wf7 : vector<4xf32> to vector<4xbf16>
+      vector.store %wb0, %sb[%lbr0, %ld_c] : vector<4xbf16>, view<128x40xbf16>
+      vector.store %wb1, %sb[%lbr1, %ld_c] : vector<4xbf16>, view<128x40xbf16>
+      vector.store %wb2, %sb[%lbr2, %ld_c] : vector<4xbf16>, view<128x40xbf16>
+      vector.store %wb3, %sb[%lbr3, %ld_c] : vector<4xbf16>, view<128x40xbf16>
+      vector.store %wb4, %sb[%lbr4, %ld_c] : vector<4xbf16>, view<128x40xbf16>
+      vector.store %wb5, %sb[%lbr5, %ld_c] : vector<4xbf16>, view<128x40xbf16>
+      vector.store %wb6, %sb[%lbr6, %ld_c] : vector<4xbf16>, view<128x40xbf16>
+      vector.store %wb7, %sb[%lbr7, %ld_c] : vector<4xbf16>, view<128x40xbf16>
+      kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
+
+      // Sub-tile K = 0..15 (8 WMMA ops)
+      %av0_0 = vector.load %sa[%smr0, %c0] : view<64x40xbf16> -> vector<16xbf16>
+      %af0_0 = vector.fragment<lhs> %av0_0 shape [%c16, %c16] : vector<16xbf16>
+      %av1_0 = vector.load %sa[%smr1, %c0] : view<64x40xbf16> -> vector<16xbf16>
+      %af1_0 = vector.fragment<lhs> %av1_0 shape [%c16, %c16] : vector<16xbf16>
+      %bv0_0 = vector.load %sb[%snr0, %c0] : view<128x40xbf16> -> vector<16xbf16>
+      %bf0_0 = vector.fragment<rhs> %bv0_0 shape [%c16, %c16] : vector<16xbf16>
+      %m00_0 = vector.mma %af0_0, %bf0_0, %a00 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+      %m10_0 = vector.mma %af1_0, %bf0_0, %a10 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+      %bv1_0 = vector.load %sb[%snr1, %c0] : view<128x40xbf16> -> vector<16xbf16>
+      %bf1_0 = vector.fragment<rhs> %bv1_0 shape [%c16, %c16] : vector<16xbf16>
+      %m01_0 = vector.mma %af0_0, %bf1_0, %a01 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+      %m11_0 = vector.mma %af1_0, %bf1_0, %a11 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+      %bv2_0 = vector.load %sb[%snr2, %c0] : view<128x40xbf16> -> vector<16xbf16>
+      %bf2_0 = vector.fragment<rhs> %bv2_0 shape [%c16, %c16] : vector<16xbf16>
+      %m02_0 = vector.mma %af0_0, %bf2_0, %a02 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+      %m12_0 = vector.mma %af1_0, %bf2_0, %a12 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+      %bv3_0 = vector.load %sb[%snr3, %c0] : view<128x40xbf16> -> vector<16xbf16>
+      %bf3_0 = vector.fragment<rhs> %bv3_0 shape [%c16, %c16] : vector<16xbf16>
+      %m03_0 = vector.mma %af0_0, %bf3_0, %a03 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+      %m13_0 = vector.mma %af1_0, %bf3_0, %a13 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+
+      // Sub-tile K = 16..31 (8 WMMA ops)
+      %av0_1 = vector.load %sa[%smr0, %c16] : view<64x40xbf16> -> vector<16xbf16>
+      %af0_1 = vector.fragment<lhs> %av0_1 shape [%c16, %c16] : vector<16xbf16>
+      %av1_1 = vector.load %sa[%smr1, %c16] : view<64x40xbf16> -> vector<16xbf16>
+      %af1_1 = vector.fragment<lhs> %av1_1 shape [%c16, %c16] : vector<16xbf16>
+      %bv0_1 = vector.load %sb[%snr0, %c16] : view<128x40xbf16> -> vector<16xbf16>
+      %bf0_1 = vector.fragment<rhs> %bv0_1 shape [%c16, %c16] : vector<16xbf16>
+      %m00_1 = vector.mma %af0_1, %bf0_1, %m00_0 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+      %m10_1 = vector.mma %af1_1, %bf0_1, %m10_0 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+      %bv1_1 = vector.load %sb[%snr1, %c16] : view<128x40xbf16> -> vector<16xbf16>
+      %bf1_1 = vector.fragment<rhs> %bv1_1 shape [%c16, %c16] : vector<16xbf16>
+      %m01_1 = vector.mma %af0_1, %bf1_1, %m01_0 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+      %m11_1 = vector.mma %af1_1, %bf1_1, %m11_0 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+      %bv2_1 = vector.load %sb[%snr2, %c16] : view<128x40xbf16> -> vector<16xbf16>
+      %bf2_1 = vector.fragment<rhs> %bv2_1 shape [%c16, %c16] : vector<16xbf16>
+      %m02_1 = vector.mma %af0_1, %bf2_1, %m02_0 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+      %m12_1 = vector.mma %af1_1, %bf2_1, %m12_0 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+      %bv3_1 = vector.load %sb[%snr3, %c16] : view<128x40xbf16> -> vector<16xbf16>
+      %bf3_1 = vector.fragment<rhs> %bv3_1 shape [%c16, %c16] : vector<16xbf16>
+      %m03_1 = vector.mma %af0_1, %bf3_1, %m03_0 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+      %m13_1 = vector.mma %af1_1, %bf3_1, %m13_0 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+
+      kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
+      scf.yield %m00_1, %m01_1, %m02_1, %m03_1, %m10_1, %m11_1, %m12_1, %m13_1 : vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>
+    }
+    scf.yield %k00, %k01, %k02, %k03, %k10, %k11, %k12, %k13 : vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>
+  }
+
+  // Epilogue via shared 64x128 F32 LDS -> coalesced vec4 F32 bias + optional residual + global store!
+  %f00 = vector.fragment<result> %s00 shape [%c16, %c16] : vector<8xf32>
+  %f01 = vector.fragment<result> %s01 shape [%c16, %c16] : vector<8xf32>
+  %f02 = vector.fragment<result> %s02 shape [%c16, %c16] : vector<8xf32>
+  %f03 = vector.fragment<result> %s03 shape [%c16, %c16] : vector<8xf32>
+  %f10 = vector.fragment<result> %s10 shape [%c16, %c16] : vector<8xf32>
+  %f11 = vector.fragment<result> %s11 shape [%c16, %c16] : vector<8xf32>
+  %f12 = vector.fragment<result> %s12 shape [%c16, %c16] : vector<8xf32>
+  %f13 = vector.fragment<result> %s13 shape [%c16, %c16] : vector<8xf32>
+  vector.fragment.store<result> %f00, %out_lds[%sm0, %sn0] shape [%c16, %c16] : vector<8xf32>, view<64x128xf32>
+  vector.fragment.store<result> %f01, %out_lds[%sm0, %sn1] shape [%c16, %c16] : vector<8xf32>, view<64x128xf32>
+  vector.fragment.store<result> %f02, %out_lds[%sm0, %sn2] shape [%c16, %c16] : vector<8xf32>, view<64x128xf32>
+  vector.fragment.store<result> %f03, %out_lds[%sm0, %sn3] shape [%c16, %c16] : vector<8xf32>, view<64x128xf32>
+  vector.fragment.store<result> %f10, %out_lds[%sm1, %sn0] shape [%c16, %c16] : vector<8xf32>, view<64x128xf32>
+  vector.fragment.store<result> %f11, %out_lds[%sm1, %sn1] shape [%c16, %c16] : vector<8xf32>, view<64x128xf32>
+  vector.fragment.store<result> %f12, %out_lds[%sm1, %sn2] shape [%c16, %c16] : vector<8xf32>, view<64x128xf32>
+  vector.fragment.store<result> %f13, %out_lds[%sm1, %sn3] shape [%c16, %c16] : vector<8xf32>, view<64x128xf32>
+  kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
+
+  %ep_r0 = index.div %tid, %c32 : index
+  %ep_cp = index.rem %tid, %c32 : index
+  %ep_c = index.mul %ep_cp, %c4 : index
+  %cout_m4 = index.sub %cout_a, %c4 : index
+  %out_c_r = index.add %co_base, %ep_c : index
+  %out_c_ok = index.cmp ult, %out_c_r, %cout_a : index
+  scf.if %out_c_ok {
+    %out_c = index.assume %out_c_r [ge(%out_c_r, 0), le(%out_c_r, %cout_m4)] : index
+    %bias_v = vector.load %bv[%out_c] : view<[%cout_a]xf32> -> vector<4xf32>
+
+    scf.for %ri = [%c0 to %c16 step %c1] unroll {
+      %lr = index.madd %ri, %c4, %ep_r0 : index
+      %gp_r = index.add %p_base, %lr : index
+      %gp_ok = index.cmp ult, %gp_r, %pixels : index
+      scf.if %gp_ok {
+        %gp = index.assume %gp_r [ge(%gp_r, 0), lt(%gp_r, %pixels)] : index
+        %acc_v = vector.load %out_lds[%lr, %ep_c] : view<64x128xf32> -> vector<4xf32>
+        %sum_v = vector.addf %acc_v, %bias_v : vector<4xf32>
+        scf.if %add_res {
+          %res_v = vector.load %rv[%gp, %out_c] : view<[%pixels]x[%cout_a]xf32> -> vector<4xf32>
+          %y_v = vector.addf %sum_v, %res_v : vector<4xf32>
+          vector.store %y_v, %ov[%gp, %out_c] : vector<4xf32>, view<[%pixels]x[%cout_a]xf32>
+        } else {
+          vector.store %sum_v, %ov[%gp, %out_c] : vector<4xf32>, view<[%pixels]x[%cout_a]xf32>
+        }
+      }
+    }
+  }
+  kernel.return
+}
+
+// ============================================================================
+// 5. Exact F32 Online-Softmax Single-Head Mid Self-Attention (C=512, scale=1/sqrt(512))
+//    8 wave32s/WG (256 threads), 1 wave per Q-pixel (8 Q-pixels/WG); each lane owns 16 channels (4x vec4).
+//    Cooperative K/V LDS tile: 16 KV-pixels x 512 F32 = 32768 B (reused for K then V -> 2 WGs/WGP!).
+// ============================================================================
+kernel.def target(@vae_wave32) @vae_mid_attn_f32(%q_wgs: index) {
+  %c1 = index.constant 1 : index
+  %th = index.constant 256 : index
+  kernel.launch.config workgroups(%q_wgs, %c1, %c1) workgroup_size(%th, %c1, %c1) : index
+} launch(%pixels: index, %q_buf: buffer, %k_buf: buffer, %v_buf: buffer, %out_buf: buffer) {
+  %origin = index.constant 0 : offset
+  %c0 = index.constant 0 : index
+  %c1 = index.constant 1 : index
+  %c4 = index.constant 4 : index
+  %c7 = index.constant 7 : index
+  %c8 = index.constant 8 : index
+  %c15 = index.constant 15 : index
+  %c16 = index.constant 16 : index
+  %c128 = index.constant 128 : index
+  %c256 = index.constant 256 : index
+  %c384 = index.constant 384 : index
+
+  %pix_a = index.assume %pixels [ge(%pixels, 16), multiple_of(%pixels, 4)] : index
+  %pix_p7 = index.add %pix_a, %c7 : index
+  %wg_cnt = index.div %pix_p7, %c8 : index
+  %wg_raw = kernel.workgroup.id<x> : index
+  %wg = index.assume %wg_raw [ge(%wg_raw, 0), lt(%wg_raw, %wg_cnt)] : index
+  %tid_raw = kernel.workitem.id<x> : index
+  %tid = index.assume %tid_raw [ge(%tid_raw, 0), lt(%tid_raw, 256)] : index
+  %wave_raw = kernel.subgroup.id : index
+  %wave = index.assume %wave_raw [ge(%wave_raw, 0), lt(%wave_raw, 8)] : index
+  %lane_raw = kernel.subgroup.lane.id : index
+  %lane = index.assume %lane_raw [ge(%lane_raw, 0), lt(%lane_raw, 32)] : index
+  %q_pix_raw = index.madd %wg, %c8, %wave : index
+  %q_valid = index.cmp ult, %q_pix_raw, %pix_a : index
+  %q_pix_sel = scf.select %q_valid, %q_pix_raw, %c0 : index
+  %q_pix = index.assume %q_pix_sel [ge(%q_pix_sel, 0), lt(%q_pix_sel, %pix_a)] : index
+  %pix_p15 = index.add %pix_a, %c15 : index
+  %kv_tiles = index.div %pix_p15, %c16 : index
+  %kv_end = index.mul %kv_tiles, %c16 : index
+
+  // Each lane owns 4 vec4s at channels [lane*4, 128+lane*4, 256+lane*4, 384+lane*4]
+  %ch0 = index.mul %lane, %c4 : index
+  %ch1 = index.add %ch0, %c128 : index
+  %ch2 = index.add %ch0, %c256 : index
+  %ch3 = index.add %ch0, %c384 : index
+
+  %qv = buffer.view %q_buf[%origin] : buffer -> view<[%pix_a]x512xf32>
+  %kv = buffer.view %k_buf[%origin] : buffer -> view<[%pix_a]x512xf32>
+  %vv = buffer.view %v_buf[%origin] : buffer -> view<[%pix_a]x512xf32>
+  %ov = buffer.view %out_buf[%origin] : buffer -> view<[%pix_a]x512xf32>
+
+  %q0 = vector.load %qv[%q_pix, %ch0] : view<[%pix_a]x512xf32> -> vector<4xf32>
+  %q1 = vector.load %qv[%q_pix, %ch1] : view<[%pix_a]x512xf32> -> vector<4xf32>
+  %q2 = vector.load %qv[%q_pix, %ch2] : view<[%pix_a]x512xf32> -> vector<4xf32>
+  %q3 = vector.load %qv[%q_pix, %ch3] : view<[%pix_a]x512xf32> -> vector<4xf32>
+
+  // 16 x 512 x 4 = 32768 bytes LDS (reused for K and V!)
+  %lds_bytes = index.constant 32768 : offset
+  %kv_lds = buffer.alloca<workgroup> align(16) %lds_bytes : buffer
+  %kv_s = buffer.view %kv_lds[%origin] : buffer -> view<16x512xf32>
+
+  // 16 rows x 128 vec4s = 2048 vec4s / 256 threads = 8 vec4s per thread
+  // row = (round * 256 + tid) / 128, col = ((round * 256 + tid) % 128) * 4
+  %ld_row_base = index.div %tid, %c128 : index
+  %ld_c4 = index.rem %tid, %c128 : index
+  %ld_col = index.mul %ld_c4, %c4 : index
+  %c2 = index.constant 2 : index
+
+  %z0 = scalar.constant 0.0 : f32
+  %z4 = vector.splatf 0.0 : vector<4xf32>
+  %neg_inf = scalar.constant -inf : f32
+  // 1 / sqrt(512) = 0.04419417382415922
+  %scale = scalar.constant 0.04419417382415922 : f32
+
+  %fm, %fl, %fo0, %fo1, %fo2, %fo3 = scf.for %kb = [%c0 to %kv_end step %c16](%m = %neg_inf : f32, %l = %z0 : f32, %o0 = %z4 : vector<4xf32>, %o1 = %z4 : vector<4xf32>, %o2 = %z4 : vector<4xf32>, %o3 = %z4 : vector<4xf32>) -> (f32, f32, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>) {
+    // Stage 16 K rows into LDS (clamped for odd-multiple-of-16 tail tile)
+    scf.for %rnd = [%c0 to %c8 step %c1] unroll {
+      %r_off = index.mul %rnd, %c2 : index
+      %lr = index.add %r_off, %ld_row_base : index
+      %gr_r = index.add %kb, %lr : index
+      %gr_ok = index.cmp ult, %gr_r, %pix_a : index
+      %gr_s = scf.select %gr_ok, %gr_r, %c0 : index
+      %gr = index.assume %gr_s [ge(%gr_s, 0), lt(%gr_s, %pix_a)] : index
+      %kp = vector.load %kv[%gr, %ld_col] : view<[%pix_a]x512xf32> -> vector<4xf32>
+      vector.store %kp, %kv_s[%lr, %ld_col] : vector<4xf32>, view<16x512xf32>
+    }
+    kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
+
+    // Compute 16 dot products q . k[t] and store scaled scores in a 16-float register vector
+    %sc_init = vector.splatf 0.0 : vector<16xf32>
+    %scores, %tile_max = scf.for %t = [%c0 to %c16 step %c1](%sv = %sc_init : vector<16xf32>, %tm = %neg_inf : f32) -> (vector<16xf32>, f32) unroll {
+      %k0 = vector.load %kv_s[%t, %ch0] : view<16x512xf32> -> vector<4xf32>
+      %k1 = vector.load %kv_s[%t, %ch1] : view<16x512xf32> -> vector<4xf32>
+      %k2 = vector.load %kv_s[%t, %ch2] : view<16x512xf32> -> vector<4xf32>
+      %k3 = vector.load %kv_s[%t, %ch3] : view<16x512xf32> -> vector<4xf32>
+      %p0 = vector.mulf %q0, %k0 : vector<4xf32>
+      %p1 = vector.mulf %q1, %k1 : vector<4xf32>
+      %p2 = vector.mulf %q2, %k2 : vector<4xf32>
+      %p3 = vector.mulf %q3, %k3 : vector<4xf32>
+      %s01 = vector.addf %p0, %p1 : vector<4xf32>
+      %s23 = vector.addf %p2, %p3 : vector<4xf32>
+      %s03 = vector.addf %s01, %s23 : vector<4xf32>
+      %ldot = vector.reduce<addf> %s03, %z0 : vector<4xf32>, f32
+      %dot = kernel.subgroup.reduce<addf> %ldot : f32
+      %sc_raw = scalar.mulf %dot, %scale : f32
+      %kt = index.add %kb, %t : index
+      %kt_ok = index.cmp ult, %kt, %pix_a : index
+      %sc = scf.select %kt_ok, %sc_raw, %neg_inf : f32
+      %nsv = vector.insert %sc into %sv[%t] : f32, vector<16xf32>
+      %ntm = scalar.maxnumf %tm, %sc : f32
+      scf.yield %nsv, %ntm : vector<16xf32>, f32
+    }
+    kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
+
+    // Stage 16 V rows into the SAME LDS buffer
+    scf.for %rnd = [%c0 to %c8 step %c1] unroll {
+      %r_off = index.mul %rnd, %c2 : index
+      %lr = index.add %r_off, %ld_row_base : index
+      %gr_r = index.add %kb, %lr : index
+      %gr_ok = index.cmp ult, %gr_r, %pix_a : index
+      %gr_s = scf.select %gr_ok, %gr_r, %c0 : index
+      %gr = index.assume %gr_s [ge(%gr_s, 0), lt(%gr_s, %pix_a)] : index
+      %vp = vector.load %vv[%gr, %ld_col] : view<[%pix_a]x512xf32> -> vector<4xf32>
+      vector.store %vp, %kv_s[%lr, %ld_col] : vector<4xf32>, view<16x512xf32>
+    }
+    kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
+
+    // Online softmax rescale + V accumulation
+    %new_m = scalar.maxnumf %m, %tile_max : f32
+    %dm_raw = scalar.subf %m, %new_m : f32
+    %dm = scalar.minnumf %dm_raw, %z0 : f32
+    %alpha = scalar.expf<afn> %dm : f32
+    %alpha_v = vector.splat %alpha : vector<4xf32>
+    %l_scaled = scalar.mulf %l, %alpha : f32
+    %ro0 = vector.mulf %o0, %alpha_v : vector<4xf32>
+    %ro1 = vector.mulf %o1, %alpha_v : vector<4xf32>
+    %ro2 = vector.mulf %o2, %alpha_v : vector<4xf32>
+    %ro3 = vector.mulf %o3, %alpha_v : vector<4xf32>
+
+    %nl, %no0, %no1, %no2, %no3 = scf.for %t = [%c0 to %c16 step %c1](%al = %l_scaled : f32, %ao0 = %ro0 : vector<4xf32>, %ao1 = %ro1 : vector<4xf32>, %ao2 = %ro2 : vector<4xf32>, %ao3 = %ro3 : vector<4xf32>) -> (f32, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>) unroll {
+      %sc = vector.extract %scores[%t] : vector<16xf32> -> f32
+      %ds = scalar.subf %sc, %new_m : f32
+      %wt_raw = scalar.expf<afn> %ds : f32
+      %kt = index.add %kb, %t : index
+      %kt_ok = index.cmp ult, %kt, %pix_a : index
+      %wt = scf.select %kt_ok, %wt_raw, %z0 : f32
+      %wt_v = vector.splat %wt : vector<4xf32>
+      %v0 = vector.load %kv_s[%t, %ch0] : view<16x512xf32> -> vector<4xf32>
+      %v1 = vector.load %kv_s[%t, %ch1] : view<16x512xf32> -> vector<4xf32>
+      %v2 = vector.load %kv_s[%t, %ch2] : view<16x512xf32> -> vector<4xf32>
+      %v3 = vector.load %kv_s[%t, %ch3] : view<16x512xf32> -> vector<4xf32>
+      %m0 = vector.mulf %wt_v, %v0 : vector<4xf32>
+      %m1 = vector.mulf %wt_v, %v1 : vector<4xf32>
+      %m2 = vector.mulf %wt_v, %v2 : vector<4xf32>
+      %m3 = vector.mulf %wt_v, %v3 : vector<4xf32>
+      %u0 = vector.addf %ao0, %m0 : vector<4xf32>
+      %u1 = vector.addf %ao1, %m1 : vector<4xf32>
+      %u2 = vector.addf %ao2, %m2 : vector<4xf32>
+      %u3 = vector.addf %ao3, %m3 : vector<4xf32>
+      %ul = scalar.addf %al, %wt : f32
+      scf.yield %ul, %u0, %u1, %u2, %u3 : f32, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>
+    }
+    kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
+    scf.yield %new_m, %nl, %no0, %no1, %no2, %no3 : f32, f32, vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>
+  }
+
+  scf.if %q_valid {
+    %one = scalar.constant 1.0 : f32
+    %inv_l = scalar.divf<arcp> %one, %fl : f32
+    %inv_v = vector.splat %inv_l : vector<4xf32>
+    %y0 = vector.mulf %fo0, %inv_v : vector<4xf32>
+    %y1 = vector.mulf %fo1, %inv_v : vector<4xf32>
+    %y2 = vector.mulf %fo2, %inv_v : vector<4xf32>
+    %y3 = vector.mulf %fo3, %inv_v : vector<4xf32>
+    vector.store %y0, %ov[%q_pix, %ch0] : vector<4xf32>, view<[%pix_a]x512xf32>
+    vector.store %y1, %ov[%q_pix, %ch1] : vector<4xf32>, view<[%pix_a]x512xf32>
+    vector.store %y2, %ov[%q_pix, %ch2] : vector<4xf32>, view<[%pix_a]x512xf32>
+    vector.store %y3, %ov[%q_pix, %ch3] : vector<4xf32>, view<[%pix_a]x512xf32>
+  }
+  kernel.return
+}
+
+// ============================================================================
+// 6. Nearest-Neighbor 2x Upsample: [H, W, C] -> [2H, 2W, C] F32 (vector<4xf32>)
+// ============================================================================
+kernel.def target(@vae_wave32) @vae_upsample_2x(%wgs: index) {
+  %c1 = index.constant 1 : index
+  %th = index.constant 256 : index
+  kernel.launch.config workgroups(%wgs, %c1, %c1) workgroup_size(%th, %c1, %c1) : index
+} launch(%in_h: index, %in_w: index, %channels: index, %in_buf: buffer, %out_buf: buffer) {
+  %origin = index.constant 0 : offset
+  %c2 = index.constant 2 : index
+  %c4 = index.constant 4 : index
+  %c1024 = index.constant 1024 : index
+  %in_h_a = index.assume %in_h [ge(%in_h, 16)] : index
+  %in_w_a = index.assume %in_w [ge(%in_w, 16)] : index
+  %ch_a = index.assume %channels [ge(%channels, 128), multiple_of(%channels, 4)] : index
+  %ch_m4 = index.sub %ch_a, %c4 : index
+  %out_h = index.mul %in_h_a, %c2 : index
+  %out_w = index.mul %in_w_a, %c2 : index
+  %in_pix = index.mul %in_h_a, %in_w_a : index
+  %out_pix = index.mul %out_h, %out_w : index
+  %total = index.mul %out_pix, %ch_a : index
+
+  %wg = kernel.workgroup.id<x> : index
+  %tid = kernel.workitem.id<x> : index
+  %base = index.mul %wg, %c1024 : index
+  %off = index.mul %tid, %c4 : index
+  %idx = index.add %base, %off : index
+  %ok = index.cmp ult, %idx, %total : index
+  scf.if %ok {
+    %ch_raw = index.rem %idx, %ch_a : index
+    %ch = index.assume %ch_raw [ge(%ch_raw, 0), le(%ch_raw, %ch_m4)] : index
+    %op_raw = index.div %idx, %ch_a : index
+    %op = index.assume %op_raw [ge(%op_raw, 0), lt(%op_raw, %out_pix)] : index
+    %oy = index.div %op, %out_w : index
+    %ox = index.rem %op, %out_w : index
+    %iy = index.div %oy, %c2 : index
+    %ix = index.div %ox, %c2 : index
+    %ip_raw = index.madd %iy, %in_w_a, %ix : index
+    %ip = index.assume %ip_raw [ge(%ip_raw, 0), lt(%ip_raw, %in_pix)] : index
+    %iv = buffer.view %in_buf[%origin] : buffer -> view<[%in_pix]x[%ch_a]xf32>
+    %ov = buffer.view %out_buf[%origin] : buffer -> view<[%out_pix]x[%ch_a]xf32>
+    %v = vector.load %iv[%ip, %ch] : view<[%in_pix]x[%ch_a]xf32> -> vector<4xf32>
+    vector.store %v, %ov[%op, %ch] : vector<4xf32>, view<[%out_pix]x[%ch_a]xf32>
+  }
+  kernel.return
+}
+
+// ============================================================================
+// 7. Fused Final Conv3x3 (128 -> 3) + Clamp[-1,1] + RGBA8 Pack -> [H*W, 4] i8
+//    1 thread per output pixel (256 threads/WG): computes R, G, B in F32 with vec4 loads over 128 channels!
+// ============================================================================
+kernel.def target(@vae_wave32) @vae_conv_out_rgba8() {
+  %h = config.get @flux3.height : index
+  %w = config.get @flux3.width : index
+  %pixels = index.mul %h, %w : index
+  %c256 = index.constant 256 : index
+  %wgs = index.div %pixels, %c256 : index
+  %c1 = index.constant 1 : index
+  kernel.launch.config workgroups(%wgs, %c1, %c1) workgroup_size(%c256, %c1, %c1) : index
+} launch(%in_buf: buffer, %w_buf: buffer, %b_buf: buffer, %rgba_out: buffer) {
+  %h = config.get @flux3.height : index
+  %w = config.get @flux3.width : index
+  %pixels = index.mul %h, %w : index
+  %origin = index.constant 0 : offset
+  %c0 = index.constant 0 : index
+  %c1 = index.constant 1 : index
+  %c2 = index.constant 2 : index
+  %c3 = index.constant 3 : index
+  %c4 = index.constant 4 : index
+  %c9 = index.constant 9 : index
+  %c128 = index.constant 128 : index
+  %c256 = index.constant 256 : index
+
+  %wg = kernel.workgroup.id<x> : index
+  %tid = kernel.workitem.id<x> : index
+  %pix = index.madd %wg, %c256, %tid : index
+  %py = index.div %pix, %w : index
+  %px = index.rem %pix, %w : index
+
+  %iv = buffer.view %in_buf[%origin] : buffer -> view<[%pixels]x128xf32>
+  %wv = buffer.view %w_buf[%origin] : buffer -> view<9x3x128xf32>
+  %bv = buffer.view %b_buf[%origin] : buffer -> view<3xf32>
+  %ov = buffer.view %rgba_out[%origin] : buffer -> view<[%pixels]x4xi8>
+
+  %h_i32 = index.cast %h : index to i32
+  %w_i32 = index.cast %w : index to i32
+  %py_i32 = index.cast %py : index to i32
+  %px_i32 = index.cast %px : index to i32
+  %z32 = scalar.constant 0 : i32
+  %o32 = scalar.constant 1 : i32
+  %z4 = vector.splatf 0.0 : vector<4xf32>
+
+  %ar, %ag, %ab = scf.for %tap = [%c0 to %c9 step %c1](%r0 = %z4 : vector<4xf32>, %g0 = %z4 : vector<4xf32>, %b0 = %z4 : vector<4xf32>) -> (vector<4xf32>, vector<4xf32>, vector<4xf32>) {
+    %ky = index.div %tap, %c3 : index
+    %kx = index.rem %tap, %c3 : index
+    %ky_i = index.cast %ky : index to i32
+    %kx_i = index.cast %kx : index to i32
+    %dy = scalar.subi %ky_i, %o32 : i32
+    %dx = scalar.subi %kx_i, %o32 : i32
+    %iy_s = scalar.addi %py_i32, %dy : i32
+    %ix_s = scalar.addi %px_i32, %dx : i32
+    %y0_ok = scalar.cmpi sge, %iy_s, %z32 : i32
+    %y1_ok = scalar.cmpi slt, %iy_s, %h_i32 : i32
+    %x0_ok = scalar.cmpi sge, %ix_s, %z32 : i32
+    %x1_ok = scalar.cmpi slt, %ix_s, %w_i32 : i32
+    %y_ok = scalar.andi %y0_ok, %y1_ok : i1
+    %x_ok = scalar.andi %x0_ok, %x1_ok : i1
+    %in_ok = scalar.andi %y_ok, %x_ok : i1
+    %nr, %ng, %nb = scf.if %in_ok -> (vector<4xf32>, vector<4xf32>, vector<4xf32>) {
+      %iy = index.cast %iy_s : i32 to index
+      %ix = index.cast %ix_s : i32 to index
+      %ip_raw = index.madd %iy, %w, %ix : index
+      %ip = index.assume %ip_raw [ge(%ip_raw, 0), lt(%ip_raw, %pixels)] : index
+      %kr, %kg, %kb = scf.for %k = [%c0 to %c128 step %c4](%cr = %r0 : vector<4xf32>, %cg = %g0 : vector<4xf32>, %cb = %b0 : vector<4xf32>) -> (vector<4xf32>, vector<4xf32>, vector<4xf32>) {
+        %xv = vector.load %iv[%ip, %k] : view<[%pixels]x128xf32> -> vector<4xf32>
+        %wr = vector.load %wv[%tap, %c0, %k] : view<9x3x128xf32> -> vector<4xf32>
+        %wgv = vector.load %wv[%tap, %c1, %k] : view<9x3x128xf32> -> vector<4xf32>
+        %wb = vector.load %wv[%tap, %c2, %k] : view<9x3x128xf32> -> vector<4xf32>
+        %pr = vector.mulf %xv, %wr : vector<4xf32>
+        %pg = vector.mulf %xv, %wgv : vector<4xf32>
+        %pb = vector.mulf %xv, %wb : vector<4xf32>
+        %ur = vector.addf %cr, %pr : vector<4xf32>
+        %ug = vector.addf %cg, %pg : vector<4xf32>
+        %ub = vector.addf %cb, %pb : vector<4xf32>
+        scf.yield %ur, %ug, %ub : vector<4xf32>, vector<4xf32>, vector<4xf32>
+      }
+      scf.yield %kr, %kg, %kb : vector<4xf32>, vector<4xf32>, vector<4xf32>
+    } else {
+      scf.yield %r0, %g0, %b0 : vector<4xf32>, vector<4xf32>, vector<4xf32>
+    }
+    scf.yield %nr, %ng, %nb : vector<4xf32>, vector<4xf32>, vector<4xf32>
+  }
+
+  %z0 = scalar.constant 0.0 : f32
+  %br = view.load %bv[0] : view<3xf32> -> f32
+  %bg = view.load %bv[1] : view<3xf32> -> f32
+  %bb = view.load %bv[2] : view<3xf32> -> f32
+  %sr = vector.reduce<addf> %ar, %br : vector<4xf32>, f32
+  %sg = vector.reduce<addf> %ag, %bg : vector<4xf32>, f32
+  %sb = vector.reduce<addf> %ab, %bb : vector<4xf32>, f32
+
+  %lo = scalar.constant -1.0 : f32
+  %hi = scalar.constant 1.0 : f32
+  %half = scalar.constant 0.5 : f32
+  %c255 = scalar.constant 255.0 : f32
+
+  %r_c0 = scalar.maxnumf %sr, %lo : f32
+  %r_c1 = scalar.minnumf %r_c0, %hi : f32
+  %r_s0 = scalar.mulf %r_c1, %half : f32
+  %r_s1 = scalar.addf %r_s0, %half : f32
+  %r_f = scalar.mulf %r_s1, %c255 : f32
+  %r_rnd = scalar.roundevenf %r_f : f32
+  %r_u = scalar.fptoui %r_rnd : f32 to i32
+  %r_b = scalar.trunci %r_u : i32 to i8
+
+  %g_c0 = scalar.maxnumf %sg, %lo : f32
+  %g_c1 = scalar.minnumf %g_c0, %hi : f32
+  %g_s0 = scalar.mulf %g_c1, %half : f32
+  %g_s1 = scalar.addf %g_s0, %half : f32
+  %g_f = scalar.mulf %g_s1, %c255 : f32
+  %g_rnd = scalar.roundevenf %g_f : f32
+  %g_u = scalar.fptoui %g_rnd : f32 to i32
+  %g_b = scalar.trunci %g_u : i32 to i8
+
+  %b_c0 = scalar.maxnumf %sb, %lo : f32
+  %b_c1 = scalar.minnumf %b_c0, %hi : f32
+  %b_s0 = scalar.mulf %b_c1, %half : f32
+  %b_s1 = scalar.addf %b_s0, %half : f32
+  %b_f = scalar.mulf %b_s1, %c255 : f32
+  %b_rnd = scalar.roundevenf %b_f : f32
+  %b_u = scalar.fptoui %b_rnd : f32 to i32
+  %b_b = scalar.trunci %b_u : i32 to i8
+
+  %a_b = scalar.constant -1 : i8
+  view.store %r_b, %ov[%pix, 0] : i8, view<[%pixels]x4xi8>
+  view.store %g_b, %ov[%pix, 1] : i8, view<[%pixels]x4xi8>
+  view.store %b_b, %ov[%pix, 2] : i8, view<[%pixels]x4xi8>
+  view.store %a_b, %ov[%pix, 3] : i8, view<[%pixels]x4xi8>
+  kernel.return
+}
+
+// ============================================================================
+// 8. Helper Commands: ResnetBlock (same-C and shortcut) & Full Stage 2 VAE Decoder
+// ============================================================================
+command.def @vae_gn_silu(%pixels: index, %channels: index, %apply_silu: i1) launch(%in_buf: buffer, %partials: buffer, %stats: buffer, %w: buffer, %b: buffer, %out_buf: buffer) {
+  %c1023 = index.constant 1023 : index
+  %c1024 = index.constant 1024 : index
+  %tot = index.mul %pixels, %channels : index
+  %tp = index.add %tot, %c1023 : index
+  %wgs = index.div %tp, %c1024 : index
+  kernel.launch @vae_gn_pass1(%pixels, %channels, %in_buf, %partials) : (index, index, buffer, buffer)
+  kernel.launch @vae_gn_pass2(%pixels, %channels, %partials, %stats) : (index, index, buffer, buffer)
+  kernel.launch @vae_gn_apply[%wgs](%pixels, %channels, %apply_silu, %in_buf, %stats, %w, %b, %out_buf) : [index](index, index, i1, buffer, buffer, buffer, buffer, buffer)
+  command.return
+}
+
+command.def public @flux2_vae_decode() launch(%vae_weights: buffer, %latents_bf16: buffer, %rgba_out: buffer) {
+  %h = config.get @flux3.height : index
+  %w = config.get @flux3.width : index
+  %c0 = index.constant 0 : index
+  %c1 = index.constant 1 : index
+  %c2 = index.constant 2 : index
+  %c3 = index.constant 3 : index
+  %c4 = index.constant 4 : index
+  %c8 = index.constant 8 : index
+  %c32 = index.constant 32 : index
+  %c64 = index.constant 64 : index
+  %c128 = index.constant 128 : index
+  %c256 = index.constant 256 : index
+  %c512 = index.constant 512 : index
+  %c1023 = index.constant 1023 : index
+  %c1024 = index.constant 1024 : index
+  %yes = scalar.constant true : i1
+  %no = scalar.constant false : i1
+
+  // Resolution ladder: s3 = H/8 x W/8, s2 = H/4 x W/4, s1 = H/2 x W/2, s0 = H x W
+  %c7 = index.constant 7 : index
+  %c63 = index.constant 63 : index
+  %h3 = index.div %h, %c8 : index
+  %w3 = index.div %w, %c8 : index
+  %p3 = index.mul %h3, %w3 : index
+  %p3_p63 = index.add %p3, %c63 : index
+  %pt3 = index.div %p3_p63, %c64 : index
+
+  %h2 = index.div %h, %c4 : index
+  %w2 = index.div %w, %c4 : index
+  %p2 = index.mul %h2, %w2 : index
+  %p2_p63 = index.add %p2, %c63 : index
+  %pt2 = index.div %p2_p63, %c64 : index
+
+  %h1 = index.div %h, %c2 : index
+  %w1 = index.div %w, %c2 : index
+  %p1 = index.mul %h1, %w1 : index
+  %p1_p63 = index.add %p1, %c63 : index
+  %pt1 = index.div %p1_p63, %c64 : index
+
+  %p0 = index.mul %h, %w : index
+  %p0_p63 = index.add %p0, %c63 : index
+  %pt0 = index.div %p0_p63, %c64 : index
+
+  // Channel tile counts (/64)
+  %ct1 = index.constant 1 : index
+  %ct2 = index.constant 2 : index
+  %ct4 = index.constant 4 : index
+  %ct8 = index.constant 8 : index
+
+  // Scratch buffers:
+  // Peak activation size is at s1 (H/2 x W/2 x 512 x 4 = H*W*512 bytes) or s0 (H*W x 256 x 4 = H*W*1024 bytes).
+  // Allocate 3 reusable full-capacity F32 ping-pong buffers of max(p0 * 256 * 4) = p0 * 1024 bytes!
+  // At 1024x1024: 1M * 1024 = 1 GiB each? Wait: s1 is 256K * 512 * 4 = 512 MB; s0 has C=256 (1 GiB) ONLY as input to up.0.block.0!
+  // After up.0.block.0, C=128 (512 MB)! So buf_a = p0 * 1024B (1 GiB at 1024), buf_b = p0 * 512B (512 MB), buf_c = p0 * 512B (512 MB) -> 2.0 GiB peak!
+  %b_1024 = index.constant 1024 : offset
+  %b_512 = index.constant 512 : offset
+  %b_128 = index.constant 128 : offset
+  %b_2048 = index.constant 2048 : offset
+  %sz_big = index.scale %p0, %b_1024 : index, offset -> offset
+  %sz_med = index.scale %p0, %b_512 : index, offset -> offset
+  %sz_lat32 = index.scale %p3, %b_128 : index, offset -> offset
+  %sz_mid512 = index.scale %p3, %b_2048 : index, offset -> offset
+  %sz_part = index.constant 16384 : offset
+  %sz_stat = index.constant 256 : offset
+
+  %partials = buffer.alloca<global> align(256) %sz_part : buffer
+  %stats = buffer.alloca<global> align(256) %sz_stat : buffer
+  %z32_a = buffer.alloca<global> align(256) %sz_lat32 : buffer
+  %z32_b = buffer.alloca<global> align(256) %sz_lat32 : buffer
+  %buf_a = buffer.alloca<global> align(256) %sz_big : buffer
+  %buf_b = buffer.alloca<global> align(256) %sz_med : buffer
+  %buf_c = buffer.alloca<global> align(256) %sz_med : buffer
+
+  // 1. BN Denorm + Unpatchify -> z32_a [p3, 32]
+  %bn_mean = command.parameter %vae_weights, "bn.running_mean" : view<128xf32>
+  %bn_std = command.parameter %vae_weights, "bn.running_std" : view<128xf32>
+  kernel.launch @vae_denorm_unpatchify(%latents_bf16, %bn_mean, %bn_std, %z32_a) : (buffer, view<128xf32>, view<128xf32>, buffer)
+
+  // 2. post_quant_conv (32 -> 32, k=1) -> z32_b
+  %w_pqc = command.parameter %vae_weights, "decoder.post_quant_conv.weight" : view<32x32xf32>
+  %b_pqc = command.parameter %vae_weights, "decoder.post_quant_conv.bias" : view<32xf32>
+  kernel.launch @vae_conv1x1_f32[%pt3, %ct1](%p3, %c32, %c32, %no, %z32_a, %w_pqc, %b_pqc, %z32_a, %z32_b) : [index, index](index, index, index, i1, buffer, view<32x32xf32>, view<32xf32>, buffer, buffer)
+
+  // 3. conv_in (32 -> 512, k=3) -> buf_a [p3, 512]
+  %w_cin = command.parameter %vae_weights, "decoder.conv_in.weight" : view<9x512x32xf32>
+  %b_cin = command.parameter %vae_weights, "decoder.conv_in.bias" : view<512xf32>
+  kernel.launch @vae_conv3x3_wmma[%pt3, %ct4](%h3, %w3, %c32, %c512, %no, %z32_b, %w_cin, %b_cin, %buf_a, %buf_a) : [index, index](index, index, index, index, i1, buffer, view<9x512x32xf32>, view<512xf32>, buffer, buffer)
+
+  // 4. mid.block_1 (512 -> 512): buf_a -> buf_a
+  %mb1_n1w = command.parameter %vae_weights, "decoder.mid.block_1.norm1.weight" : view<512xf32>
+  %mb1_n1b = command.parameter %vae_weights, "decoder.mid.block_1.norm1.bias" : view<512xf32>
+  %mb1_c1w = command.parameter %vae_weights, "decoder.mid.block_1.conv1.weight" : view<9x512x512xf32>
+  %mb1_c1b = command.parameter %vae_weights, "decoder.mid.block_1.conv1.bias" : view<512xf32>
+  %mb1_n2w = command.parameter %vae_weights, "decoder.mid.block_1.norm2.weight" : view<512xf32>
+  %mb1_n2b = command.parameter %vae_weights, "decoder.mid.block_1.norm2.bias" : view<512xf32>
+  %mb1_c2w = command.parameter %vae_weights, "decoder.mid.block_1.conv2.weight" : view<9x512x512xf32>
+  %mb1_c2b = command.parameter %vae_weights, "decoder.mid.block_1.conv2.bias" : view<512xf32>
+  command.launch @vae_gn_silu[%p3, %c512, %yes](%buf_a, %partials, %stats, %mb1_n1w, %mb1_n1b, %buf_b) : [index, index, i1](buffer, buffer, buffer, view<512xf32>, view<512xf32>, buffer)
+  kernel.launch @vae_conv3x3_wmma[%pt3, %ct4](%h3, %w3, %c512, %c512, %no, %buf_b, %mb1_c1w, %mb1_c1b, %buf_c, %buf_c) : [index, index](index, index, index, index, i1, buffer, view<9x512x512xf32>, view<512xf32>, buffer, buffer)
+  command.launch @vae_gn_silu[%p3, %c512, %yes](%buf_c, %partials, %stats, %mb1_n2w, %mb1_n2b, %buf_b) : [index, index, i1](buffer, buffer, buffer, view<512xf32>, view<512xf32>, buffer)
+  kernel.launch @vae_conv3x3_wmma[%pt3, %ct4](%h3, %w3, %c512, %c512, %yes, %buf_b, %mb1_c2w, %mb1_c2b, %buf_a, %buf_c) : [index, index](index, index, index, index, i1, buffer, view<9x512x512xf32>, view<512xf32>, buffer, buffer)
+
+  // 5. mid.attn_1 (512 -> 512): input in buf_c, output -> buf_a
+  %ma_nw = command.parameter %vae_weights, "decoder.mid.attn_1.norm.weight" : view<512xf32>
+  %ma_nb = command.parameter %vae_weights, "decoder.mid.attn_1.norm.bias" : view<512xf32>
+  %ma_qw = command.parameter %vae_weights, "decoder.mid.attn_1.q.weight" : view<512x512xf32>
+  %ma_qb = command.parameter %vae_weights, "decoder.mid.attn_1.q.bias" : view<512xf32>
+  %ma_kw = command.parameter %vae_weights, "decoder.mid.attn_1.k.weight" : view<512x512xf32>
+  %ma_kb = command.parameter %vae_weights, "decoder.mid.attn_1.k.bias" : view<512xf32>
+  %ma_vw = command.parameter %vae_weights, "decoder.mid.attn_1.v.weight" : view<512x512xf32>
+  %ma_vb = command.parameter %vae_weights, "decoder.mid.attn_1.v.bias" : view<512xf32>
+  %ma_ow = command.parameter %vae_weights, "decoder.mid.attn_1.proj_out.weight" : view<512x512xf32>
+  %ma_ob = command.parameter %vae_weights, "decoder.mid.attn_1.proj_out.bias" : view<512xf32>
+
+  %mq = buffer.alloca<global> align(256) %sz_mid512 : buffer
+  %mk = buffer.alloca<global> align(256) %sz_mid512 : buffer
+  %mv = buffer.alloca<global> align(256) %sz_mid512 : buffer
+  command.launch @vae_gn_silu[%p3, %c512, %no](%buf_c, %partials, %stats, %ma_nw, %ma_nb, %buf_b) : [index, index, i1](buffer, buffer, buffer, view<512xf32>, view<512xf32>, buffer)
+  kernel.launch @vae_conv1x1_f32[%pt3, %ct8](%p3, %c512, %c512, %no, %buf_b, %ma_qw, %ma_qb, %mq, %mq) : [index, index](index, index, index, i1, buffer, view<512x512xf32>, view<512xf32>, buffer, buffer)
+  kernel.launch @vae_conv1x1_f32[%pt3, %ct8](%p3, %c512, %c512, %no, %buf_b, %ma_kw, %ma_kb, %mk, %mk) : [index, index](index, index, index, i1, buffer, view<512x512xf32>, view<512xf32>, buffer, buffer)
+  kernel.launch @vae_conv1x1_f32[%pt3, %ct8](%p3, %c512, %c512, %no, %buf_b, %ma_vw, %ma_vb, %mv, %mv) : [index, index](index, index, index, i1, buffer, view<512x512xf32>, view<512xf32>, buffer, buffer)
+  %p3_p7 = index.add %p3, %c7 : index
+  %q_wgs = index.div %p3_p7, %c8 : index
+  kernel.launch @vae_mid_attn_f32[%q_wgs](%p3, %mq, %mk, %mv, %buf_b) : [index](index, buffer, buffer, buffer, buffer)
+  kernel.launch @vae_conv1x1_f32[%pt3, %ct8](%p3, %c512, %c512, %yes, %buf_b, %ma_ow, %ma_ob, %buf_c, %buf_a) : [index, index](index, index, index, i1, buffer, view<512x512xf32>, view<512xf32>, buffer, buffer)
+
+  // 6. mid.block_2 (512 -> 512): input buf_a -> output buf_c
+  %mb2_n1w = command.parameter %vae_weights, "decoder.mid.block_2.norm1.weight" : view<512xf32>
+  %mb2_n1b = command.parameter %vae_weights, "decoder.mid.block_2.norm1.bias" : view<512xf32>
+  %mb2_c1w = command.parameter %vae_weights, "decoder.mid.block_2.conv1.weight" : view<9x512x512xf32>
+  %mb2_c1b = command.parameter %vae_weights, "decoder.mid.block_2.conv1.bias" : view<512xf32>
+  %mb2_n2w = command.parameter %vae_weights, "decoder.mid.block_2.norm2.weight" : view<512xf32>
+  %mb2_n2b = command.parameter %vae_weights, "decoder.mid.block_2.norm2.bias" : view<512xf32>
+  %mb2_c2w = command.parameter %vae_weights, "decoder.mid.block_2.conv2.weight" : view<9x512x512xf32>
+  %mb2_c2b = command.parameter %vae_weights, "decoder.mid.block_2.conv2.bias" : view<512xf32>
+  command.launch @vae_gn_silu[%p3, %c512, %yes](%buf_a, %partials, %stats, %mb2_n1w, %mb2_n1b, %buf_b) : [index, index, i1](buffer, buffer, buffer, view<512xf32>, view<512xf32>, buffer)
+  kernel.launch @vae_conv3x3_wmma[%pt3, %ct4](%h3, %w3, %c512, %c512, %no, %buf_b, %mb2_c1w, %mb2_c1b, %buf_c, %buf_c) : [index, index](index, index, index, index, i1, buffer, view<9x512x512xf32>, view<512xf32>, buffer, buffer)
+  command.launch @vae_gn_silu[%p3, %c512, %yes](%buf_c, %partials, %stats, %mb2_n2w, %mb2_n2b, %buf_b) : [index, index, i1](buffer, buffer, buffer, view<512xf32>, view<512xf32>, buffer)
+  kernel.launch @vae_conv3x3_wmma[%pt3, %ct4](%h3, %w3, %c512, %c512, %yes, %buf_b, %mb2_c2w, %mb2_c2b, %buf_a, %buf_c) : [index, index](index, index, index, index, i1, buffer, view<9x512x512xf32>, view<512xf32>, buffer, buffer)
+
+  // 7. up.3 (512 -> 512, 3 blocks @ s3) + upsample 2x -> buf_a @ s2
+  // 7. up.3 (512 -> 512, 3 blocks @ s3, zero-copy ping-pong buf_c -> buf_a -> buf_c -> buf_a) + upsample 2x -> buf_c @ s2
+  %u3b0_n1w = command.parameter %vae_weights, "decoder.up.3.block.0.norm1.weight" : view<512xf32>
+  %u3b0_n1b = command.parameter %vae_weights, "decoder.up.3.block.0.norm1.bias" : view<512xf32>
+  %u3b0_c1w = command.parameter %vae_weights, "decoder.up.3.block.0.conv1.weight" : view<9x512x512xf32>
+  %u3b0_c1b = command.parameter %vae_weights, "decoder.up.3.block.0.conv1.bias" : view<512xf32>
+  %u3b0_n2w = command.parameter %vae_weights, "decoder.up.3.block.0.norm2.weight" : view<512xf32>
+  %u3b0_n2b = command.parameter %vae_weights, "decoder.up.3.block.0.norm2.bias" : view<512xf32>
+  %u3b0_c2w = command.parameter %vae_weights, "decoder.up.3.block.0.conv2.weight" : view<9x512x512xf32>
+  %u3b0_c2b = command.parameter %vae_weights, "decoder.up.3.block.0.conv2.bias" : view<512xf32>
+  command.launch @vae_gn_silu[%p3, %c512, %yes](%buf_c, %partials, %stats, %u3b0_n1w, %u3b0_n1b, %buf_b) : [index, index, i1](buffer, buffer, buffer, view<512xf32>, view<512xf32>, buffer)
+  kernel.launch @vae_conv3x3_wmma[%pt3, %ct4](%h3, %w3, %c512, %c512, %no, %buf_b, %u3b0_c1w, %u3b0_c1b, %buf_a, %buf_a) : [index, index](index, index, index, index, i1, buffer, view<9x512x512xf32>, view<512xf32>, buffer, buffer)
+  command.launch @vae_gn_silu[%p3, %c512, %yes](%buf_a, %partials, %stats, %u3b0_n2w, %u3b0_n2b, %buf_b) : [index, index, i1](buffer, buffer, buffer, view<512xf32>, view<512xf32>, buffer)
+  kernel.launch @vae_conv3x3_wmma[%pt3, %ct4](%h3, %w3, %c512, %c512, %yes, %buf_b, %u3b0_c2w, %u3b0_c2b, %buf_c, %buf_a) : [index, index](index, index, index, index, i1, buffer, view<9x512x512xf32>, view<512xf32>, buffer, buffer)
+
+  %u3b1_n1w = command.parameter %vae_weights, "decoder.up.3.block.1.norm1.weight" : view<512xf32>
+  %u3b1_n1b = command.parameter %vae_weights, "decoder.up.3.block.1.norm1.bias" : view<512xf32>
+  %u3b1_c1w = command.parameter %vae_weights, "decoder.up.3.block.1.conv1.weight" : view<9x512x512xf32>
+  %u3b1_c1b = command.parameter %vae_weights, "decoder.up.3.block.1.conv1.bias" : view<512xf32>
+  %u3b1_n2w = command.parameter %vae_weights, "decoder.up.3.block.1.norm2.weight" : view<512xf32>
+  %u3b1_n2b = command.parameter %vae_weights, "decoder.up.3.block.1.norm2.bias" : view<512xf32>
+  %u3b1_c2w = command.parameter %vae_weights, "decoder.up.3.block.1.conv2.weight" : view<9x512x512xf32>
+  %u3b1_c2b = command.parameter %vae_weights, "decoder.up.3.block.1.conv2.bias" : view<512xf32>
+  command.launch @vae_gn_silu[%p3, %c512, %yes](%buf_a, %partials, %stats, %u3b1_n1w, %u3b1_n1b, %buf_b) : [index, index, i1](buffer, buffer, buffer, view<512xf32>, view<512xf32>, buffer)
+  kernel.launch @vae_conv3x3_wmma[%pt3, %ct4](%h3, %w3, %c512, %c512, %no, %buf_b, %u3b1_c1w, %u3b1_c1b, %buf_c, %buf_c) : [index, index](index, index, index, index, i1, buffer, view<9x512x512xf32>, view<512xf32>, buffer, buffer)
+  command.launch @vae_gn_silu[%p3, %c512, %yes](%buf_c, %partials, %stats, %u3b1_n2w, %u3b1_n2b, %buf_b) : [index, index, i1](buffer, buffer, buffer, view<512xf32>, view<512xf32>, buffer)
+  kernel.launch @vae_conv3x3_wmma[%pt3, %ct4](%h3, %w3, %c512, %c512, %yes, %buf_b, %u3b1_c2w, %u3b1_c2b, %buf_a, %buf_c) : [index, index](index, index, index, index, i1, buffer, view<9x512x512xf32>, view<512xf32>, buffer, buffer)
+
+  %u3b2_n1w = command.parameter %vae_weights, "decoder.up.3.block.2.norm1.weight" : view<512xf32>
+  %u3b2_n1b = command.parameter %vae_weights, "decoder.up.3.block.2.norm1.bias" : view<512xf32>
+  %u3b2_c1w = command.parameter %vae_weights, "decoder.up.3.block.2.conv1.weight" : view<9x512x512xf32>
+  %u3b2_c1b = command.parameter %vae_weights, "decoder.up.3.block.2.conv1.bias" : view<512xf32>
+  %u3b2_n2w = command.parameter %vae_weights, "decoder.up.3.block.2.norm2.weight" : view<512xf32>
+  %u3b2_n2b = command.parameter %vae_weights, "decoder.up.3.block.2.norm2.bias" : view<512xf32>
+  %u3b2_c2w = command.parameter %vae_weights, "decoder.up.3.block.2.conv2.weight" : view<9x512x512xf32>
+  %u3b2_c2b = command.parameter %vae_weights, "decoder.up.3.block.2.conv2.bias" : view<512xf32>
+  command.launch @vae_gn_silu[%p3, %c512, %yes](%buf_c, %partials, %stats, %u3b2_n1w, %u3b2_n1b, %buf_b) : [index, index, i1](buffer, buffer, buffer, view<512xf32>, view<512xf32>, buffer)
+  kernel.launch @vae_conv3x3_wmma[%pt3, %ct4](%h3, %w3, %c512, %c512, %no, %buf_b, %u3b2_c1w, %u3b2_c1b, %buf_a, %buf_a) : [index, index](index, index, index, index, i1, buffer, view<9x512x512xf32>, view<512xf32>, buffer, buffer)
+  command.launch @vae_gn_silu[%p3, %c512, %yes](%buf_a, %partials, %stats, %u3b2_n2w, %u3b2_n2b, %buf_b) : [index, index, i1](buffer, buffer, buffer, view<512xf32>, view<512xf32>, buffer)
+  kernel.launch @vae_conv3x3_wmma[%pt3, %ct4](%h3, %w3, %c512, %c512, %yes, %buf_b, %u3b2_c2w, %u3b2_c2b, %buf_c, %buf_a) : [index, index](index, index, index, index, i1, buffer, view<9x512x512xf32>, view<512xf32>, buffer, buffer)
+
+  %u3_elems = index.mul %p2, %c512 : index
+  %u3_ep = index.add %u3_elems, %c1023 : index
+  %u3_wgs = index.div %u3_ep, %c1024 : index
+  kernel.launch @vae_upsample_2x[%u3_wgs](%h3, %w3, %c512, %buf_a, %buf_b) : [index](index, index, index, buffer, buffer)
+  %u3_cw = command.parameter %vae_weights, "decoder.up.3.upsample.conv.weight" : view<9x512x512xf32>
+  %u3_cb = command.parameter %vae_weights, "decoder.up.3.upsample.conv.bias" : view<512xf32>
+  kernel.launch @vae_conv3x3_wmma[%pt2, %ct4](%h2, %w2, %c512, %c512, %no, %buf_b, %u3_cw, %u3_cb, %buf_c, %buf_c) : [index, index](index, index, index, index, i1, buffer, view<9x512x512xf32>, view<512xf32>, buffer, buffer)
+
+  // 8. up.2 (512 -> 512, 3 blocks @ s2, zero-copy ping-pong buf_c -> buf_a -> buf_c -> buf_a) + upsample 2x -> buf_a @ s1
+  %u2b0_n1w = command.parameter %vae_weights, "decoder.up.2.block.0.norm1.weight" : view<512xf32>
+  %u2b0_n1b = command.parameter %vae_weights, "decoder.up.2.block.0.norm1.bias" : view<512xf32>
+  %u2b0_c1w = command.parameter %vae_weights, "decoder.up.2.block.0.conv1.weight" : view<9x512x512xf32>
+  %u2b0_c1b = command.parameter %vae_weights, "decoder.up.2.block.0.conv1.bias" : view<512xf32>
+  %u2b0_n2w = command.parameter %vae_weights, "decoder.up.2.block.0.norm2.weight" : view<512xf32>
+  %u2b0_n2b = command.parameter %vae_weights, "decoder.up.2.block.0.norm2.bias" : view<512xf32>
+  %u2b0_c2w = command.parameter %vae_weights, "decoder.up.2.block.0.conv2.weight" : view<9x512x512xf32>
+  %u2b0_c2b = command.parameter %vae_weights, "decoder.up.2.block.0.conv2.bias" : view<512xf32>
+  command.launch @vae_gn_silu[%p2, %c512, %yes](%buf_c, %partials, %stats, %u2b0_n1w, %u2b0_n1b, %buf_b) : [index, index, i1](buffer, buffer, buffer, view<512xf32>, view<512xf32>, buffer)
+  kernel.launch @vae_conv3x3_wmma[%pt2, %ct4](%h2, %w2, %c512, %c512, %no, %buf_b, %u2b0_c1w, %u2b0_c1b, %buf_a, %buf_a) : [index, index](index, index, index, index, i1, buffer, view<9x512x512xf32>, view<512xf32>, buffer, buffer)
+  command.launch @vae_gn_silu[%p2, %c512, %yes](%buf_a, %partials, %stats, %u2b0_n2w, %u2b0_n2b, %buf_b) : [index, index, i1](buffer, buffer, buffer, view<512xf32>, view<512xf32>, buffer)
+  kernel.launch @vae_conv3x3_wmma[%pt2, %ct4](%h2, %w2, %c512, %c512, %yes, %buf_b, %u2b0_c2w, %u2b0_c2b, %buf_c, %buf_a) : [index, index](index, index, index, index, i1, buffer, view<9x512x512xf32>, view<512xf32>, buffer, buffer)
+
+  %u2b1_n1w = command.parameter %vae_weights, "decoder.up.2.block.1.norm1.weight" : view<512xf32>
+  %u2b1_n1b = command.parameter %vae_weights, "decoder.up.2.block.1.norm1.bias" : view<512xf32>
+  %u2b1_c1w = command.parameter %vae_weights, "decoder.up.2.block.1.conv1.weight" : view<9x512x512xf32>
+  %u2b1_c1b = command.parameter %vae_weights, "decoder.up.2.block.1.conv1.bias" : view<512xf32>
+  %u2b1_n2w = command.parameter %vae_weights, "decoder.up.2.block.1.norm2.weight" : view<512xf32>
+  %u2b1_n2b = command.parameter %vae_weights, "decoder.up.2.block.1.norm2.bias" : view<512xf32>
+  %u2b1_c2w = command.parameter %vae_weights, "decoder.up.2.block.1.conv2.weight" : view<9x512x512xf32>
+  %u2b1_c2b = command.parameter %vae_weights, "decoder.up.2.block.1.conv2.bias" : view<512xf32>
+  command.launch @vae_gn_silu[%p2, %c512, %yes](%buf_a, %partials, %stats, %u2b1_n1w, %u2b1_n1b, %buf_b) : [index, index, i1](buffer, buffer, buffer, view<512xf32>, view<512xf32>, buffer)
+  kernel.launch @vae_conv3x3_wmma[%pt2, %ct4](%h2, %w2, %c512, %c512, %no, %buf_b, %u2b1_c1w, %u2b1_c1b, %buf_c, %buf_c) : [index, index](index, index, index, index, i1, buffer, view<9x512x512xf32>, view<512xf32>, buffer, buffer)
+  command.launch @vae_gn_silu[%p2, %c512, %yes](%buf_c, %partials, %stats, %u2b1_n2w, %u2b1_n2b, %buf_b) : [index, index, i1](buffer, buffer, buffer, view<512xf32>, view<512xf32>, buffer)
+  kernel.launch @vae_conv3x3_wmma[%pt2, %ct4](%h2, %w2, %c512, %c512, %yes, %buf_b, %u2b1_c2w, %u2b1_c2b, %buf_a, %buf_c) : [index, index](index, index, index, index, i1, buffer, view<9x512x512xf32>, view<512xf32>, buffer, buffer)
+
+  %u2b2_n1w = command.parameter %vae_weights, "decoder.up.2.block.2.norm1.weight" : view<512xf32>
+  %u2b2_n1b = command.parameter %vae_weights, "decoder.up.2.block.2.norm1.bias" : view<512xf32>
+  %u2b2_c1w = command.parameter %vae_weights, "decoder.up.2.block.2.conv1.weight" : view<9x512x512xf32>
+  %u2b2_c1b = command.parameter %vae_weights, "decoder.up.2.block.2.conv1.bias" : view<512xf32>
+  %u2b2_n2w = command.parameter %vae_weights, "decoder.up.2.block.2.norm2.weight" : view<512xf32>
+  %u2b2_n2b = command.parameter %vae_weights, "decoder.up.2.block.2.norm2.bias" : view<512xf32>
+  %u2b2_c2w = command.parameter %vae_weights, "decoder.up.2.block.2.conv2.weight" : view<9x512x512xf32>
+  %u2b2_c2b = command.parameter %vae_weights, "decoder.up.2.block.2.conv2.bias" : view<512xf32>
+  command.launch @vae_gn_silu[%p2, %c512, %yes](%buf_c, %partials, %stats, %u2b2_n1w, %u2b2_n1b, %buf_b) : [index, index, i1](buffer, buffer, buffer, view<512xf32>, view<512xf32>, buffer)
+  kernel.launch @vae_conv3x3_wmma[%pt2, %ct4](%h2, %w2, %c512, %c512, %no, %buf_b, %u2b2_c1w, %u2b2_c1b, %buf_a, %buf_a) : [index, index](index, index, index, index, i1, buffer, view<9x512x512xf32>, view<512xf32>, buffer, buffer)
+  command.launch @vae_gn_silu[%p2, %c512, %yes](%buf_a, %partials, %stats, %u2b2_n2w, %u2b2_n2b, %buf_b) : [index, index, i1](buffer, buffer, buffer, view<512xf32>, view<512xf32>, buffer)
+  kernel.launch @vae_conv3x3_wmma[%pt2, %ct4](%h2, %w2, %c512, %c512, %yes, %buf_b, %u2b2_c2w, %u2b2_c2b, %buf_c, %buf_a) : [index, index](index, index, index, index, i1, buffer, view<9x512x512xf32>, view<512xf32>, buffer, buffer)
+
+  %u2_elems = index.mul %p1, %c512 : index
+  %u2_ep = index.add %u2_elems, %c1023 : index
+  %u2_wgs = index.div %u2_ep, %c1024 : index
+  kernel.launch @vae_upsample_2x[%u2_wgs](%h2, %w2, %c512, %buf_a, %buf_b) : [index](index, index, index, buffer, buffer)
+  %u2_cw = command.parameter %vae_weights, "decoder.up.2.upsample.conv.weight" : view<9x512x512xf32>
+  %u2_cb = command.parameter %vae_weights, "decoder.up.2.upsample.conv.bias" : view<512xf32>
+  kernel.launch @vae_conv3x3_wmma[%pt1, %ct4](%h1, %w1, %c512, %c512, %no, %buf_b, %u2_cw, %u2_cb, %buf_a, %buf_a) : [index, index](index, index, index, index, i1, buffer, view<9x512x512xf32>, view<512xf32>, buffer, buffer)
+
+  // 9. up.1 (512 -> 256 in block.0 with nin_shortcut, then block.1 & block.2 256 -> 256 @ s1) + upsample 2x -> buf_a @ s0
+  //    Input starts in buf_a [p1, 512]
+  %u1b0_n1w = command.parameter %vae_weights, "decoder.up.1.block.0.norm1.weight" : view<512xf32>
+  %u1b0_n1b = command.parameter %vae_weights, "decoder.up.1.block.0.norm1.bias" : view<512xf32>
+  %u1b0_c1w = command.parameter %vae_weights, "decoder.up.1.block.0.conv1.weight" : view<9x256x512xf32>
+  %u1b0_c1b = command.parameter %vae_weights, "decoder.up.1.block.0.conv1.bias" : view<256xf32>
+  %u1b0_n2w = command.parameter %vae_weights, "decoder.up.1.block.0.norm2.weight" : view<256xf32>
+  %u1b0_n2b = command.parameter %vae_weights, "decoder.up.1.block.0.norm2.bias" : view<256xf32>
+  %u1b0_c2w = command.parameter %vae_weights, "decoder.up.1.block.0.conv2.weight" : view<9x256x256xf32>
+  %u1b0_c2b = command.parameter %vae_weights, "decoder.up.1.block.0.conv2.bias" : view<256xf32>
+  %u1b0_scw = command.parameter %vae_weights, "decoder.up.1.block.0.nin_shortcut.weight" : view<256x512xf32>
+  %u1b0_scb = command.parameter %vae_weights, "decoder.up.1.block.0.nin_shortcut.bias" : view<256xf32>
+  command.launch @vae_gn_silu[%p1, %c512, %yes](%buf_a, %partials, %stats, %u1b0_n1w, %u1b0_n1b, %buf_b) : [index, index, i1](buffer, buffer, buffer, view<512xf32>, view<512xf32>, buffer)
+  kernel.launch @vae_conv3x3_wmma[%pt1, %ct2](%h1, %w1, %c512, %c256, %no, %buf_b, %u1b0_c1w, %u1b0_c1b, %buf_c, %buf_c) : [index, index](index, index, index, index, i1, buffer, view<9x256x512xf32>, view<256xf32>, buffer, buffer)
+  command.launch @vae_gn_silu[%p1, %c256, %yes](%buf_c, %partials, %stats, %u1b0_n2w, %u1b0_n2b, %buf_b) : [index, index, i1](buffer, buffer, buffer, view<256xf32>, view<256xf32>, buffer)
+  // Compute nin_shortcut(buf_a) -> buf_c [p1, 256], then conv2(buf_b) + buf_c -> buf_a [p1, 256]
+  kernel.launch @vae_conv1x1_f32[%pt1, %ct4](%p1, %c512, %c256, %no, %buf_a, %u1b0_scw, %u1b0_scb, %buf_c, %buf_c) : [index, index](index, index, index, i1, buffer, view<256x512xf32>, view<256xf32>, buffer, buffer)
+  kernel.launch @vae_conv3x3_wmma[%pt1, %ct2](%h1, %w1, %c256, %c256, %yes, %buf_b, %u1b0_c2w, %u1b0_c2b, %buf_c, %buf_a) : [index, index](index, index, index, index, i1, buffer, view<9x256x256xf32>, view<256xf32>, buffer, buffer)
+
+  // up.1.block.1 (buf_a -> buf_c) and up.1.block.2 (buf_c -> buf_a)
+  %u1b1_n1w = command.parameter %vae_weights, "decoder.up.1.block.1.norm1.weight" : view<256xf32>
+  %u1b1_n1b = command.parameter %vae_weights, "decoder.up.1.block.1.norm1.bias" : view<256xf32>
+  %u1b1_c1w = command.parameter %vae_weights, "decoder.up.1.block.1.conv1.weight" : view<9x256x256xf32>
+  %u1b1_c1b = command.parameter %vae_weights, "decoder.up.1.block.1.conv1.bias" : view<256xf32>
+  %u1b1_n2w = command.parameter %vae_weights, "decoder.up.1.block.1.norm2.weight" : view<256xf32>
+  %u1b1_n2b = command.parameter %vae_weights, "decoder.up.1.block.1.norm2.bias" : view<256xf32>
+  %u1b1_c2w = command.parameter %vae_weights, "decoder.up.1.block.1.conv2.weight" : view<9x256x256xf32>
+  %u1b1_c2b = command.parameter %vae_weights, "decoder.up.1.block.1.conv2.bias" : view<256xf32>
+  command.launch @vae_gn_silu[%p1, %c256, %yes](%buf_a, %partials, %stats, %u1b1_n1w, %u1b1_n1b, %buf_b) : [index, index, i1](buffer, buffer, buffer, view<256xf32>, view<256xf32>, buffer)
+  kernel.launch @vae_conv3x3_wmma[%pt1, %ct2](%h1, %w1, %c256, %c256, %no, %buf_b, %u1b1_c1w, %u1b1_c1b, %buf_c, %buf_c) : [index, index](index, index, index, index, i1, buffer, view<9x256x256xf32>, view<256xf32>, buffer, buffer)
+  command.launch @vae_gn_silu[%p1, %c256, %yes](%buf_c, %partials, %stats, %u1b1_n2w, %u1b1_n2b, %buf_b) : [index, index, i1](buffer, buffer, buffer, view<256xf32>, view<256xf32>, buffer)
+  kernel.launch @vae_conv3x3_wmma[%pt1, %ct2](%h1, %w1, %c256, %c256, %yes, %buf_b, %u1b1_c2w, %u1b1_c2b, %buf_a, %buf_c) : [index, index](index, index, index, index, i1, buffer, view<9x256x256xf32>, view<256xf32>, buffer, buffer)
+
+  %u1b2_n1w = command.parameter %vae_weights, "decoder.up.1.block.2.norm1.weight" : view<256xf32>
+  %u1b2_n1b = command.parameter %vae_weights, "decoder.up.1.block.2.norm1.bias" : view<256xf32>
+  %u1b2_c1w = command.parameter %vae_weights, "decoder.up.1.block.2.conv1.weight" : view<9x256x256xf32>
+  %u1b2_c1b = command.parameter %vae_weights, "decoder.up.1.block.2.conv1.bias" : view<256xf32>
+  %u1b2_n2w = command.parameter %vae_weights, "decoder.up.1.block.2.norm2.weight" : view<256xf32>
+  %u1b2_n2b = command.parameter %vae_weights, "decoder.up.1.block.2.norm2.bias" : view<256xf32>
+  %u1b2_c2w = command.parameter %vae_weights, "decoder.up.1.block.2.conv2.weight" : view<9x256x256xf32>
+  %u1b2_c2b = command.parameter %vae_weights, "decoder.up.1.block.2.conv2.bias" : view<256xf32>
+  command.launch @vae_gn_silu[%p1, %c256, %yes](%buf_c, %partials, %stats, %u1b2_n1w, %u1b2_n1b, %buf_b) : [index, index, i1](buffer, buffer, buffer, view<256xf32>, view<256xf32>, buffer)
+  kernel.launch @vae_conv3x3_wmma[%pt1, %ct2](%h1, %w1, %c256, %c256, %no, %buf_b, %u1b2_c1w, %u1b2_c1b, %buf_a, %buf_a) : [index, index](index, index, index, index, i1, buffer, view<9x256x256xf32>, view<256xf32>, buffer, buffer)
+  command.launch @vae_gn_silu[%p1, %c256, %yes](%buf_a, %partials, %stats, %u1b2_n2w, %u1b2_n2b, %buf_b) : [index, index, i1](buffer, buffer, buffer, view<256xf32>, view<256xf32>, buffer)
+  kernel.launch @vae_conv3x3_wmma[%pt1, %ct2](%h1, %w1, %c256, %c256, %yes, %buf_b, %u1b2_c2w, %u1b2_c2b, %buf_c, %buf_a) : [index, index](index, index, index, index, i1, buffer, view<9x256x256xf32>, view<256xf32>, buffer, buffer)
+
+  // Upsample 2x s1 -> s0 [p0, 256] (NOTE: p0 * 256 * 4 fits ONLY in buf_a! Use a temporary big buffer for upsample -> conv -> buf_a)
+  %u1_tmp = buffer.alloca<global> align(256) %sz_big : buffer
+  %u1_elems = index.mul %p0, %c256 : index
+  %u1_ep = index.add %u1_elems, %c1023 : index
+  %u1_wgs = index.div %u1_ep, %c1024 : index
+  kernel.launch @vae_upsample_2x[%u1_wgs](%h1, %w1, %c256, %buf_a, %u1_tmp) : [index](index, index, index, buffer, buffer)
+  %u1_cw = command.parameter %vae_weights, "decoder.up.1.upsample.conv.weight" : view<9x256x256xf32>
+  %u1_cb = command.parameter %vae_weights, "decoder.up.1.upsample.conv.bias" : view<256xf32>
+  kernel.launch @vae_conv3x3_wmma[%pt0, %ct2](%h, %w, %c256, %c256, %no, %u1_tmp, %u1_cw, %u1_cb, %buf_a, %buf_a) : [index, index](index, index, index, index, i1, buffer, view<9x256x256xf32>, view<256xf32>, buffer, buffer)
+
+  // 10. up.0 (256 -> 128 in block.0 with nin_shortcut, then block.1 & block.2 128 -> 128 @ s0, NO upsample)
+  //     Input in buf_a [p0, 256]; GN+SiLU -> u1_tmp [p0, 256]; conv1 -> buf_c [p0, 128]; GN2+SiLU -> buf_b [p0, 128]; shortcut(buf_a)->buf_c [p0,128]; conv2(buf_b)+buf_c -> buf_a [p0, 128]
+  %u0b0_n1w = command.parameter %vae_weights, "decoder.up.0.block.0.norm1.weight" : view<256xf32>
+  %u0b0_n1b = command.parameter %vae_weights, "decoder.up.0.block.0.norm1.bias" : view<256xf32>
+  %u0b0_c1w = command.parameter %vae_weights, "decoder.up.0.block.0.conv1.weight" : view<9x128x256xf32>
+  %u0b0_c1b = command.parameter %vae_weights, "decoder.up.0.block.0.conv1.bias" : view<128xf32>
+  %u0b0_n2w = command.parameter %vae_weights, "decoder.up.0.block.0.norm2.weight" : view<128xf32>
+  %u0b0_n2b = command.parameter %vae_weights, "decoder.up.0.block.0.norm2.bias" : view<128xf32>
+  %u0b0_c2w = command.parameter %vae_weights, "decoder.up.0.block.0.conv2.weight" : view<9x128x128xf32>
+  %u0b0_c2b = command.parameter %vae_weights, "decoder.up.0.block.0.conv2.bias" : view<128xf32>
+  %u0b0_scw = command.parameter %vae_weights, "decoder.up.0.block.0.nin_shortcut.weight" : view<128x256xf32>
+  %u0b0_scb = command.parameter %vae_weights, "decoder.up.0.block.0.nin_shortcut.bias" : view<128xf32>
+  command.launch @vae_gn_silu[%p0, %c256, %yes](%buf_a, %partials, %stats, %u0b0_n1w, %u0b0_n1b, %u1_tmp) : [index, index, i1](buffer, buffer, buffer, view<256xf32>, view<256xf32>, buffer)
+  kernel.launch @vae_conv3x3_wmma[%pt0, %ct1](%h, %w, %c256, %c128, %no, %u1_tmp, %u0b0_c1w, %u0b0_c1b, %buf_c, %buf_c) : [index, index](index, index, index, index, i1, buffer, view<9x128x256xf32>, view<128xf32>, buffer, buffer)
+  command.launch @vae_gn_silu[%p0, %c128, %yes](%buf_c, %partials, %stats, %u0b0_n2w, %u0b0_n2b, %buf_b) : [index, index, i1](buffer, buffer, buffer, view<128xf32>, view<128xf32>, buffer)
+  kernel.launch @vae_conv1x1_f32[%pt0, %ct2](%p0, %c256, %c128, %no, %buf_a, %u0b0_scw, %u0b0_scb, %buf_c, %buf_c) : [index, index](index, index, index, i1, buffer, view<128x256xf32>, view<128xf32>, buffer, buffer)
+  kernel.launch @vae_conv3x3_wmma[%pt0, %ct1](%h, %w, %c128, %c128, %yes, %buf_b, %u0b0_c2w, %u0b0_c2b, %buf_c, %buf_a) : [index, index](index, index, index, index, i1, buffer, view<9x128x128xf32>, view<128xf32>, buffer, buffer)
+
+  // up.0.block.1 (buf_a -> buf_c) and up.0.block.2 (buf_c -> buf_a)
+  %u0b1_n1w = command.parameter %vae_weights, "decoder.up.0.block.1.norm1.weight" : view<128xf32>
+  %u0b1_n1b = command.parameter %vae_weights, "decoder.up.0.block.1.norm1.bias" : view<128xf32>
+  %u0b1_c1w = command.parameter %vae_weights, "decoder.up.0.block.1.conv1.weight" : view<9x128x128xf32>
+  %u0b1_c1b = command.parameter %vae_weights, "decoder.up.0.block.1.conv1.bias" : view<128xf32>
+  %u0b1_n2w = command.parameter %vae_weights, "decoder.up.0.block.1.norm2.weight" : view<128xf32>
+  %u0b1_n2b = command.parameter %vae_weights, "decoder.up.0.block.1.norm2.bias" : view<128xf32>
+  %u0b1_c2w = command.parameter %vae_weights, "decoder.up.0.block.1.conv2.weight" : view<9x128x128xf32>
+  %u0b1_c2b = command.parameter %vae_weights, "decoder.up.0.block.1.conv2.bias" : view<128xf32>
+  command.launch @vae_gn_silu[%p0, %c128, %yes](%buf_a, %partials, %stats, %u0b1_n1w, %u0b1_n1b, %buf_b) : [index, index, i1](buffer, buffer, buffer, view<128xf32>, view<128xf32>, buffer)
+  kernel.launch @vae_conv3x3_wmma[%pt0, %ct1](%h, %w, %c128, %c128, %no, %buf_b, %u0b1_c1w, %u0b1_c1b, %buf_c, %buf_c) : [index, index](index, index, index, index, i1, buffer, view<9x128x128xf32>, view<128xf32>, buffer, buffer)
+  command.launch @vae_gn_silu[%p0, %c128, %yes](%buf_c, %partials, %stats, %u0b1_n2w, %u0b1_n2b, %buf_b) : [index, index, i1](buffer, buffer, buffer, view<128xf32>, view<128xf32>, buffer)
+  kernel.launch @vae_conv3x3_wmma[%pt0, %ct1](%h, %w, %c128, %c128, %yes, %buf_b, %u0b1_c2w, %u0b1_c2b, %buf_a, %buf_c) : [index, index](index, index, index, index, i1, buffer, view<9x128x128xf32>, view<128xf32>, buffer, buffer)
+
+  %u0b2_n1w = command.parameter %vae_weights, "decoder.up.0.block.2.norm1.weight" : view<128xf32>
+  %u0b2_n1b = command.parameter %vae_weights, "decoder.up.0.block.2.norm1.bias" : view<128xf32>
+  %u0b2_c1w = command.parameter %vae_weights, "decoder.up.0.block.2.conv1.weight" : view<9x128x128xf32>
+  %u0b2_c1b = command.parameter %vae_weights, "decoder.up.0.block.2.conv1.bias" : view<128xf32>
+  %u0b2_n2w = command.parameter %vae_weights, "decoder.up.0.block.2.norm2.weight" : view<128xf32>
+  %u0b2_n2b = command.parameter %vae_weights, "decoder.up.0.block.2.norm2.bias" : view<128xf32>
+  %u0b2_c2w = command.parameter %vae_weights, "decoder.up.0.block.2.conv2.weight" : view<9x128x128xf32>
+  %u0b2_c2b = command.parameter %vae_weights, "decoder.up.0.block.2.conv2.bias" : view<128xf32>
+  command.launch @vae_gn_silu[%p0, %c128, %yes](%buf_c, %partials, %stats, %u0b2_n1w, %u0b2_n1b, %buf_b) : [index, index, i1](buffer, buffer, buffer, view<128xf32>, view<128xf32>, buffer)
+  kernel.launch @vae_conv3x3_wmma[%pt0, %ct1](%h, %w, %c128, %c128, %no, %buf_b, %u0b2_c1w, %u0b2_c1b, %buf_a, %buf_a) : [index, index](index, index, index, index, i1, buffer, view<9x128x128xf32>, view<128xf32>, buffer, buffer)
+  command.launch @vae_gn_silu[%p0, %c128, %yes](%buf_a, %partials, %stats, %u0b2_n2w, %u0b2_n2b, %buf_b) : [index, index, i1](buffer, buffer, buffer, view<128xf32>, view<128xf32>, buffer)
+  kernel.launch @vae_conv3x3_wmma[%pt0, %ct1](%h, %w, %c128, %c128, %yes, %buf_b, %u0b2_c2w, %u0b2_c2b, %buf_c, %buf_a) : [index, index](index, index, index, index, i1, buffer, view<9x128x128xf32>, view<128xf32>, buffer, buffer)
+
+  // 11. norm_out + SiLU -> buf_b [p0, 128] -> fused conv_out (128->3) + RGBA8 -> rgba_out
+  %no_w = command.parameter %vae_weights, "decoder.norm_out.weight" : view<128xf32>
+  %no_b = command.parameter %vae_weights, "decoder.norm_out.bias" : view<128xf32>
+  %co_w = command.parameter %vae_weights, "decoder.conv_out.weight" : view<9x3x128xf32>
+  %co_b = command.parameter %vae_weights, "decoder.conv_out.bias" : view<3xf32>
+  command.launch @vae_gn_silu[%p0, %c128, %yes](%buf_a, %partials, %stats, %no_w, %no_b, %buf_b) : [index, index, i1](buffer, buffer, buffer, view<128xf32>, view<128xf32>, buffer)
+  kernel.launch @vae_conv_out_rgba8(%buf_b, %co_w, %co_b, %rgba_out) : (buffer, view<9x3x128xf32>, view<3xf32>, buffer)
+  command.return
+}
+
+// ============================================================================
+// 9. FLUX.2 VAE Encoder Kernels: RGBA8 -> [-1,1] Conv3x3(3->128), Stride-2 Asym-Pad Downsample WMMA,
+//    and 2x2 Patchify + BN Normalize -> [S_ref, 128] BF16
+// ============================================================================
+kernel.def target(@vae_wave32) @vae_enc_conv_in_rgba8() {
+  %h = config.get @flux3.ref_height : index
+  %w = config.get @flux3.ref_width : index
+  %pixels = index.mul %h, %w : index
+  %c1 = index.constant 1 : index
+  %th = index.constant 128 : index
+  kernel.launch.config workgroups(%pixels, %c1, %c1) workgroup_size(%th, %c1, %c1) : index
+} launch(%rgba_in: buffer, %w_buf: buffer, %b_buf: buffer, %out_buf: buffer) {
+  %h = config.get @flux3.ref_height : index
+  %w = config.get @flux3.ref_width : index
+  %pixels = index.mul %h, %w : index
+  %origin = index.constant 0 : offset
+  %c0 = index.constant 0 : index
+  %c1 = index.constant 1 : index
+  %c2 = index.constant 2 : index
+  %c3 = index.constant 3 : index
+  %c9 = index.constant 9 : index
+
+  %pix_raw = kernel.workgroup.id<x> : index
+  %pix = index.assume %pix_raw [ge(%pix_raw, 0), lt(%pix_raw, %pixels)] : index
+  %co_raw = kernel.workitem.id<x> : index
+  %co = index.assume %co_raw [ge(%co_raw, 0), lt(%co_raw, 128)] : index
+  %py = index.div %pix, %w : index
+  %px = index.rem %pix, %w : index
+
+  %iv = buffer.view %rgba_in[%origin] : buffer -> view<[%pixels]x4xi8>
+  %wv = buffer.view %w_buf[%origin] : buffer -> view<9x128x3xf32>
+  %bv = buffer.view %b_buf[%origin] : buffer -> view<128xf32>
+  %ov = buffer.view %out_buf[%origin] : buffer -> view<[%pixels]x128xf32>
+
+  // Stage 3x3 RGB neighborhood once per WG into 128 B LDS (threads 0..8)
+  %lds_bytes = index.constant 128 : offset
+  %lds = buffer.alloca<workgroup> align(16) %lds_bytes : buffer
+  %patch = buffer.view %lds[%origin] : buffer -> view<9x3xf32>
+
+  %is_tap = index.cmp ult, %co, %c9 : index
+  scf.if %is_tap {
+    %tap = index.assume %co [ge(%co, 0), lt(%co, 9)] : index
+    %ky = index.div %tap, %c3 : index
+    %kx = index.rem %tap, %c3 : index
+    %h_i = index.cast %h : index to i32
+    %w_i = index.cast %w : index to i32
+    %py_i = index.cast %py : index to i32
+    %px_i = index.cast %px : index to i32
+    %ky_i = index.cast %ky : index to i32
+    %kx_i = index.cast %kx : index to i32
+    %o32 = scalar.constant 1 : i32
+    %z32 = scalar.constant 0 : i32
+    %dy = scalar.subi %ky_i, %o32 : i32
+    %dx = scalar.subi %kx_i, %o32 : i32
+    %iy_s = scalar.addi %py_i, %dy : i32
+    %ix_s = scalar.addi %px_i, %dx : i32
+    %y0 = scalar.cmpi sge, %iy_s, %z32 : i32
+    %y1 = scalar.cmpi slt, %iy_s, %h_i : i32
+    %x0 = scalar.cmpi sge, %ix_s, %z32 : i32
+    %x1 = scalar.cmpi slt, %ix_s, %w_i : i32
+    %yok = scalar.andi %y0, %y1 : i1
+    %xok = scalar.andi %x0, %x1 : i1
+    %in_ok = scalar.andi %yok, %xok : i1
+    %z0 = scalar.constant 0.0 : f32
+    %r_v, %g_v, %b_v = scf.if %in_ok -> (f32, f32, f32) {
+      %iy = index.cast %iy_s : i32 to index
+      %ix = index.cast %ix_s : i32 to index
+      %ip_r = index.madd %iy, %w, %ix : index
+      %ip = index.assume %ip_r [ge(%ip_r, 0), lt(%ip_r, %pixels)] : index
+      %rb = view.load %iv[%ip, 0] : view<[%pixels]x4xi8> -> i8
+      %gb = view.load %iv[%ip, 1] : view<[%pixels]x4xi8> -> i8
+      %bb = view.load %iv[%ip, 2] : view<[%pixels]x4xi8> -> i8
+      %ru = scalar.extui %rb : i8 to i32
+      %gu = scalar.extui %gb : i8 to i32
+      %bu = scalar.extui %bb : i8 to i32
+      %rf = scalar.uitofp %ru : i32 to f32
+      %gf = scalar.uitofp %gu : i32 to f32
+      %bf = scalar.uitofp %bu : i32 to f32
+      %scale = scalar.constant 0.00784313725490196 : f32
+      %one = scalar.constant 1.0 : f32
+      %rs = scalar.mulf %rf, %scale : f32
+      %gs = scalar.mulf %gf, %scale : f32
+      %bs = scalar.mulf %bf, %scale : f32
+      %rn = scalar.subf %rs, %one : f32
+      %gn = scalar.subf %gs, %one : f32
+      %bn = scalar.subf %bs, %one : f32
+      scf.yield %rn, %gn, %bn : f32, f32, f32
+    } else {
+      scf.yield %z0, %z0, %z0 : f32, f32, f32
+    }
+    view.store %r_v, %patch[%tap, 0] : f32, view<9x3xf32>
+    view.store %g_v, %patch[%tap, 1] : f32, view<9x3xf32>
+    view.store %b_v, %patch[%tap, 2] : f32, view<9x3xf32>
+  }
+  kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
+
+  %b0 = view.load %bv[%co] : view<128xf32> -> f32
+  %acc = scf.for %tap = [%c0 to %c9 step %c1](%s = %b0 : f32) -> (f32) unroll {
+    %pr = view.load %patch[%tap, 0] : view<9x3xf32> -> f32
+    %pg = view.load %patch[%tap, 1] : view<9x3xf32> -> f32
+    %pb = view.load %patch[%tap, 2] : view<9x3xf32> -> f32
+    %wr = view.load %wv[%tap, %co, 0] : view<9x128x3xf32> -> f32
+    %wg = view.load %wv[%tap, %co, 1] : view<9x128x3xf32> -> f32
+    %wb = view.load %wv[%tap, %co, 2] : view<9x128x3xf32> -> f32
+    %m0 = scalar.mulf %pr, %wr : f32
+    %m1 = scalar.mulf %pg, %wg : f32
+    %m2 = scalar.mulf %pb, %wb : f32
+    %a0 = scalar.addf %s, %m0 : f32
+    %a1 = scalar.addf %a0, %m1 : f32
+    %a2 = scalar.addf %a1, %m2 : f32
+    scf.yield %a2 : f32
+  }
+  view.store %acc, %ov[%pix, %co] : f32, view<[%pixels]x128xf32>
+  kernel.return
+}
+
+// Stride-2 Conv3x3 with asymmetric pad (left=0, right=1, top=0, bottom=1): iy = 2*oy + ky, ix = 2*ox + kx
+// 4-wave 64x128 K32 BF16-WMMA with F32 acc + 32 KiB LDS epilogue; supports arbitrary mul-16 sizes!
+kernel.def target(@vae_wave32) @vae_downsample_conv3x3_wmma(%ptiles: index, %ctiles: index) {
+  %c1 = index.constant 1 : index
+  %th = index.constant 128 : index
+  kernel.launch.config workgroups(%ptiles, %ctiles, %c1) workgroup_size(%th, %c1, %c1) : index
+} launch(%in_h: index, %in_w: index, %cin: index, %cout: index, %in_buf: buffer, %w_buf: buffer, %b_buf: buffer, %out_buf: buffer) {
+  %origin = index.constant 0 : offset
+  %c0 = index.constant 0 : index
+  %c1 = index.constant 1 : index
+  %c2 = index.constant 2 : index
+  %c3 = index.constant 3 : index
+  %c4 = index.constant 4 : index
+  %c8 = index.constant 8 : index
+  %c9 = index.constant 9 : index
+  %c16 = index.constant 16 : index
+  %c32 = index.constant 32 : index
+  %c48 = index.constant 48 : index
+  %c63 = index.constant 63 : index
+  %c64 = index.constant 64 : index
+  %c80 = index.constant 80 : index
+  %c96 = index.constant 96 : index
+  %c112 = index.constant 112 : index
+  %c127 = index.constant 127 : index
+  %c128 = index.constant 128 : index
+
+  %ih_a = index.assume %in_h [ge(%in_h, 16), multiple_of(%in_h, 2)] : index
+  %iw_a = index.assume %in_w [ge(%in_w, 16), multiple_of(%in_w, 2)] : index
+  %cin_a = index.assume %cin [ge(%cin, 32), multiple_of(%cin, 32)] : index
+  %cout_a = index.assume %cout [ge(%cout, 64), multiple_of(%cout, 64)] : index
+  %oh = index.div %ih_a, %c2 : index
+  %ow = index.div %iw_a, %c2 : index
+  %in_pix = index.mul %ih_a, %iw_a : index
+  %out_pix = index.mul %oh, %ow : index
+  %op_p63 = index.add %out_pix, %c63 : index
+  %pt_cnt = index.div %op_p63, %c64 : index
+  %co_p127 = index.add %cout_a, %c127 : index
+  %ct_cnt = index.div %co_p127, %c128 : index
+
+  %pt_raw = kernel.workgroup.id<x> : index
+  %pt = index.assume %pt_raw [ge(%pt_raw, 0), lt(%pt_raw, %pt_cnt)] : index
+  %ct_raw = kernel.workgroup.id<y> : index
+  %ct = index.assume %ct_raw [ge(%ct_raw, 0), lt(%ct_raw, %ct_cnt)] : index
+  %tid_raw = kernel.workitem.id<x> : index
+  %tid = index.assume %tid_raw [ge(%tid_raw, 0), lt(%tid_raw, 128)] : index
+  %wave_raw = kernel.subgroup.id : index
+  %wave = index.assume %wave_raw [ge(%wave_raw, 0), lt(%wave_raw, 4)] : index
+  %lane_raw = kernel.subgroup.lane.id : index
+  %lane = index.assume %lane_raw [ge(%lane_raw, 0), lt(%lane_raw, 32)] : index
+  %lane16 = index.rem %lane, %c16 : index
+
+  %p_base = index.mul %pt, %c64 : index
+  %co_base = index.mul %ct, %c128 : index
+  %wy = index.div %wave, %c2 : index
+  %wx = index.rem %wave, %c2 : index
+  %w_rbase = index.mul %wy, %c32 : index
+  %w_cbase = index.mul %wx, %c64 : index
+  %sm0 = index.add %w_rbase, %c0 : index
+  %sm1 = index.add %w_rbase, %c16 : index
+  %smr0 = index.add %sm0, %lane16 : index
+  %smr1 = index.add %sm1, %lane16 : index
+  %sn0 = index.add %w_cbase, %c0 : index
+  %sn1 = index.add %w_cbase, %c16 : index
+  %sn2 = index.add %w_cbase, %c32 : index
+  %sn3 = index.add %w_cbase, %c48 : index
+  %snr0 = index.add %sn0, %lane16 : index
+  %snr1 = index.add %sn1, %lane16 : index
+  %snr2 = index.add %sn2, %lane16 : index
+  %snr3 = index.add %sn3, %lane16 : index
+
+  %ld_r0 = index.div %tid, %c8 : index
+  %ld_p = index.rem %tid, %c8 : index
+  %ld_c = index.mul %ld_p, %c4 : index
+
+  %lar0 = index.add %ld_r0, %c0 : index
+  %lar1 = index.add %ld_r0, %c16 : index
+  %lar2 = index.add %ld_r0, %c32 : index
+  %lar3 = index.add %ld_r0, %c48 : index
+  %gp0_r = index.add %p_base, %lar0 : index
+  %gp1_r = index.add %p_base, %lar1 : index
+  %gp2_r = index.add %p_base, %lar2 : index
+  %gp3_r = index.add %p_base, %lar3 : index
+  %gp0_ok = index.cmp ult, %gp0_r, %out_pix : index
+  %gp1_ok = index.cmp ult, %gp1_r, %out_pix : index
+  %gp2_ok = index.cmp ult, %gp2_r, %out_pix : index
+  %gp3_ok = index.cmp ult, %gp3_r, %out_pix : index
+  %gp0_s = scf.select %gp0_ok, %gp0_r, %c0 : index
+  %gp1_s = scf.select %gp1_ok, %gp1_r, %c0 : index
+  %gp2_s = scf.select %gp2_ok, %gp2_r, %c0 : index
+  %gp3_s = scf.select %gp3_ok, %gp3_r, %c0 : index
+  %gp0 = index.assume %gp0_s [ge(%gp0_s, 0), lt(%gp0_s, %out_pix)] : index
+  %gp1 = index.assume %gp1_s [ge(%gp1_s, 0), lt(%gp1_s, %out_pix)] : index
+  %gp2 = index.assume %gp2_s [ge(%gp2_s, 0), lt(%gp2_s, %out_pix)] : index
+  %gp3 = index.assume %gp3_s [ge(%gp3_s, 0), lt(%gp3_s, %out_pix)] : index
+
+  %oy0 = index.div %gp0, %ow : index
+  %ox0 = index.rem %gp0, %ow : index
+  %oy1 = index.div %gp1, %ow : index
+  %ox1 = index.rem %gp1, %ow : index
+  %oy2 = index.div %gp2, %ow : index
+  %ox2 = index.rem %gp2, %ow : index
+  %oy3 = index.div %gp3, %ow : index
+  %ox3 = index.rem %gp3, %ow : index
+  %by0 = index.mul %oy0, %c2 : index
+  %bx0 = index.mul %ox0, %c2 : index
+  %by1 = index.mul %oy1, %c2 : index
+  %bx1 = index.mul %ox1, %c2 : index
+  %by2 = index.mul %oy2, %c2 : index
+  %bx2 = index.mul %ox2, %c2 : index
+  %by3 = index.mul %oy3, %c2 : index
+  %bx3 = index.mul %ox3, %c2 : index
+
+  %lbr0 = index.add %ld_r0, %c0 : index
+  %lbr1 = index.add %ld_r0, %c16 : index
+  %lbr2 = index.add %ld_r0, %c32 : index
+  %lbr3 = index.add %ld_r0, %c48 : index
+  %lbr4 = index.add %ld_r0, %c64 : index
+  %lbr5 = index.add %ld_r0, %c80 : index
+  %lbr6 = index.add %ld_r0, %c96 : index
+  %lbr7 = index.add %ld_r0, %c112 : index
+  %gbr0_r = index.add %co_base, %lbr0 : index
+  %gbr1_r = index.add %co_base, %lbr1 : index
+  %gbr2_r = index.add %co_base, %lbr2 : index
+  %gbr3_r = index.add %co_base, %lbr3 : index
+  %gbr4_r = index.add %co_base, %lbr4 : index
+  %gbr5_r = index.add %co_base, %lbr5 : index
+  %gbr6_r = index.add %co_base, %lbr6 : index
+  %gbr7_r = index.add %co_base, %lbr7 : index
+  %gbr0_ok = index.cmp ult, %gbr0_r, %cout_a : index
+  %gbr1_ok = index.cmp ult, %gbr1_r, %cout_a : index
+  %gbr2_ok = index.cmp ult, %gbr2_r, %cout_a : index
+  %gbr3_ok = index.cmp ult, %gbr3_r, %cout_a : index
+  %gbr4_ok = index.cmp ult, %gbr4_r, %cout_a : index
+  %gbr5_ok = index.cmp ult, %gbr5_r, %cout_a : index
+  %gbr6_ok = index.cmp ult, %gbr6_r, %cout_a : index
+  %gbr7_ok = index.cmp ult, %gbr7_r, %cout_a : index
+  %gbr0_s = scf.select %gbr0_ok, %gbr0_r, %c0 : index
+  %gbr1_s = scf.select %gbr1_ok, %gbr1_r, %c0 : index
+  %gbr2_s = scf.select %gbr2_ok, %gbr2_r, %c0 : index
+  %gbr3_s = scf.select %gbr3_ok, %gbr3_r, %c0 : index
+  %gbr4_s = scf.select %gbr4_ok, %gbr4_r, %c0 : index
+  %gbr5_s = scf.select %gbr5_ok, %gbr5_r, %c0 : index
+  %gbr6_s = scf.select %gbr6_ok, %gbr6_r, %c0 : index
+  %gbr7_s = scf.select %gbr7_ok, %gbr7_r, %c0 : index
+  %gbr0 = index.assume %gbr0_s [ge(%gbr0_s, 0), lt(%gbr0_s, %cout_a)] : index
+  %gbr1 = index.assume %gbr1_s [ge(%gbr1_s, 0), lt(%gbr1_s, %cout_a)] : index
+  %gbr2 = index.assume %gbr2_s [ge(%gbr2_s, 0), lt(%gbr2_s, %cout_a)] : index
+  %gbr3 = index.assume %gbr3_s [ge(%gbr3_s, 0), lt(%gbr3_s, %cout_a)] : index
+  %gbr4 = index.assume %gbr4_s [ge(%gbr4_s, 0), lt(%gbr4_s, %cout_a)] : index
+  %gbr5 = index.assume %gbr5_s [ge(%gbr5_s, 0), lt(%gbr5_s, %cout_a)] : index
+  %gbr6 = index.assume %gbr6_s [ge(%gbr6_s, 0), lt(%gbr6_s, %cout_a)] : index
+  %gbr7 = index.assume %gbr7_s [ge(%gbr7_s, 0), lt(%gbr7_s, %cout_a)] : index
+
+  %in_na, %w_na = buffer.assume.noalias %in_buf, %w_buf : buffer, buffer
+  %iv = buffer.view %in_na[%origin] : buffer -> view<[%in_pix]x[%cin_a]xf32>
+  %wv = buffer.view %w_na[%origin] : buffer -> view<9x[%cout_a]x[%cin_a]xf32>
+  %bv = buffer.view %b_buf[%origin] : buffer -> view<[%cout_a]xf32>
+  %ov = buffer.view %out_buf[%origin] : buffer -> view<[%out_pix]x[%cout_a]xf32>
+
+  %lds_bytes = index.constant 32768 : offset
+  %sb_off = index.constant 5120 : offset
+  %lds = buffer.alloca<workgroup> align(16) %lds_bytes : buffer
+  %sa = buffer.view %lds[%origin] : buffer -> view<64x40xbf16>
+  %sb = buffer.view %lds[%sb_off] : buffer -> view<128x40xbf16>
+  %out_lds = buffer.view %lds[%origin] : buffer -> view<64x128xf32>
+
+  %zero = vector.splatf 0.0 : vector<8xf32>
+  %init = vector.fragment<init> %zero shape [%c16, %c16] : vector<8xf32>
+  %z4_b = vector.splatf 0.0 : vector<4xbf16>
+  %cin_m4 = index.sub %cin_a, %c4 : index
+
+  %s00, %s01, %s02, %s03, %s10, %s11, %s12, %s13 = scf.for %tap = [%c0 to %c9 step %c1](%t00 = %init : vector<8xf32>, %t01 = %init : vector<8xf32>, %t02 = %init : vector<8xf32>, %t03 = %init : vector<8xf32>, %t10 = %init : vector<8xf32>, %t11 = %init : vector<8xf32>, %t12 = %init : vector<8xf32>, %t13 = %init : vector<8xf32>) -> (vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>) {
+    %ky = index.div %tap, %c3 : index
+    %kx = index.rem %tap, %c3 : index
+
+    %iy0 = index.add %by0, %ky : index
+    %ix0 = index.add %bx0, %kx : index
+    %y0_ok = index.cmp ult, %iy0, %ih_a : index
+    %x0_ok = index.cmp ult, %ix0, %iw_a : index
+    %ok0 = scalar.andi %y0_ok, %x0_ok : i1
+    %iy0_c = scf.select %ok0, %iy0, %c0 : index
+    %ix0_c = scf.select %ok0, %ix0, %c0 : index
+    %ip0_r = index.madd %iy0_c, %iw_a, %ix0_c : index
+    %ip0 = index.assume %ip0_r [ge(%ip0_r, 0), lt(%ip0_r, %in_pix)] : index
+
+    %iy1 = index.add %by1, %ky : index
+    %ix1 = index.add %bx1, %kx : index
+    %y1_ok = index.cmp ult, %iy1, %ih_a : index
+    %x1_ok = index.cmp ult, %ix1, %iw_a : index
+    %ok1 = scalar.andi %y1_ok, %x1_ok : i1
+    %iy1_c = scf.select %ok1, %iy1, %c0 : index
+    %ix1_c = scf.select %ok1, %ix1, %c0 : index
+    %ip1_r = index.madd %iy1_c, %iw_a, %ix1_c : index
+    %ip1 = index.assume %ip1_r [ge(%ip1_r, 0), lt(%ip1_r, %in_pix)] : index
+
+    %iy2 = index.add %by2, %ky : index
+    %ix2 = index.add %bx2, %kx : index
+    %y2_ok = index.cmp ult, %iy2, %ih_a : index
+    %x2_ok = index.cmp ult, %ix2, %iw_a : index
+    %ok2 = scalar.andi %y2_ok, %x2_ok : i1
+    %iy2_c = scf.select %ok2, %iy2, %c0 : index
+    %ix2_c = scf.select %ok2, %ix2, %c0 : index
+    %ip2_r = index.madd %iy2_c, %iw_a, %ix2_c : index
+    %ip2 = index.assume %ip2_r [ge(%ip2_r, 0), lt(%ip2_r, %in_pix)] : index
+
+    %iy3 = index.add %by3, %ky : index
+    %ix3 = index.add %bx3, %kx : index
+    %y3_ok = index.cmp ult, %iy3, %ih_a : index
+    %x3_ok = index.cmp ult, %ix3, %iw_a : index
+    %ok3 = scalar.andi %y3_ok, %x3_ok : i1
+    %iy3_c = scf.select %ok3, %iy3, %c0 : index
+    %ix3_c = scf.select %ok3, %ix3, %c0 : index
+    %ip3_r = index.madd %iy3_c, %iw_a, %ix3_c : index
+    %ip3 = index.assume %ip3_r [ge(%ip3_r, 0), lt(%ip3_r, %in_pix)] : index
+
+    %k00, %k01, %k02, %k03, %k10, %k11, %k12, %k13 = scf.for %k = [%c0 to %cin_a step %c32](%a00 = %t00 : vector<8xf32>, %a01 = %t01 : vector<8xf32>, %a02 = %t02 : vector<8xf32>, %a03 = %t03 : vector<8xf32>, %a10 = %t10 : vector<8xf32>, %a11 = %t11 : vector<8xf32>, %a12 = %t12 : vector<8xf32>, %a13 = %t13 : vector<8xf32>) -> (vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>) {
+      %k_col_r = index.add %k, %ld_c : index
+      %k_col = index.assume %k_col_r [ge(%k_col_r, 0), le(%k_col_r, %cin_m4)] : index
+
+      %ab0 = scf.if %ok0 -> (vector<4xbf16>) {
+        %vf = vector.load %iv[%ip0, %k_col] : view<[%in_pix]x[%cin_a]xf32> -> vector<4xf32>
+        %vb = vector.fptrunc %vf : vector<4xf32> to vector<4xbf16>
+        scf.yield %vb : vector<4xbf16>
+      } else {
+        scf.yield %z4_b : vector<4xbf16>
+      }
+      %ab1 = scf.if %ok1 -> (vector<4xbf16>) {
+        %vf = vector.load %iv[%ip1, %k_col] : view<[%in_pix]x[%cin_a]xf32> -> vector<4xf32>
+        %vb = vector.fptrunc %vf : vector<4xf32> to vector<4xbf16>
+        scf.yield %vb : vector<4xbf16>
+      } else {
+        scf.yield %z4_b : vector<4xbf16>
+      }
+      %ab2 = scf.if %ok2 -> (vector<4xbf16>) {
+        %vf = vector.load %iv[%ip2, %k_col] : view<[%in_pix]x[%cin_a]xf32> -> vector<4xf32>
+        %vb = vector.fptrunc %vf : vector<4xf32> to vector<4xbf16>
+        scf.yield %vb : vector<4xbf16>
+      } else {
+        scf.yield %z4_b : vector<4xbf16>
+      }
+      %ab3 = scf.if %ok3 -> (vector<4xbf16>) {
+        %vf = vector.load %iv[%ip3, %k_col] : view<[%in_pix]x[%cin_a]xf32> -> vector<4xf32>
+        %vb = vector.fptrunc %vf : vector<4xf32> to vector<4xbf16>
+        scf.yield %vb : vector<4xbf16>
+      } else {
+        scf.yield %z4_b : vector<4xbf16>
+      }
+      vector.store %ab0, %sa[%lar0, %ld_c] : vector<4xbf16>, view<64x40xbf16>
+      vector.store %ab1, %sa[%lar1, %ld_c] : vector<4xbf16>, view<64x40xbf16>
+      vector.store %ab2, %sa[%lar2, %ld_c] : vector<4xbf16>, view<64x40xbf16>
+      vector.store %ab3, %sa[%lar3, %ld_c] : vector<4xbf16>, view<64x40xbf16>
+
+      %wf0 = vector.load %wv[%tap, %gbr0, %k_col] : view<9x[%cout_a]x[%cin_a]xf32> -> vector<4xf32>
+      %wf1 = vector.load %wv[%tap, %gbr1, %k_col] : view<9x[%cout_a]x[%cin_a]xf32> -> vector<4xf32>
+      %wf2 = vector.load %wv[%tap, %gbr2, %k_col] : view<9x[%cout_a]x[%cin_a]xf32> -> vector<4xf32>
+      %wf3 = vector.load %wv[%tap, %gbr3, %k_col] : view<9x[%cout_a]x[%cin_a]xf32> -> vector<4xf32>
+      %wf4 = vector.load %wv[%tap, %gbr4, %k_col] : view<9x[%cout_a]x[%cin_a]xf32> -> vector<4xf32>
+      %wf5 = vector.load %wv[%tap, %gbr5, %k_col] : view<9x[%cout_a]x[%cin_a]xf32> -> vector<4xf32>
+      %wf6 = vector.load %wv[%tap, %gbr6, %k_col] : view<9x[%cout_a]x[%cin_a]xf32> -> vector<4xf32>
+      %wf7 = vector.load %wv[%tap, %gbr7, %k_col] : view<9x[%cout_a]x[%cin_a]xf32> -> vector<4xf32>
+      %wb0 = vector.fptrunc %wf0 : vector<4xf32> to vector<4xbf16>
+      %wb1 = vector.fptrunc %wf1 : vector<4xf32> to vector<4xbf16>
+      %wb2 = vector.fptrunc %wf2 : vector<4xf32> to vector<4xbf16>
+      %wb3 = vector.fptrunc %wf3 : vector<4xf32> to vector<4xbf16>
+      %wb4 = vector.fptrunc %wf4 : vector<4xf32> to vector<4xbf16>
+      %wb5 = vector.fptrunc %wf5 : vector<4xf32> to vector<4xbf16>
+      %wb6 = vector.fptrunc %wf6 : vector<4xf32> to vector<4xbf16>
+      %wb7 = vector.fptrunc %wf7 : vector<4xf32> to vector<4xbf16>
+      vector.store %wb0, %sb[%lbr0, %ld_c] : vector<4xbf16>, view<128x40xbf16>
+      vector.store %wb1, %sb[%lbr1, %ld_c] : vector<4xbf16>, view<128x40xbf16>
+      vector.store %wb2, %sb[%lbr2, %ld_c] : vector<4xbf16>, view<128x40xbf16>
+      vector.store %wb3, %sb[%lbr3, %ld_c] : vector<4xbf16>, view<128x40xbf16>
+      vector.store %wb4, %sb[%lbr4, %ld_c] : vector<4xbf16>, view<128x40xbf16>
+      vector.store %wb5, %sb[%lbr5, %ld_c] : vector<4xbf16>, view<128x40xbf16>
+      vector.store %wb6, %sb[%lbr6, %ld_c] : vector<4xbf16>, view<128x40xbf16>
+      vector.store %wb7, %sb[%lbr7, %ld_c] : vector<4xbf16>, view<128x40xbf16>
+      kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
+
+      %av0_0 = vector.load %sa[%smr0, %c0] : view<64x40xbf16> -> vector<16xbf16>
+      %af0_0 = vector.fragment<lhs> %av0_0 shape [%c16, %c16] : vector<16xbf16>
+      %av1_0 = vector.load %sa[%smr1, %c0] : view<64x40xbf16> -> vector<16xbf16>
+      %af1_0 = vector.fragment<lhs> %av1_0 shape [%c16, %c16] : vector<16xbf16>
+      %bv0_0 = vector.load %sb[%snr0, %c0] : view<128x40xbf16> -> vector<16xbf16>
+      %bf0_0 = vector.fragment<rhs> %bv0_0 shape [%c16, %c16] : vector<16xbf16>
+      %m00_0 = vector.mma %af0_0, %bf0_0, %a00 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+      %m10_0 = vector.mma %af1_0, %bf0_0, %a10 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+      %bv1_0 = vector.load %sb[%snr1, %c0] : view<128x40xbf16> -> vector<16xbf16>
+      %bf1_0 = vector.fragment<rhs> %bv1_0 shape [%c16, %c16] : vector<16xbf16>
+      %m01_0 = vector.mma %af0_0, %bf1_0, %a01 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+      %m11_0 = vector.mma %af1_0, %bf1_0, %a11 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+      %bv2_0 = vector.load %sb[%snr2, %c0] : view<128x40xbf16> -> vector<16xbf16>
+      %bf2_0 = vector.fragment<rhs> %bv2_0 shape [%c16, %c16] : vector<16xbf16>
+      %m02_0 = vector.mma %af0_0, %bf2_0, %a02 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+      %m12_0 = vector.mma %af1_0, %bf2_0, %a12 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+      %bv3_0 = vector.load %sb[%snr3, %c0] : view<128x40xbf16> -> vector<16xbf16>
+      %bf3_0 = vector.fragment<rhs> %bv3_0 shape [%c16, %c16] : vector<16xbf16>
+      %m03_0 = vector.mma %af0_0, %bf3_0, %a03 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+      %m13_0 = vector.mma %af1_0, %bf3_0, %a13 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+
+      %av0_1 = vector.load %sa[%smr0, %c16] : view<64x40xbf16> -> vector<16xbf16>
+      %af0_1 = vector.fragment<lhs> %av0_1 shape [%c16, %c16] : vector<16xbf16>
+      %av1_1 = vector.load %sa[%smr1, %c16] : view<64x40xbf16> -> vector<16xbf16>
+      %af1_1 = vector.fragment<lhs> %av1_1 shape [%c16, %c16] : vector<16xbf16>
+      %bv0_1 = vector.load %sb[%snr0, %c16] : view<128x40xbf16> -> vector<16xbf16>
+      %bf0_1 = vector.fragment<rhs> %bv0_1 shape [%c16, %c16] : vector<16xbf16>
+      %m00_1 = vector.mma %af0_1, %bf0_1, %m00_0 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+      %m10_1 = vector.mma %af1_1, %bf0_1, %m10_0 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+      %bv1_1 = vector.load %sb[%snr1, %c16] : view<128x40xbf16> -> vector<16xbf16>
+      %bf1_1 = vector.fragment<rhs> %bv1_1 shape [%c16, %c16] : vector<16xbf16>
+      %m01_1 = vector.mma %af0_1, %bf1_1, %m01_0 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+      %m11_1 = vector.mma %af1_1, %bf1_1, %m11_0 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+      %bv2_1 = vector.load %sb[%snr2, %c16] : view<128x40xbf16> -> vector<16xbf16>
+      %bf2_1 = vector.fragment<rhs> %bv2_1 shape [%c16, %c16] : vector<16xbf16>
+      %m02_1 = vector.mma %af0_1, %bf2_1, %m02_0 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+      %m12_1 = vector.mma %af1_1, %bf2_1, %m12_0 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+      %bv3_1 = vector.load %sb[%snr3, %c16] : view<128x40xbf16> -> vector<16xbf16>
+      %bf3_1 = vector.fragment<rhs> %bv3_1 shape [%c16, %c16] : vector<16xbf16>
+      %m03_1 = vector.mma %af0_1, %bf3_1, %m03_0 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+      %m13_1 = vector.mma %af1_1, %bf3_1, %m13_0 : vector<16xbf16>, vector<16xbf16>, vector<8xf32>
+
+      kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
+      scf.yield %m00_1, %m01_1, %m02_1, %m03_1, %m10_1, %m11_1, %m12_1, %m13_1 : vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>
+    }
+    scf.yield %k00, %k01, %k02, %k03, %k10, %k11, %k12, %k13 : vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>
+  }
+
+  %f00 = vector.fragment<result> %s00 shape [%c16, %c16] : vector<8xf32>
+  %f01 = vector.fragment<result> %s01 shape [%c16, %c16] : vector<8xf32>
+  %f02 = vector.fragment<result> %s02 shape [%c16, %c16] : vector<8xf32>
+  %f03 = vector.fragment<result> %s03 shape [%c16, %c16] : vector<8xf32>
+  %f10 = vector.fragment<result> %s10 shape [%c16, %c16] : vector<8xf32>
+  %f11 = vector.fragment<result> %s11 shape [%c16, %c16] : vector<8xf32>
+  %f12 = vector.fragment<result> %s12 shape [%c16, %c16] : vector<8xf32>
+  %f13 = vector.fragment<result> %s13 shape [%c16, %c16] : vector<8xf32>
+  vector.fragment.store<result> %f00, %out_lds[%sm0, %sn0] shape [%c16, %c16] : vector<8xf32>, view<64x128xf32>
+  vector.fragment.store<result> %f01, %out_lds[%sm0, %sn1] shape [%c16, %c16] : vector<8xf32>, view<64x128xf32>
+  vector.fragment.store<result> %f02, %out_lds[%sm0, %sn2] shape [%c16, %c16] : vector<8xf32>, view<64x128xf32>
+  vector.fragment.store<result> %f03, %out_lds[%sm0, %sn3] shape [%c16, %c16] : vector<8xf32>, view<64x128xf32>
+  vector.fragment.store<result> %f10, %out_lds[%sm1, %sn0] shape [%c16, %c16] : vector<8xf32>, view<64x128xf32>
+  vector.fragment.store<result> %f11, %out_lds[%sm1, %sn1] shape [%c16, %c16] : vector<8xf32>, view<64x128xf32>
+  vector.fragment.store<result> %f12, %out_lds[%sm1, %sn2] shape [%c16, %c16] : vector<8xf32>, view<64x128xf32>
+  vector.fragment.store<result> %f13, %out_lds[%sm1, %sn3] shape [%c16, %c16] : vector<8xf32>, view<64x128xf32>
+  kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
+
+  %ep_r0 = index.div %tid, %c32 : index
+  %ep_cp = index.rem %tid, %c32 : index
+  %ep_c = index.mul %ep_cp, %c4 : index
+  %cout_m4 = index.sub %cout_a, %c4 : index
+  %out_c_r = index.add %co_base, %ep_c : index
+  %out_c_ok = index.cmp ult, %out_c_r, %cout_a : index
+  scf.if %out_c_ok {
+    %out_c = index.assume %out_c_r [ge(%out_c_r, 0), le(%out_c_r, %cout_m4)] : index
+    %bias_v = vector.load %bv[%out_c] : view<[%cout_a]xf32> -> vector<4xf32>
+    scf.for %ri = [%c0 to %c16 step %c1] unroll {
+      %lr = index.madd %ri, %c4, %ep_r0 : index
+      %gp_r = index.add %p_base, %lr : index
+      %gp_ok = index.cmp ult, %gp_r, %out_pix : index
+      scf.if %gp_ok {
+        %gp = index.assume %gp_r [ge(%gp_r, 0), lt(%gp_r, %out_pix)] : index
+        %acc_v = vector.load %out_lds[%lr, %ep_c] : view<64x128xf32> -> vector<4xf32>
+        %sum_v = vector.addf %acc_v, %bias_v : vector<4xf32>
+        vector.store %sum_v, %ov[%gp, %out_c] : vector<4xf32>, view<[%out_pix]x[%cout_a]xf32>
+      }
+    }
+  }
+  kernel.return
+}
+
+// 2x2 Patchify (mode = first 32 channels of 64-ch quant_conv output) + BN Normalize -> [S_ref, 128] BF16
+kernel.def target(@vae_wave32) @vae_enc_patchify_bn_norm() {
+  %h = config.get @flux3.ref_height : index
+  %w = config.get @flux3.ref_width : index
+  %c16 = index.constant 16 : index
+  %hl = index.div %h, %c16 : index
+  %wl = index.div %w, %c16 : index
+  %s_ref = index.mul %hl, %wl : index
+  %c1 = index.constant 1 : index
+  %th = index.constant 128 : index
+  kernel.launch.config workgroups(%s_ref, %c1, %c1) workgroup_size(%th, %c1, %c1) : index
+} launch(%qconv_f32: buffer, %bn_mean: buffer, %bn_inv_std: buffer, %latents_bf16: buffer) {
+  %h = config.get @flux3.ref_height : index
+  %w = config.get @flux3.ref_width : index
+  %c16 = index.constant 16 : index
+  %c8 = index.constant 8 : index
+  %c4 = index.constant 4 : index
+  %c2 = index.constant 2 : index
+  %hl = index.div %h, %c16 : index
+  %wl = index.div %w, %c16 : index
+  %s_ref = index.mul %hl, %wl : index
+  %hv = index.div %h, %c8 : index
+  %wv = index.div %w, %c8 : index
+  %n_vae = index.mul %hv, %wv : index
+  %origin = index.constant 0 : offset
+
+  %tok_raw = kernel.workgroup.id<x> : index
+  %tok = index.assume %tok_raw [ge(%tok_raw, 0), lt(%tok_raw, %s_ref)] : index
+  %ch128_raw = kernel.workitem.id<x> : index
+  %ch128 = index.assume %ch128_raw [ge(%ch128_raw, 0), lt(%ch128_raw, 128)] : index
+
+  %qv = buffer.view %qconv_f32[%origin] : buffer -> view<[%n_vae]x64xf32>
+  %mv = buffer.view %bn_mean[%origin] : buffer -> view<128xf32>
+  %iv = buffer.view %bn_inv_std[%origin] : buffer -> view<128xf32>
+  %ov = buffer.view %latents_bf16[%origin] : buffer -> view<[%s_ref]x128xbf16>
+
+  // ch128 = (c * 2 + py) * 2 + px -> c = ch128 / 4 (0..31 = Gaussian mode!), py = (ch128 % 4) / 2, px = ch128 % 2
+  %c = index.div %ch128, %c4 : index
+  %p2 = index.rem %ch128, %c4 : index
+  %py = index.div %p2, %c2 : index
+  %px = index.rem %p2, %c2 : index
+
+  %yh = index.div %tok, %wl : index
+  %xw = index.rem %tok, %wl : index
+  %y0 = index.mul %yh, %c2 : index
+  %x0 = index.mul %xw, %c2 : index
+  %yy = index.add %y0, %py : index
+  %xx = index.add %x0, %px : index
+  %pix_r = index.madd %yy, %wv, %xx : index
+  %pix = index.assume %pix_r [ge(%pix_r, 0), lt(%pix_r, %n_vae)] : index
+
+  %v = view.load %qv[%pix, %c] : view<[%n_vae]x64xf32> -> f32
+  %m = view.load %mv[%ch128] : view<128xf32> -> f32
+  %inv_s = view.load %iv[%ch128] : view<128xf32> -> f32
+  %vc = scalar.subf %v, %m : f32
+  %vn = scalar.mulf %vc, %inv_s : f32
+  %vb = scalar.fptrunc %vn : f32 to bf16
+  view.store %vb, %ov[%tok, %ch128] : bf16, view<[%s_ref]x128xbf16>
+  kernel.return
+}
+
+// ============================================================================
+// 10. Full FLUX.2 VAE Encoder Command: RGBA8 [ref_h, ref_w, 4] -> BN-normalized 2x2-packed [S_ref, 128] BF16
+//     Consumes vae_encoder_cl.safetensors (prepared via prepare_weights.py --with-encoder).
+// ============================================================================
+command.def public @flux2_vae_encode() launch(%vae_enc_weights: buffer, %rgba_in: buffer, %latents_bf16_out: buffer) {
+  %h = config.get @flux3.ref_height : index
+  %w = config.get @flux3.ref_width : index
+  %c2 = index.constant 2 : index
+  %c4 = index.constant 4 : index
+  %c7 = index.constant 7 : index
+  %c8 = index.constant 8 : index
+  %c63 = index.constant 63 : index
+  %c64 = index.constant 64 : index
+  %c128 = index.constant 128 : index
+  %c256 = index.constant 256 : index
+  %c512 = index.constant 512 : index
+  %yes = scalar.constant true : i1
+  %no = scalar.constant false : i1
+
+  %p0 = index.mul %h, %w : index
+  %p0_p63 = index.add %p0, %c63 : index
+  %pt0 = index.div %p0_p63, %c64 : index
+
+  %h1 = index.div %h, %c2 : index
+  %w1 = index.div %w, %c2 : index
+  %p1 = index.mul %h1, %w1 : index
+  %p1_p63 = index.add %p1, %c63 : index
+  %pt1 = index.div %p1_p63, %c64 : index
+
+  %h2 = index.div %h, %c4 : index
+  %w2 = index.div %w, %c4 : index
+  %p2 = index.mul %h2, %w2 : index
+  %p2_p63 = index.add %p2, %c63 : index
+  %pt2 = index.div %p2_p63, %c64 : index
+
+  %h3 = index.div %h, %c8 : index
+  %w3 = index.div %w, %c8 : index
+  %p3 = index.mul %h3, %w3 : index
+  %p3_p63 = index.add %p3, %c63 : index
+  %pt3 = index.div %p3_p63, %c64 : index
+
+  %ct1 = index.constant 1 : index
+  %ct2 = index.constant 2 : index
+  %ct4 = index.constant 4 : index
+  %ct8 = index.constant 8 : index
+
+  // Peak activation size across all encoder stages is p0 * 128 * 4 = p0 * 512 bytes!
+  %b_512 = index.constant 512 : offset
+  %b_256 = index.constant 256 : offset
+  %b_2048 = index.constant 2048 : offset
+  %sz_act = index.scale %p0, %b_512 : index, offset -> offset
+  %sz_z64 = index.scale %p3, %b_256 : index, offset -> offset
+  %sz_mid512 = index.scale %p3, %b_2048 : index, offset -> offset
+  %sz_part = index.constant 16384 : offset
+  %sz_stat = index.constant 256 : offset
+
+  %partials = buffer.alloca<global> align(256) %sz_part : buffer
+  %stats = buffer.alloca<global> align(256) %sz_stat : buffer
+  %buf_a = buffer.alloca<global> align(256) %sz_act : buffer
+  %buf_b = buffer.alloca<global> align(256) %sz_act : buffer
+  %buf_c = buffer.alloca<global> align(256) %sz_act : buffer
+  %z64_a = buffer.alloca<global> align(256) %sz_z64 : buffer
+  %z64_b = buffer.alloca<global> align(256) %sz_z64 : buffer
+
+  // 1. conv_in (3 -> 128, k=3, pad=1) from RGBA8 -> buf_a [p0, 128]
+  %ec_in_w = command.parameter %vae_enc_weights, "encoder.conv_in.weight" : view<9x128x3xf32>
+  %ec_in_b = command.parameter %vae_enc_weights, "encoder.conv_in.bias" : view<128xf32>
+  kernel.launch @vae_enc_conv_in_rgba8(%rgba_in, %ec_in_w, %ec_in_b, %buf_a) : (buffer, view<9x128x3xf32>, view<128xf32>, buffer)
+
+  // 2. down.0 (128 -> 128, 2 blocks @ s0) + downsample (s0 -> s1) -> buf_c [p1, 128]
+  %d0b0_n1w = command.parameter %vae_enc_weights, "encoder.down.0.block.0.norm1.weight" : view<128xf32>
+  %d0b0_n1b = command.parameter %vae_enc_weights, "encoder.down.0.block.0.norm1.bias" : view<128xf32>
+  %d0b0_c1w = command.parameter %vae_enc_weights, "encoder.down.0.block.0.conv1.weight" : view<9x128x128xf32>
+  %d0b0_c1b = command.parameter %vae_enc_weights, "encoder.down.0.block.0.conv1.bias" : view<128xf32>
+  %d0b0_n2w = command.parameter %vae_enc_weights, "encoder.down.0.block.0.norm2.weight" : view<128xf32>
+  %d0b0_n2b = command.parameter %vae_enc_weights, "encoder.down.0.block.0.norm2.bias" : view<128xf32>
+  %d0b0_c2w = command.parameter %vae_enc_weights, "encoder.down.0.block.0.conv2.weight" : view<9x128x128xf32>
+  %d0b0_c2b = command.parameter %vae_enc_weights, "encoder.down.0.block.0.conv2.bias" : view<128xf32>
+  command.launch @vae_gn_silu[%p0, %c128, %yes](%buf_a, %partials, %stats, %d0b0_n1w, %d0b0_n1b, %buf_b) : [index, index, i1](buffer, buffer, buffer, view<128xf32>, view<128xf32>, buffer)
+  kernel.launch @vae_conv3x3_wmma[%pt0, %ct1](%h, %w, %c128, %c128, %no, %buf_b, %d0b0_c1w, %d0b0_c1b, %buf_c, %buf_c) : [index, index](index, index, index, index, i1, buffer, view<9x128x128xf32>, view<128xf32>, buffer, buffer)
+  command.launch @vae_gn_silu[%p0, %c128, %yes](%buf_c, %partials, %stats, %d0b0_n2w, %d0b0_n2b, %buf_b) : [index, index, i1](buffer, buffer, buffer, view<128xf32>, view<128xf32>, buffer)
+  kernel.launch @vae_conv3x3_wmma[%pt0, %ct1](%h, %w, %c128, %c128, %yes, %buf_b, %d0b0_c2w, %d0b0_c2b, %buf_a, %buf_c) : [index, index](index, index, index, index, i1, buffer, view<9x128x128xf32>, view<128xf32>, buffer, buffer)
+
+  %d0b1_n1w = command.parameter %vae_enc_weights, "encoder.down.0.block.1.norm1.weight" : view<128xf32>
+  %d0b1_n1b = command.parameter %vae_enc_weights, "encoder.down.0.block.1.norm1.bias" : view<128xf32>
+  %d0b1_c1w = command.parameter %vae_enc_weights, "encoder.down.0.block.1.conv1.weight" : view<9x128x128xf32>
+  %d0b1_c1b = command.parameter %vae_enc_weights, "encoder.down.0.block.1.conv1.bias" : view<128xf32>
+  %d0b1_n2w = command.parameter %vae_enc_weights, "encoder.down.0.block.1.norm2.weight" : view<128xf32>
+  %d0b1_n2b = command.parameter %vae_enc_weights, "encoder.down.0.block.1.norm2.bias" : view<128xf32>
+  %d0b1_c2w = command.parameter %vae_enc_weights, "encoder.down.0.block.1.conv2.weight" : view<9x128x128xf32>
+  %d0b1_c2b = command.parameter %vae_enc_weights, "encoder.down.0.block.1.conv2.bias" : view<128xf32>
+  command.launch @vae_gn_silu[%p0, %c128, %yes](%buf_c, %partials, %stats, %d0b1_n1w, %d0b1_n1b, %buf_b) : [index, index, i1](buffer, buffer, buffer, view<128xf32>, view<128xf32>, buffer)
+  kernel.launch @vae_conv3x3_wmma[%pt0, %ct1](%h, %w, %c128, %c128, %no, %buf_b, %d0b1_c1w, %d0b1_c1b, %buf_a, %buf_a) : [index, index](index, index, index, index, i1, buffer, view<9x128x128xf32>, view<128xf32>, buffer, buffer)
+  command.launch @vae_gn_silu[%p0, %c128, %yes](%buf_a, %partials, %stats, %d0b1_n2w, %d0b1_n2b, %buf_b) : [index, index, i1](buffer, buffer, buffer, view<128xf32>, view<128xf32>, buffer)
+  kernel.launch @vae_conv3x3_wmma[%pt0, %ct1](%h, %w, %c128, %c128, %yes, %buf_b, %d0b1_c2w, %d0b1_c2b, %buf_c, %buf_a) : [index, index](index, index, index, index, i1, buffer, view<9x128x128xf32>, view<128xf32>, buffer, buffer)
+
+  %d0_dsw = command.parameter %vae_enc_weights, "encoder.down.0.downsample.conv.weight" : view<9x128x128xf32>
+  %d0_dsb = command.parameter %vae_enc_weights, "encoder.down.0.downsample.conv.bias" : view<128xf32>
+  kernel.launch @vae_downsample_conv3x3_wmma[%pt1, %ct1](%h, %w, %c128, %c128, %buf_a, %d0_dsw, %d0_dsb, %buf_c) : [index, index](index, index, index, index, buffer, view<9x128x128xf32>, view<128xf32>, buffer)
+
+  // 3. down.1 (block.0: 128->256 + nin_shortcut, block.1: 256->256 @ s1) + downsample (s1 -> s2) -> buf_a [p2, 256]
+  %d1b0_n1w = command.parameter %vae_enc_weights, "encoder.down.1.block.0.norm1.weight" : view<128xf32>
+  %d1b0_n1b = command.parameter %vae_enc_weights, "encoder.down.1.block.0.norm1.bias" : view<128xf32>
+  %d1b0_c1w = command.parameter %vae_enc_weights, "encoder.down.1.block.0.conv1.weight" : view<9x256x128xf32>
+  %d1b0_c1b = command.parameter %vae_enc_weights, "encoder.down.1.block.0.conv1.bias" : view<256xf32>
+  %d1b0_n2w = command.parameter %vae_enc_weights, "encoder.down.1.block.0.norm2.weight" : view<256xf32>
+  %d1b0_n2b = command.parameter %vae_enc_weights, "encoder.down.1.block.0.norm2.bias" : view<256xf32>
+  %d1b0_c2w = command.parameter %vae_enc_weights, "encoder.down.1.block.0.conv2.weight" : view<9x256x256xf32>
+  %d1b0_c2b = command.parameter %vae_enc_weights, "encoder.down.1.block.0.conv2.bias" : view<256xf32>
+  %d1b0_scw = command.parameter %vae_enc_weights, "encoder.down.1.block.0.nin_shortcut.weight" : view<256x128xf32>
+  %d1b0_scb = command.parameter %vae_enc_weights, "encoder.down.1.block.0.nin_shortcut.bias" : view<256xf32>
+  command.launch @vae_gn_silu[%p1, %c128, %yes](%buf_c, %partials, %stats, %d1b0_n1w, %d1b0_n1b, %buf_b) : [index, index, i1](buffer, buffer, buffer, view<128xf32>, view<128xf32>, buffer)
+  kernel.launch @vae_conv3x3_wmma[%pt1, %ct2](%h1, %w1, %c128, %c256, %no, %buf_b, %d1b0_c1w, %d1b0_c1b, %buf_a, %buf_a) : [index, index](index, index, index, index, i1, buffer, view<9x256x128xf32>, view<256xf32>, buffer, buffer)
+  command.launch @vae_gn_silu[%p1, %c256, %yes](%buf_a, %partials, %stats, %d1b0_n2w, %d1b0_n2b, %buf_b) : [index, index, i1](buffer, buffer, buffer, view<256xf32>, view<256xf32>, buffer)
+  kernel.launch @vae_conv1x1_f32[%pt1, %ct4](%p1, %c128, %c256, %no, %buf_c, %d1b0_scw, %d1b0_scb, %buf_a, %buf_a) : [index, index](index, index, index, i1, buffer, view<256x128xf32>, view<256xf32>, buffer, buffer)
+  kernel.launch @vae_conv3x3_wmma[%pt1, %ct2](%h1, %w1, %c256, %c256, %yes, %buf_b, %d1b0_c2w, %d1b0_c2b, %buf_a, %buf_c) : [index, index](index, index, index, index, i1, buffer, view<9x256x256xf32>, view<256xf32>, buffer, buffer)
+
+  %d1b1_n1w = command.parameter %vae_enc_weights, "encoder.down.1.block.1.norm1.weight" : view<256xf32>
+  %d1b1_n1b = command.parameter %vae_enc_weights, "encoder.down.1.block.1.norm1.bias" : view<256xf32>
+  %d1b1_c1w = command.parameter %vae_enc_weights, "encoder.down.1.block.1.conv1.weight" : view<9x256x256xf32>
+  %d1b1_c1b = command.parameter %vae_enc_weights, "encoder.down.1.block.1.conv1.bias" : view<256xf32>
+  %d1b1_n2w = command.parameter %vae_enc_weights, "encoder.down.1.block.1.norm2.weight" : view<256xf32>
+  %d1b1_n2b = command.parameter %vae_enc_weights, "encoder.down.1.block.1.norm2.bias" : view<256xf32>
+  %d1b1_c2w = command.parameter %vae_enc_weights, "encoder.down.1.block.1.conv2.weight" : view<9x256x256xf32>
+  %d1b1_c2b = command.parameter %vae_enc_weights, "encoder.down.1.block.1.conv2.bias" : view<256xf32>
+  command.launch @vae_gn_silu[%p1, %c256, %yes](%buf_c, %partials, %stats, %d1b1_n1w, %d1b1_n1b, %buf_b) : [index, index, i1](buffer, buffer, buffer, view<256xf32>, view<256xf32>, buffer)
+  kernel.launch @vae_conv3x3_wmma[%pt1, %ct2](%h1, %w1, %c256, %c256, %no, %buf_b, %d1b1_c1w, %d1b1_c1b, %buf_a, %buf_a) : [index, index](index, index, index, index, i1, buffer, view<9x256x256xf32>, view<256xf32>, buffer, buffer)
+  command.launch @vae_gn_silu[%p1, %c256, %yes](%buf_a, %partials, %stats, %d1b1_n2w, %d1b1_n2b, %buf_b) : [index, index, i1](buffer, buffer, buffer, view<256xf32>, view<256xf32>, buffer)
+  kernel.launch @vae_conv3x3_wmma[%pt1, %ct2](%h1, %w1, %c256, %c256, %yes, %buf_b, %d1b1_c2w, %d1b1_c2b, %buf_c, %buf_a) : [index, index](index, index, index, index, i1, buffer, view<9x256x256xf32>, view<256xf32>, buffer, buffer)
+
+  %d1_dsw = command.parameter %vae_enc_weights, "encoder.down.1.downsample.conv.weight" : view<9x256x256xf32>
+  %d1_dsb = command.parameter %vae_enc_weights, "encoder.down.1.downsample.conv.bias" : view<256xf32>
+  kernel.launch @vae_downsample_conv3x3_wmma[%pt2, %ct2](%h1, %w1, %c256, %c256, %buf_a, %d1_dsw, %d1_dsb, %buf_c) : [index, index](index, index, index, index, buffer, view<9x256x256xf32>, view<256xf32>, buffer)
+
+  // 4. down.2 (block.0: 256->512 + nin_shortcut, block.1: 512->512 @ s2) + downsample (s2 -> s3) -> buf_c [p3, 512]
+  %d2b0_n1w = command.parameter %vae_enc_weights, "encoder.down.2.block.0.norm1.weight" : view<256xf32>
+  %d2b0_n1b = command.parameter %vae_enc_weights, "encoder.down.2.block.0.norm1.bias" : view<256xf32>
+  %d2b0_c1w = command.parameter %vae_enc_weights, "encoder.down.2.block.0.conv1.weight" : view<9x512x256xf32>
+  %d2b0_c1b = command.parameter %vae_enc_weights, "encoder.down.2.block.0.conv1.bias" : view<512xf32>
+  %d2b0_n2w = command.parameter %vae_enc_weights, "encoder.down.2.block.0.norm2.weight" : view<512xf32>
+  %d2b0_n2b = command.parameter %vae_enc_weights, "encoder.down.2.block.0.norm2.bias" : view<512xf32>
+  %d2b0_c2w = command.parameter %vae_enc_weights, "encoder.down.2.block.0.conv2.weight" : view<9x512x512xf32>
+  %d2b0_c2b = command.parameter %vae_enc_weights, "encoder.down.2.block.0.conv2.bias" : view<512xf32>
+  %d2b0_scw = command.parameter %vae_enc_weights, "encoder.down.2.block.0.nin_shortcut.weight" : view<512x256xf32>
+  %d2b0_scb = command.parameter %vae_enc_weights, "encoder.down.2.block.0.nin_shortcut.bias" : view<512xf32>
+  command.launch @vae_gn_silu[%p2, %c256, %yes](%buf_c, %partials, %stats, %d2b0_n1w, %d2b0_n1b, %buf_b) : [index, index, i1](buffer, buffer, buffer, view<256xf32>, view<256xf32>, buffer)
+  kernel.launch @vae_conv3x3_wmma[%pt2, %ct4](%h2, %w2, %c256, %c512, %no, %buf_b, %d2b0_c1w, %d2b0_c1b, %buf_a, %buf_a) : [index, index](index, index, index, index, i1, buffer, view<9x512x256xf32>, view<512xf32>, buffer, buffer)
+  command.launch @vae_gn_silu[%p2, %c512, %yes](%buf_a, %partials, %stats, %d2b0_n2w, %d2b0_n2b, %buf_b) : [index, index, i1](buffer, buffer, buffer, view<512xf32>, view<512xf32>, buffer)
+  kernel.launch @vae_conv1x1_f32[%pt2, %ct8](%p2, %c256, %c512, %no, %buf_c, %d2b0_scw, %d2b0_scb, %buf_a, %buf_a) : [index, index](index, index, index, i1, buffer, view<512x256xf32>, view<512xf32>, buffer, buffer)
+  kernel.launch @vae_conv3x3_wmma[%pt2, %ct4](%h2, %w2, %c512, %c512, %yes, %buf_b, %d2b0_c2w, %d2b0_c2b, %buf_a, %buf_c) : [index, index](index, index, index, index, i1, buffer, view<9x512x512xf32>, view<512xf32>, buffer, buffer)
+
+  %d2b1_n1w = command.parameter %vae_enc_weights, "encoder.down.2.block.1.norm1.weight" : view<512xf32>
+  %d2b1_n1b = command.parameter %vae_enc_weights, "encoder.down.2.block.1.norm1.bias" : view<512xf32>
+  %d2b1_c1w = command.parameter %vae_enc_weights, "encoder.down.2.block.1.conv1.weight" : view<9x512x512xf32>
+  %d2b1_c1b = command.parameter %vae_enc_weights, "encoder.down.2.block.1.conv1.bias" : view<512xf32>
+  %d2b1_n2w = command.parameter %vae_enc_weights, "encoder.down.2.block.1.norm2.weight" : view<512xf32>
+  %d2b1_n2b = command.parameter %vae_enc_weights, "encoder.down.2.block.1.norm2.bias" : view<512xf32>
+  %d2b1_c2w = command.parameter %vae_enc_weights, "encoder.down.2.block.1.conv2.weight" : view<9x512x512xf32>
+  %d2b1_c2b = command.parameter %vae_enc_weights, "encoder.down.2.block.1.conv2.bias" : view<512xf32>
+  command.launch @vae_gn_silu[%p2, %c512, %yes](%buf_c, %partials, %stats, %d2b1_n1w, %d2b1_n1b, %buf_b) : [index, index, i1](buffer, buffer, buffer, view<512xf32>, view<512xf32>, buffer)
+  kernel.launch @vae_conv3x3_wmma[%pt2, %ct4](%h2, %w2, %c512, %c512, %no, %buf_b, %d2b1_c1w, %d2b1_c1b, %buf_a, %buf_a) : [index, index](index, index, index, index, i1, buffer, view<9x512x512xf32>, view<512xf32>, buffer, buffer)
+  command.launch @vae_gn_silu[%p2, %c512, %yes](%buf_a, %partials, %stats, %d2b1_n2w, %d2b1_n2b, %buf_b) : [index, index, i1](buffer, buffer, buffer, view<512xf32>, view<512xf32>, buffer)
+  kernel.launch @vae_conv3x3_wmma[%pt2, %ct4](%h2, %w2, %c512, %c512, %yes, %buf_b, %d2b1_c2w, %d2b1_c2b, %buf_c, %buf_a) : [index, index](index, index, index, index, i1, buffer, view<9x512x512xf32>, view<512xf32>, buffer, buffer)
+
+  %d2_dsw = command.parameter %vae_enc_weights, "encoder.down.2.downsample.conv.weight" : view<9x512x512xf32>
+  %d2_dsb = command.parameter %vae_enc_weights, "encoder.down.2.downsample.conv.bias" : view<512xf32>
+  kernel.launch @vae_downsample_conv3x3_wmma[%pt3, %ct4](%h2, %w2, %c512, %c512, %buf_a, %d2_dsw, %d2_dsb, %buf_c) : [index, index](index, index, index, index, buffer, view<9x512x512xf32>, view<512xf32>, buffer)
+
+  // 5. down.3 (512 -> 512, 2 blocks @ s3, NO downsample) -> buf_c [p3, 512]
+  %d3b0_n1w = command.parameter %vae_enc_weights, "encoder.down.3.block.0.norm1.weight" : view<512xf32>
+  %d3b0_n1b = command.parameter %vae_enc_weights, "encoder.down.3.block.0.norm1.bias" : view<512xf32>
+  %d3b0_c1w = command.parameter %vae_enc_weights, "encoder.down.3.block.0.conv1.weight" : view<9x512x512xf32>
+  %d3b0_c1b = command.parameter %vae_enc_weights, "encoder.down.3.block.0.conv1.bias" : view<512xf32>
+  %d3b0_n2w = command.parameter %vae_enc_weights, "encoder.down.3.block.0.norm2.weight" : view<512xf32>
+  %d3b0_n2b = command.parameter %vae_enc_weights, "encoder.down.3.block.0.norm2.bias" : view<512xf32>
+  %d3b0_c2w = command.parameter %vae_enc_weights, "encoder.down.3.block.0.conv2.weight" : view<9x512x512xf32>
+  %d3b0_c2b = command.parameter %vae_enc_weights, "encoder.down.3.block.0.conv2.bias" : view<512xf32>
+  command.launch @vae_gn_silu[%p3, %c512, %yes](%buf_c, %partials, %stats, %d3b0_n1w, %d3b0_n1b, %buf_b) : [index, index, i1](buffer, buffer, buffer, view<512xf32>, view<512xf32>, buffer)
+  kernel.launch @vae_conv3x3_wmma[%pt3, %ct4](%h3, %w3, %c512, %c512, %no, %buf_b, %d3b0_c1w, %d3b0_c1b, %buf_a, %buf_a) : [index, index](index, index, index, index, i1, buffer, view<9x512x512xf32>, view<512xf32>, buffer, buffer)
+  command.launch @vae_gn_silu[%p3, %c512, %yes](%buf_a, %partials, %stats, %d3b0_n2w, %d3b0_n2b, %buf_b) : [index, index, i1](buffer, buffer, buffer, view<512xf32>, view<512xf32>, buffer)
+  kernel.launch @vae_conv3x3_wmma[%pt3, %ct4](%h3, %w3, %c512, %c512, %yes, %buf_b, %d3b0_c2w, %d3b0_c2b, %buf_c, %buf_a) : [index, index](index, index, index, index, i1, buffer, view<9x512x512xf32>, view<512xf32>, buffer, buffer)
+
+  %d3b1_n1w = command.parameter %vae_enc_weights, "encoder.down.3.block.1.norm1.weight" : view<512xf32>
+  %d3b1_n1b = command.parameter %vae_enc_weights, "encoder.down.3.block.1.norm1.bias" : view<512xf32>
+  %d3b1_c1w = command.parameter %vae_enc_weights, "encoder.down.3.block.1.conv1.weight" : view<9x512x512xf32>
+  %d3b1_c1b = command.parameter %vae_enc_weights, "encoder.down.3.block.1.conv1.bias" : view<512xf32>
+  %d3b1_n2w = command.parameter %vae_enc_weights, "encoder.down.3.block.1.norm2.weight" : view<512xf32>
+  %d3b1_n2b = command.parameter %vae_enc_weights, "encoder.down.3.block.1.norm2.bias" : view<512xf32>
+  %d3b1_c2w = command.parameter %vae_enc_weights, "encoder.down.3.block.1.conv2.weight" : view<9x512x512xf32>
+  %d3b1_c2b = command.parameter %vae_enc_weights, "encoder.down.3.block.1.conv2.bias" : view<512xf32>
+  command.launch @vae_gn_silu[%p3, %c512, %yes](%buf_a, %partials, %stats, %d3b1_n1w, %d3b1_n1b, %buf_b) : [index, index, i1](buffer, buffer, buffer, view<512xf32>, view<512xf32>, buffer)
+  kernel.launch @vae_conv3x3_wmma[%pt3, %ct4](%h3, %w3, %c512, %c512, %no, %buf_b, %d3b1_c1w, %d3b1_c1b, %buf_c, %buf_c) : [index, index](index, index, index, index, i1, buffer, view<9x512x512xf32>, view<512xf32>, buffer, buffer)
+  command.launch @vae_gn_silu[%p3, %c512, %yes](%buf_c, %partials, %stats, %d3b1_n2w, %d3b1_n2b, %buf_b) : [index, index, i1](buffer, buffer, buffer, view<512xf32>, view<512xf32>, buffer)
+  kernel.launch @vae_conv3x3_wmma[%pt3, %ct4](%h3, %w3, %c512, %c512, %yes, %buf_b, %d3b1_c2w, %d3b1_c2b, %buf_a, %buf_c) : [index, index](index, index, index, index, i1, buffer, view<9x512x512xf32>, view<512xf32>, buffer, buffer)
+
+  // 6. mid.block_1 (buf_c -> buf_a), mid.attn_1 (buf_a -> buf_c), mid.block_2 (buf_c -> buf_a)
+  %em1_n1w = command.parameter %vae_enc_weights, "encoder.mid.block_1.norm1.weight" : view<512xf32>
+  %em1_n1b = command.parameter %vae_enc_weights, "encoder.mid.block_1.norm1.bias" : view<512xf32>
+  %em1_c1w = command.parameter %vae_enc_weights, "encoder.mid.block_1.conv1.weight" : view<9x512x512xf32>
+  %em1_c1b = command.parameter %vae_enc_weights, "encoder.mid.block_1.conv1.bias" : view<512xf32>
+  %em1_n2w = command.parameter %vae_enc_weights, "encoder.mid.block_1.norm2.weight" : view<512xf32>
+  %em1_n2b = command.parameter %vae_enc_weights, "encoder.mid.block_1.norm2.bias" : view<512xf32>
+  %em1_c2w = command.parameter %vae_enc_weights, "encoder.mid.block_1.conv2.weight" : view<9x512x512xf32>
+  %em1_c2b = command.parameter %vae_enc_weights, "encoder.mid.block_1.conv2.bias" : view<512xf32>
+  command.launch @vae_gn_silu[%p3, %c512, %yes](%buf_c, %partials, %stats, %em1_n1w, %em1_n1b, %buf_b) : [index, index, i1](buffer, buffer, buffer, view<512xf32>, view<512xf32>, buffer)
+  kernel.launch @vae_conv3x3_wmma[%pt3, %ct4](%h3, %w3, %c512, %c512, %no, %buf_b, %em1_c1w, %em1_c1b, %buf_a, %buf_a) : [index, index](index, index, index, index, i1, buffer, view<9x512x512xf32>, view<512xf32>, buffer, buffer)
+  command.launch @vae_gn_silu[%p3, %c512, %yes](%buf_a, %partials, %stats, %em1_n2w, %em1_n2b, %buf_b) : [index, index, i1](buffer, buffer, buffer, view<512xf32>, view<512xf32>, buffer)
+  kernel.launch @vae_conv3x3_wmma[%pt3, %ct4](%h3, %w3, %c512, %c512, %yes, %buf_b, %em1_c2w, %em1_c2b, %buf_c, %buf_a) : [index, index](index, index, index, index, i1, buffer, view<9x512x512xf32>, view<512xf32>, buffer, buffer)
+
+  %ema_nw = command.parameter %vae_enc_weights, "encoder.mid.attn_1.norm.weight" : view<512xf32>
+  %ema_nb = command.parameter %vae_enc_weights, "encoder.mid.attn_1.norm.bias" : view<512xf32>
+  %ema_qw = command.parameter %vae_enc_weights, "encoder.mid.attn_1.q.weight" : view<512x512xf32>
+  %ema_qb = command.parameter %vae_enc_weights, "encoder.mid.attn_1.q.bias" : view<512xf32>
+  %ema_kw = command.parameter %vae_enc_weights, "encoder.mid.attn_1.k.weight" : view<512x512xf32>
+  %ema_kb = command.parameter %vae_enc_weights, "encoder.mid.attn_1.k.bias" : view<512xf32>
+  %ema_vw = command.parameter %vae_enc_weights, "encoder.mid.attn_1.v.weight" : view<512x512xf32>
+  %ema_vb = command.parameter %vae_enc_weights, "encoder.mid.attn_1.v.bias" : view<512xf32>
+  %ema_ow = command.parameter %vae_enc_weights, "encoder.mid.attn_1.proj_out.weight" : view<512x512xf32>
+  %ema_ob = command.parameter %vae_enc_weights, "encoder.mid.attn_1.proj_out.bias" : view<512xf32>
+  %emq = buffer.alloca<global> align(256) %sz_mid512 : buffer
+  %emk = buffer.alloca<global> align(256) %sz_mid512 : buffer
+  %emv = buffer.alloca<global> align(256) %sz_mid512 : buffer
+  command.launch @vae_gn_silu[%p3, %c512, %no](%buf_a, %partials, %stats, %ema_nw, %ema_nb, %buf_b) : [index, index, i1](buffer, buffer, buffer, view<512xf32>, view<512xf32>, buffer)
+  kernel.launch @vae_conv1x1_f32[%pt3, %ct8](%p3, %c512, %c512, %no, %buf_b, %ema_qw, %ema_qb, %emq, %emq) : [index, index](index, index, index, i1, buffer, view<512x512xf32>, view<512xf32>, buffer, buffer)
+  kernel.launch @vae_conv1x1_f32[%pt3, %ct8](%p3, %c512, %c512, %no, %buf_b, %ema_kw, %ema_kb, %emk, %emk) : [index, index](index, index, index, i1, buffer, view<512x512xf32>, view<512xf32>, buffer, buffer)
+  kernel.launch @vae_conv1x1_f32[%pt3, %ct8](%p3, %c512, %c512, %no, %buf_b, %ema_vw, %ema_vb, %emv, %emv) : [index, index](index, index, index, i1, buffer, view<512x512xf32>, view<512xf32>, buffer, buffer)
+  %p3_p7 = index.add %p3, %c7 : index
+  %eq_wgs = index.div %p3_p7, %c8 : index
+  kernel.launch @vae_mid_attn_f32[%eq_wgs](%p3, %emq, %emk, %emv, %buf_b) : [index](index, buffer, buffer, buffer, buffer)
+  kernel.launch @vae_conv1x1_f32[%pt3, %ct8](%p3, %c512, %c512, %yes, %buf_b, %ema_ow, %ema_ob, %buf_a, %buf_c) : [index, index](index, index, index, i1, buffer, view<512x512xf32>, view<512xf32>, buffer, buffer)
+
+  %em2_n1w = command.parameter %vae_enc_weights, "encoder.mid.block_2.norm1.weight" : view<512xf32>
+  %em2_n1b = command.parameter %vae_enc_weights, "encoder.mid.block_2.norm1.bias" : view<512xf32>
+  %em2_c1w = command.parameter %vae_enc_weights, "encoder.mid.block_2.conv1.weight" : view<9x512x512xf32>
+  %em2_c1b = command.parameter %vae_enc_weights, "encoder.mid.block_2.conv1.bias" : view<512xf32>
+  %em2_n2w = command.parameter %vae_enc_weights, "encoder.mid.block_2.norm2.weight" : view<512xf32>
+  %em2_n2b = command.parameter %vae_enc_weights, "encoder.mid.block_2.norm2.bias" : view<512xf32>
+  %em2_c2w = command.parameter %vae_enc_weights, "encoder.mid.block_2.conv2.weight" : view<9x512x512xf32>
+  %em2_c2b = command.parameter %vae_enc_weights, "encoder.mid.block_2.conv2.bias" : view<512xf32>
+  command.launch @vae_gn_silu[%p3, %c512, %yes](%buf_c, %partials, %stats, %em2_n1w, %em2_n1b, %buf_b) : [index, index, i1](buffer, buffer, buffer, view<512xf32>, view<512xf32>, buffer)
+  kernel.launch @vae_conv3x3_wmma[%pt3, %ct4](%h3, %w3, %c512, %c512, %no, %buf_b, %em2_c1w, %em2_c1b, %buf_a, %buf_a) : [index, index](index, index, index, index, i1, buffer, view<9x512x512xf32>, view<512xf32>, buffer, buffer)
+  command.launch @vae_gn_silu[%p3, %c512, %yes](%buf_a, %partials, %stats, %em2_n2w, %em2_n2b, %buf_b) : [index, index, i1](buffer, buffer, buffer, view<512xf32>, view<512xf32>, buffer)
+  kernel.launch @vae_conv3x3_wmma[%pt3, %ct4](%h3, %w3, %c512, %c512, %yes, %buf_b, %em2_c2w, %em2_c2b, %buf_c, %buf_a) : [index, index](index, index, index, index, i1, buffer, view<9x512x512xf32>, view<512xf32>, buffer, buffer)
+
+  // 7. norm_out + SiLU -> conv_out (512 -> 64, k=3) -> quant_conv (64 -> 64, k=1) -> patchify(mode[:32]) + BN norm -> BF16
+  %eno_w = command.parameter %vae_enc_weights, "encoder.norm_out.weight" : view<512xf32>
+  %eno_b = command.parameter %vae_enc_weights, "encoder.norm_out.bias" : view<512xf32>
+  %eco_w = command.parameter %vae_enc_weights, "encoder.conv_out.weight" : view<9x64x512xf32>
+  %eco_b = command.parameter %vae_enc_weights, "encoder.conv_out.bias" : view<64xf32>
+  %eqc_w = command.parameter %vae_enc_weights, "encoder.quant_conv.weight" : view<64x64xf32>
+  %eqc_b = command.parameter %vae_enc_weights, "encoder.quant_conv.bias" : view<64xf32>
+  %ebn_m = command.parameter %vae_enc_weights, "bn.running_mean" : view<128xf32>
+  %ebn_is = command.parameter %vae_enc_weights, "bn.running_inv_std" : view<128xf32>
+
+  command.launch @vae_gn_silu[%p3, %c512, %yes](%buf_a, %partials, %stats, %eno_w, %eno_b, %buf_b) : [index, index, i1](buffer, buffer, buffer, view<512xf32>, view<512xf32>, buffer)
+  kernel.launch @vae_conv3x3_wmma[%pt3, %ct1](%h3, %w3, %c512, %c64, %no, %buf_b, %eco_w, %eco_b, %z64_a, %z64_a) : [index, index](index, index, index, index, i1, buffer, view<9x64x512xf32>, view<64xf32>, buffer, buffer)
+  kernel.launch @vae_conv1x1_f32[%pt3, %ct1](%p3, %c64, %c64, %no, %z64_a, %eqc_w, %eqc_b, %z64_b, %z64_b) : [index, index](index, index, index, i1, buffer, view<64x64xf32>, view<64xf32>, buffer, buffer)
+  kernel.launch @vae_enc_patchify_bn_norm(%z64_b, %ebn_m, %ebn_is, %latents_bf16_out) : (buffer, view<128xf32>, view<128xf32>, buffer)
+  command.return
+}

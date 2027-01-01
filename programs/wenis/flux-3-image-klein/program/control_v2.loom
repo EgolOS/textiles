@@ -1,0 +1,401 @@
+// FLUX.3 Image Klein image ABI v2 control: per-request steps, multi-ref validation, dynamic T2I/I2I dispatch, execute_4.
+type.decl import("hal", "buffer") @HalBuffer
+
+func.decl import("input") @encode(%text: buffer, %flags: i32, %capacity: i64) -> (buffer, i64)
+func.decl import("input") @require(%condition: i32, %diagnostic: buffer)
+func.decl import("prepare") @stage(%root: buffer, %tag: i64) -> (i32)
+func.decl import("prepare") @config_i64(%stage: i32, %key: buffer, %value: i64)
+func.decl import("prepare") @workspace_limit(%stage: i32, %byte_length: i64)
+func.decl import("runner") @execute_4(%stage: i32, %request: ptr<@HalBuffer>, %ref_images: ptr<@HalBuffer>, %rgba: ptr<@HalBuffer>, %workspace: ptr<@HalBuffer>) -> (i64)
+func.decl import("runner") @feedback(%slot: i32, %source: ptr<@HalBuffer>, %offset: i64, %length: i64) -> (i64)
+
+// Request payload layout (after Loom's 16-byte [offset, length] range prefix):
+//   byte  0.. 7: seed (i64)
+//   byte  8..15: height (i64)
+//   byte 16..23: width (i64)
+//   byte 24..31: real_len (i64)
+//   byte 32..39: padded_len (i64)
+//   byte 40..47: reserved (0; checked != -1 by retain kernels)
+//   byte 48..48+4*padded_len-1: token_ids ([padded_len]xi32)
+//   byte 48+4*padded_len..+40: v2 trailer [steps, ref_count, ref_height, ref_width, ref_tokens] (5 x i64)
+func.def public @prepare_request_v2(%state: buffer, %height: i64, %width: i64, %prompt: buffer, %seed: i64, %loras: buffer, %steps: i64, %ref_meta: buffer) -> (buffer, i64, i64) {
+  %origin = index.constant 0 : offset
+  %sv = buffer.view %state[%origin] : buffer -> view<5xi64>
+  %txt_cap = view.load %sv[0] : view<5xi64> -> i64
+  %def_steps = view.load %sv[4] : view<5xi64> -> i64
+
+  // 1. Validate output geometry: 128..2048, multiples of 16
+  %zero64 = scalar.constant 0 : i64
+  %one64 = scalar.constant 1 : i64
+  %min_dim = scalar.constant 128 : i64
+  %max_dim = scalar.constant 2048 : i64
+  %c16 = scalar.constant 16 : i64
+  %h_ge = scalar.cmpi uge, %height, %min_dim : i64
+  %h_le = scalar.cmpi ule, %height, %max_dim : i64
+  %h_rem = scalar.remui %height, %c16 : i64
+  %h_mul = scalar.cmpi eq, %h_rem, %zero64 : i64
+  %h_ok0 = scalar.andi %h_ge, %h_le : i1
+  %h_ok = scalar.andi %h_ok0, %h_mul : i1
+
+  %w_ge = scalar.cmpi uge, %width, %min_dim : i64
+  %w_le = scalar.cmpi ule, %width, %max_dim : i64
+  %w_rem = scalar.remui %width, %c16 : i64
+  %w_mul = scalar.cmpi eq, %w_rem, %zero64 : i64
+  %w_ok0 = scalar.andi %w_ge, %w_le : i1
+  %w_ok = scalar.andi %w_ok0, %w_mul : i1
+  %hw_ok = scalar.andi %h_ok, %w_ok : i1
+  %hw_ok32 = scalar.extui %hw_ok : i1 to i32
+  %shape_err = buffer.constant utf8("flux-3-image-klein requires width and height in 128..2048 (multiples of 16)") : buffer
+  func.call @require(%hw_ok32, %shape_err) : (i32, buffer)
+
+  // 2. Validate per-request steps (0 = default, else 1..50)
+  %is_def_s = scalar.cmpi eq, %steps, %zero64 : i64
+  %eff_steps = scf.select %is_def_s, %def_steps, %steps : i64
+  %max_steps = scalar.constant 50 : i64
+  %s_ge = scalar.cmpi sge, %eff_steps, %one64 : i64
+  %s_le = scalar.cmpi sle, %eff_steps, %max_steps : i64
+  %s_ok = scalar.andi %s_ge, %s_le : i1
+  %s_ok32 = scalar.extui %s_ok : i1 to i32
+  %steps_err = buffer.constant utf8("flux-3-image-klein requires steps in 1..50") : buffer
+  func.call @require(%s_ok32, %steps_err) : (i32, buffer)
+
+  // 3. Validate loras ABI hook
+  %lora_len = buffer.length %loras
+  %no_loras = index.cmp eq, %lora_len, %origin : offset
+  %no_loras32 = scalar.extui %no_loras : i1 to i32
+  %lora_err = buffer.constant utf8("flux-3-image-klein has no registered LoRA adapters") : buffer
+  func.call @require(%no_loras32, %lora_err) : (i32, buffer)
+
+  // 4. Validate reference image metadata (0..16 refs, each 24B: u32 w, u32 h, u64 off, u64 len)
+  %rm_bytes = buffer.length %ref_meta
+  %rm_len64 = index.cast %rm_bytes : offset to i64
+  %c24 = scalar.constant 24 : i64
+  %rm_rem = scalar.remui %rm_len64, %c24 : i64
+  %rm_div_ok = scalar.cmpi eq, %rm_rem, %zero64 : i64
+  %ref_count = scalar.divui %rm_len64, %c24 : i64
+  %max_refs = scalar.constant 16 : i64
+  %rc_ok = scalar.cmpi ule, %ref_count, %max_refs : i64
+  %rm_hdr_ok = scalar.andi %rm_div_ok, %rc_ok : i1
+  %rm_hdr_ok32 = scalar.extui %rm_hdr_ok : i1 to i32
+  %ref_err = buffer.constant utf8("flux-3-image-klein supports 0..16 reference images with matching 128..2048 mul-16 dimensions (<=16384 ref tokens)") : buffer
+  func.call @require(%rm_hdr_ok32, %ref_err) : (i32, buffer)
+
+  %has_refs = scalar.cmpi ugt, %ref_count, %zero64 : i64
+  %ref_h, %ref_w, %ref_tokens = scf.if %has_refs -> (i64, i64, i64) {
+    %r0_wh = buffer.view %ref_meta[%origin] : buffer -> view<2xi32>
+    %rw32 = view.load %r0_wh[0] : view<2xi32> -> i32
+    %rh32 = view.load %r0_wh[1] : view<2xi32> -> i32
+    %rw0 = scalar.extui %rw32 : i32 to i64
+    %rh0 = scalar.extui %rh32 : i32 to i64
+
+    %rh_ge = scalar.cmpi uge, %rh0, %min_dim : i64
+    %rh_le = scalar.cmpi ule, %rh0, %max_dim : i64
+    %rh_rem = scalar.remui %rh0, %c16 : i64
+    %rh_mul = scalar.cmpi eq, %rh_rem, %zero64 : i64
+    %rh_ok0 = scalar.andi %rh_ge, %rh_le : i1
+    %rh_ok = scalar.andi %rh_ok0, %rh_mul : i1
+
+    %rw_ge = scalar.cmpi uge, %rw0, %min_dim : i64
+    %rw_le = scalar.cmpi ule, %rw0, %max_dim : i64
+    %rw_rem = scalar.remui %rw0, %c16 : i64
+    %rw_mul = scalar.cmpi eq, %rw_rem, %zero64 : i64
+    %rw_ok0 = scalar.andi %rw_ge, %rw_le : i1
+    %rw_ok = scalar.andi %rw_ok0, %rw_mul : i1
+    %r0_ok = scalar.andi %rh_ok, %rw_ok : i1
+    %r0_ok32 = scalar.extui %r0_ok : i1 to i32
+    func.call @require(%r0_ok32, %ref_err) : (i32, buffer)
+
+    // Verify all refs match (rh0, rw0) and contiguous byte stride (rh0 * rw0 * 4)
+    %c4_64 = scalar.constant 4 : i64
+    %r_px = scalar.muli %rh0, %rw0 : i64
+    %r_stride = scalar.muli %r_px, %c4_64 : i64
+    %rc_b = scalar.assume %ref_count [range(%ref_count, 1, 16)] : i64
+    %rc_idx = index.cast %rc_b : i64 to index
+    %i0 = index.constant 0 : index
+    %i1 = index.constant 1 : index
+    %o24 = index.constant 24 : offset
+    %o8 = index.constant 8 : offset
+    scf.for %ri = [%i0 to %rc_idx step %i1] {
+      %roff = index.scale %ri, %o24 : index, offset -> offset
+      %whv = buffer.view %ref_meta[%roff] : buffer -> view<2xi32>
+      %wi32 = view.load %whv[0] : view<2xi32> -> i32
+      %hi32 = view.load %whv[1] : view<2xi32> -> i32
+      %wi = scalar.extui %wi32 : i32 to i64
+      %hi = scalar.extui %hi32 : i32 to i64
+      %eqw = scalar.cmpi eq, %wi, %rw0 : i64
+      %eqh = scalar.cmpi eq, %hi, %rh0 : i64
+      %o_off = index.add %roff, %o8 : offset
+      %olv = buffer.view %ref_meta[%o_off] : buffer -> view<2xi64>
+      %boff = view.load %olv[0] : view<2xi64> -> i64
+      %blen = view.load %olv[1] : view<2xi64> -> i64
+      %ri64 = index.cast %ri : index to i64
+      %exp_off = scalar.muli %ri64, %r_stride : i64
+      %eqo = scalar.cmpi eq, %boff, %exp_off : i64
+      %eql = scalar.cmpi eq, %blen, %r_stride : i64
+      %ok0 = scalar.andi %eqw, %eqh : i1
+      %ok1 = scalar.andi %eqo, %eql : i1
+      %ok = scalar.andi %ok0, %ok1 : i1
+      %ok32 = scalar.extui %ok : i1 to i32
+      func.call @require(%ok32, %ref_err) : (i32, buffer)
+    }
+
+    %rhl = scalar.divui %rh0, %c16 : i64
+    %rwl = scalar.divui %rw0, %c16 : i64
+    %tok_per_ref = scalar.muli %rhl, %rwl : i64
+    %tot_rtok = scalar.muli %ref_count, %tok_per_ref : i64
+    %max_rtok = scalar.constant 16384 : i64
+    %rt_ok = scalar.cmpi ule, %tot_rtok, %max_rtok : i64
+    %rt_ok32 = scalar.extui %rt_ok : i1 to i32
+    func.call @require(%rt_ok32, %ref_err) : (i32, buffer)
+    scf.yield %rh0, %rw0, %tot_rtok : i64, i64, i64
+  } else {
+    %def_ref = scalar.constant 512 : i64
+    scf.yield %def_ref, %def_ref, %zero64 : i64, i64, i64
+  }
+
+  // 5. Tokenize prompt and wrap in Qwen3-VL chat template
+  %c0_32 = scalar.constant 0 : i32
+  %c8_64 = scalar.constant 8 : i64
+  %max_inner = scalar.subi %txt_cap, %c8_64 : i64
+  %enc_bound = scalar.addi %max_inner, %one64 : i64
+  %raw_ids, %inner_cnt = func.call @encode(%prompt, %c0_32, %enc_bound) : (buffer, i32, i64) -> (buffer, i64)
+  %fits = scalar.cmpi ule, %inner_cnt, %max_inner : i64
+  %fits32 = scalar.extui %fits : i1 to i32
+  %tok_err = buffer.constant utf8("prompt exceeds configured text token capacity") : buffer
+  func.call @require(%fits32, %tok_err) : (i32, buffer)
+
+  %real_len = scalar.addi %inner_cnt, %c8_64 : i64
+  %c79 = scalar.constant 79 : i64
+  %c80 = scalar.constant 80 : i64
+  %rl_p79 = scalar.addi %real_len, %c79 : i64
+  %blocks = scalar.divui %rl_p79, %c80 : i64
+  %padded_raw = scalar.muli %blocks, %c80 : i64
+  %cap_blocks = scalar.divui %txt_cap, %c80 : i64
+  %max_padded = scalar.muli %cap_blocks, %c80 : i64
+  %pad_ok = scalar.cmpi ule, %padded_raw, %max_padded : i64
+  %pad_ok32 = scalar.extui %pad_ok : i1 to i32
+  func.call @require(%pad_ok32, %tok_err) : (i32, buffer)
+
+  // Allocate payload: 48B header + 4 * padded_len bytes + 40B v2 trailer
+  %c4_64 = scalar.constant 4 : i64
+  %c88_64 = scalar.constant 88 : i64
+  %tok_bytes64 = scalar.muli %padded_raw, %c4_64 : i64
+  %total_bytes64 = scalar.addi %c88_64, %tok_bytes64 : i64
+  %total_bounded = scalar.assume %total_bytes64 [range(%total_bytes64, 408, 32768)] : i64
+  %total_off = index.cast %total_bounded : i64 to offset
+  %payload = buffer.alloca<private> align(8) %total_off : buffer
+
+  %hdr = buffer.view %payload[%origin] : buffer -> view<6xi64>
+  view.store %seed, %hdr[0] : i64, view<6xi64>
+  view.store %height, %hdr[1] : i64, view<6xi64>
+  view.store %width, %hdr[2] : i64, view<6xi64>
+  view.store %real_len, %hdr[3] : i64, view<6xi64>
+  view.store %padded_raw, %hdr[4] : i64, view<6xi64>
+  view.store %zero64, %hdr[5] : i64, view<6xi64>
+
+  %tok_off = index.constant 48 : offset
+  %b4 = index.constant 4 : offset
+  %c3_off = index.constant 12 : offset
+  %inner_b = scalar.assume %inner_cnt [range(%inner_cnt, 0, 4088)] : i64
+  %inner_idx = index.cast %inner_b : i64 to index
+  %inner_bytes = index.scale %inner_idx, %b4 : index, offset -> offset
+
+  %tok_im_start = scalar.constant 151644 : i32
+  %tok_user = scalar.constant 872 : i32
+  %tok_nl = scalar.constant 198 : i32
+  %tok_im_end = scalar.constant 151645 : i32
+  %tok_asst = scalar.constant 77091 : i32
+  %tok_pad = scalar.constant 151643 : i32
+  %pfx_v = buffer.view %payload[%tok_off] : buffer -> view<3xi32>
+  view.store %tok_im_start, %pfx_v[0] : i32, view<3xi32>
+  view.store %tok_user, %pfx_v[1] : i32, view<3xi32>
+  view.store %tok_nl, %pfx_v[2] : i32, view<3xi32>
+
+  %mid_off = index.add %tok_off, %c3_off : offset
+  buffer.copy %raw_ids[%origin], %payload[%mid_off], %inner_bytes
+
+  %sfx_off = index.add %mid_off, %inner_bytes : offset
+  %sfx_v = buffer.view %payload[%sfx_off] : buffer -> view<5xi32>
+  view.store %tok_im_end, %sfx_v[0] : i32, view<5xi32>
+  view.store %tok_nl, %sfx_v[1] : i32, view<5xi32>
+  view.store %tok_im_start, %sfx_v[2] : i32, view<5xi32>
+  view.store %tok_asst, %sfx_v[3] : i32, view<5xi32>
+  view.store %tok_nl, %sfx_v[4] : i32, view<5xi32>
+
+  %c20_off = index.constant 20 : offset
+  %pad_off = index.add %sfx_off, %c20_off : offset
+  %pad_cnt64 = scalar.subi %padded_raw, %real_len : i64
+  %pad_cnt_b = scalar.assume %pad_cnt64 [range(%pad_cnt64, 0, 4096)] : i64
+  %pad_cnt = index.cast %pad_cnt_b : i64 to index
+  %pad_v = buffer.view %payload[%pad_off] : buffer -> view<[%pad_cnt]xi32>
+  %idx0 = index.constant 0 : index
+  %idx1 = index.constant 1 : index
+  scf.for %p = [%idx0 to %pad_cnt step %idx1] {
+    view.store %tok_pad, %pad_v[%p] : i32, view<[%pad_cnt]xi32>
+  }
+
+  // Write v2 trailer at 48 + 4 * padded_len
+  %tok_b_bounded = scalar.assume %tok_bytes64 [range(%tok_bytes64, 320, 16384)] : i64
+  %tok_b_off = index.cast %tok_b_bounded : i64 to offset
+  %trl_off = index.add %tok_off, %tok_b_off : offset
+  %trl = buffer.view %payload[%trl_off] : buffer -> view<5xi64>
+  view.store %eff_steps, %trl[0] : i64, view<5xi64>
+  view.store %ref_count, %trl[1] : i64, view<5xi64>
+  view.store %ref_h, %trl[2] : i64, view<5xi64>
+  view.store %ref_w, %trl[3] : i64, view<5xi64>
+  view.store %ref_tokens, %trl[4] : i64, view<5xi64>
+
+  // Collision-free 49-bit shape tag: (h/16)<<41 | (w/16)<<33 | (t/80)<<27 | steps<<21 | ref_count<<16 | (rh/16)<<8 | (rw/16)
+  %h16 = scalar.divui %height, %c16 : i64
+  %w16 = scalar.divui %width, %c16 : i64
+  %t80 = scalar.divui %padded_raw, %c80 : i64
+  %rh16 = scalar.divui %ref_h, %c16 : i64
+  %rw16 = scalar.divui %ref_w, %c16 : i64
+  %s41 = scalar.constant 41 : i64
+  %s33 = scalar.constant 33 : i64
+  %s27 = scalar.constant 27 : i64
+  %s21 = scalar.constant 21 : i64
+  %s16 = scalar.constant 16 : i64
+  %s8 = scalar.constant 8 : i64
+  %k0 = scalar.shli %h16, %s41 : i64
+  %k1 = scalar.shli %w16, %s33 : i64
+  %k2 = scalar.shli %t80, %s27 : i64
+  %k3 = scalar.shli %eff_steps, %s21 : i64
+  %k4 = scalar.shli %ref_count, %s16 : i64
+  %k5 = scalar.shli %rh16, %s8 : i64
+  %a0 = scalar.ori %k0, %k1 : i64
+  %a1 = scalar.ori %a0, %k2 : i64
+  %a2 = scalar.ori %a1, %k3 : i64
+  %a3 = scalar.ori %a2, %k4 : i64
+  %a4 = scalar.ori %a3, %k5 : i64
+  %tag = scalar.ori %a4, %rw16 : i64
+  func.return %payload, %one64, %tag : buffer, i64, i64
+}
+
+func.def public @prepare_batch_v2(%state: buffer, %tags: buffer, %ranges: buffer, %payload: buffer) -> (i32, buffer) {
+  %origin = index.constant 0 : offset
+  %rv = buffer.view %ranges[%origin] : buffer -> view<1x2xi64>
+  %first = view.load %rv[0, 0] : view<1x2xi64> -> i64
+  %first_b = scalar.assume %first [range(%first, 0, 9223372036854775807)] : i64
+  %req_off = index.cast %first_b : i64 to offset
+
+  %sv = buffer.view %state[%origin] : buffer -> view<5xi64>
+  %cold_h = view.load %sv[1] : view<5xi64> -> i64
+  %cold_w = view.load %sv[2] : view<5xi64> -> i64
+  %cold_t = view.load %sv[3] : view<5xi64> -> i64
+  %cold_s = view.load %sv[4] : view<5xi64> -> i64
+
+  %hdr = buffer.view %payload[%req_off] : buffer -> view<6xi64>
+  %h = view.load %hdr[1] : view<6xi64> -> i64
+  %w = view.load %hdr[2] : view<6xi64> -> i64
+  %t = view.load %hdr[4] : view<6xi64> -> i64
+
+  %c4_64 = scalar.constant 4 : i64
+  %c48_64 = scalar.constant 48 : i64
+  %tok_bytes = scalar.muli %t, %c4_64 : i64
+  %trl_rel = scalar.addi %c48_64, %tok_bytes : i64
+  %trl_rel_b = scalar.assume %trl_rel [range(%trl_rel, 368, 16432)] : i64
+  %trl_rel_off = index.cast %trl_rel_b : i64 to offset
+  %trl_off = index.add %req_off, %trl_rel_off : offset
+  %trl = buffer.view %payload[%trl_off] : buffer -> view<5xi64>
+  %steps = view.load %trl[0] : view<5xi64> -> i64
+  %ref_count = view.load %trl[1] : view<5xi64> -> i64
+  %ref_h = view.load %trl[2] : view<5xi64> -> i64
+  %ref_w = view.load %trl[3] : view<5xi64> -> i64
+  %ref_tokens = view.load %trl[4] : view<5xi64> -> i64
+
+  %zero64 = scalar.constant 0 : i64
+  %no_refs = scalar.cmpi eq, %ref_count, %zero64 : i64
+  %eq_h = scalar.cmpi eq, %h, %cold_h : i64
+  %eq_w = scalar.cmpi eq, %w, %cold_w : i64
+  %eq_t = scalar.cmpi eq, %t, %cold_t : i64
+  %eq_s = scalar.cmpi eq, %steps, %cold_s : i64
+  %m0 = scalar.andi %eq_h, %eq_w : i1
+  %m1 = scalar.andi %eq_t, %eq_s : i1
+  %m2 = scalar.andi %m0, %m1 : i1
+  %is_cold = scalar.andi %m2, %no_refs : i1
+
+  %c0 = scalar.constant 0 : i32
+  %selected = scf.if %is_cold -> (i32) {
+    scf.yield %c0 : i32
+  } else {
+    %c16 = scalar.constant 16 : i64
+    %c80 = scalar.constant 80 : i64
+    %h16 = scalar.divui %h, %c16 : i64
+    %w16 = scalar.divui %w, %c16 : i64
+    %t80 = scalar.divui %t, %c80 : i64
+    %rh16 = scalar.divui %ref_h, %c16 : i64
+    %rw16 = scalar.divui %ref_w, %c16 : i64
+    %s41 = scalar.constant 41 : i64
+    %s33 = scalar.constant 33 : i64
+    %s27 = scalar.constant 27 : i64
+    %s21 = scalar.constant 21 : i64
+    %s16 = scalar.constant 16 : i64
+    %s8 = scalar.constant 8 : i64
+    %k0 = scalar.shli %h16, %s41 : i64
+    %k1 = scalar.shli %w16, %s33 : i64
+    %k2 = scalar.shli %t80, %s27 : i64
+    %k3 = scalar.shli %steps, %s21 : i64
+    %k4 = scalar.shli %ref_count, %s16 : i64
+    %k5 = scalar.shli %rh16, %s8 : i64
+    %a0 = scalar.ori %k0, %k1 : i64
+    %a1 = scalar.ori %a0, %k2 : i64
+    %a2 = scalar.ori %a1, %k3 : i64
+    %a3 = scalar.ori %a2, %k4 : i64
+    %a4 = scalar.ori %a3, %k5 : i64
+    %tag = scalar.ori %a4, %rw16 : i64
+
+    %ws_limit = scalar.constant 17179869184 : i64
+    %k_h = buffer.constant utf8("flux3.height") : buffer
+    %k_w = buffer.constant utf8("flux3.width") : buffer
+    %k_t = buffer.constant utf8("flux3.txt_len") : buffer
+    %k_s = buffer.constant utf8("flux3.steps") : buffer
+    %stage = scf.if %no_refs -> (i32) {
+      %root_t2i = buffer.constant utf8("generate_image_v2_t2i") : buffer
+      %st = func.call @stage(%root_t2i, %tag) : (buffer, i64) -> (i32)
+      func.call @workspace_limit(%st, %ws_limit) : (i32, i64)
+      func.call @config_i64(%st, %k_h, %h) : (i32, buffer, i64)
+      func.call @config_i64(%st, %k_w, %w) : (i32, buffer, i64)
+      func.call @config_i64(%st, %k_t, %t) : (i32, buffer, i64)
+      func.call @config_i64(%st, %k_s, %steps) : (i32, buffer, i64)
+      scf.yield %st : i32
+    } else {
+      %root_i2i = buffer.constant utf8("generate_image_v2_i2i") : buffer
+      %st = func.call @stage(%root_i2i, %tag) : (buffer, i64) -> (i32)
+      func.call @workspace_limit(%st, %ws_limit) : (i32, i64)
+      func.call @config_i64(%st, %k_h, %h) : (i32, buffer, i64)
+      func.call @config_i64(%st, %k_w, %w) : (i32, buffer, i64)
+      func.call @config_i64(%st, %k_t, %t) : (i32, buffer, i64)
+      func.call @config_i64(%st, %k_s, %steps) : (i32, buffer, i64)
+      %k_rc = buffer.constant utf8("flux3.ref_count") : buffer
+      %k_rh = buffer.constant utf8("flux3.ref_height") : buffer
+      %k_rw = buffer.constant utf8("flux3.ref_width") : buffer
+      %k_rt = buffer.constant utf8("flux3.ref_tokens") : buffer
+      func.call @config_i64(%st, %k_rc, %ref_count) : (i32, buffer, i64)
+      func.call @config_i64(%st, %k_rh, %ref_h) : (i32, buffer, i64)
+      func.call @config_i64(%st, %k_rw, %ref_w) : (i32, buffer, i64)
+      func.call @config_i64(%st, %k_rt, %ref_tokens) : (i32, buffer, i64)
+      scf.yield %st : i32
+    }
+    scf.yield %stage : i32
+  }
+  func.return %selected, %payload : i32, buffer
+}
+
+func.def public @generate_v2(%first_part: i32, %part_count: i32, %cursor: i32, %output_bytes: i64, %request: ptr<@HalBuffer>, %ref_images: ptr<@HalBuffer>, %rgba: ptr<@HalBuffer>, %workspace: ptr<@HalBuffer>) -> (i32) {
+  %part = scalar.addi %first_part, %cursor : i32
+  %work = func.call @execute_4(%part, %request, %ref_images, %rgba, %workspace) : (i32, ptr<@HalBuffer>, ptr<@HalBuffer>, ptr<@HalBuffer>, ptr<@HalBuffer>) -> (i64)
+  %c1 = scalar.constant 1 : i32
+  %next = scalar.addi %cursor, %c1 : i32
+  %more = scalar.cmpi slt, %next, %part_count : i32
+  %result = scf.if %more -> (i32) {
+    scf.yield %next : i32
+  } else {
+    %c0 = scalar.constant 0 : i32
+    %offset = scalar.constant 0 : i64
+    %done = func.call @feedback(%c0, %rgba, %offset, %output_bytes) : (i32, ptr<@HalBuffer>, i64, i64) -> (i64)
+    %terminal = scalar.constant -1 : i32
+    scf.yield %terminal : i32
+  }
+  func.return %result : i32
+}

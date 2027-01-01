@@ -1,0 +1,9 @@
+// Default geometry & sampling values for standalone / cold compilation; specialized per-stage via prepare.config_i64.
+config.def @flux3.height = 1024 : index
+config.def @flux3.width = 1024 : index
+config.def @flux3.txt_len = 160 : index
+config.def @flux3.steps = 16 : index
+config.def @flux3.ref_tokens = 0 : index
+config.def @flux3.ref_count = 0 : index
+config.def @flux3.ref_height = 512 : index
+config.def @flux3.ref_width = 512 : index

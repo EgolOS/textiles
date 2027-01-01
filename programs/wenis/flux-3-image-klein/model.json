@@ -1,0 +1,125 @@
+{
+  "schema_version": 1,
+  "model": {
+    "id": "wenis/flux-3-image-klein",
+    "name": "FLUX.3 Image Klein"
+  },
+  "origins": {
+    "checkpoint": {
+      "kind": "hf",
+      "repository": "black-forest-labs/flux-3-image-klein",
+      "revision": "3b767ff9b5261d71645e2ec49d87d298d955238d"
+    }
+  },
+  "programs": {
+    "source_v2": {
+      "inputs": [
+        {
+          "path": "program/prepare_v2.loom",
+          "data": [
+            "program/weights.loom"
+          ]
+        },
+        "program/control_v2.loom",
+        "program/service_v2.loom"
+      ],
+      "libraries": [
+        "program/config.loom",
+        "motif/embedding.loom",
+        "motif/linear_tiled.loom",
+        "motif/rmsnorm.loom",
+        "motif/rotary.loom",
+        "motif/attention_expanded.loom",
+        "motif/pointwise.loom",
+        "motif/random.loom",
+        "program/gemm_kernels.loom",
+        "program/qwen3_vl_encoder.loom",
+        "program/flux3_dit.loom",
+        "program/flux2_vae.loom",
+        "program/pipeline_v2.loom"
+      ]
+    }
+  },
+  "services": {
+    "render": {
+      "kind": "image",
+      "version": 2
+    }
+  },
+  "variants": {
+    "default": {
+      "services": {
+        "render": {
+          "programs": [
+            "source_v2"
+          ],
+          "tokenizers": {
+            "prompt": {
+              "path": "weights/text_encoder/tokenizer.json",
+              "format": "huggingface-json"
+            }
+          },
+          "parameters": {
+            "text_encoder": {
+              "files": [
+                {
+                  "path": "weights/text_encoder/model-00001-of-00002.safetensors",
+                  "format": "safetensors"
+                },
+                {
+                  "path": "weights/text_encoder/model-00002-of-00002.safetensors",
+                  "format": "safetensors"
+                }
+              ]
+            },
+            "dit": {
+              "files": [
+                {
+                  "path": "weights/model.safetensors",
+                  "format": "safetensors"
+                }
+              ]
+            },
+            "vae": {
+              "files": [
+                {
+                  "path": "parameter/vae_decoder_cl.safetensors",
+                  "format": "safetensors"
+                }
+              ]
+            },
+            "dit_cond": {
+              "files": [
+                {
+                  "path": "weights/model.safetensors",
+                  "format": "safetensors"
+                }
+              ]
+            },
+            "vae_enc": {
+              "files": [
+                {
+                  "path": "parameter/vae_encoder_cl.safetensors",
+                  "format": "safetensors"
+                }
+              ]
+            }
+          }
+        }
+      }
+    }
+  },
+  "presets": {
+    "default": {
+      "service": "render",
+      "variant": "default",
+      "programs": "source_v2",
+      "execution": {
+        "width": 1024,
+        "height": 1024,
+        "text_tokens": 1024,
+        "pending_requests": 4
+      }
+    }
+  }
+}
