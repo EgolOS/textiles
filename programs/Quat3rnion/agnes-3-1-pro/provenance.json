@@ -95,14 +95,14 @@
     }
   ],
   "loom_version": "0.3.0",
-  "tested_with": "halogen-flash-server 0.27.1 (stock 110 GB pool, HALOGEN_KV_SLOTS=4 and 2, draft_depth=3, DSpark confidence gating + dynamic verify GEMMs + 536 MB hybrid W4-N16K16/FP8-blk64 DFlash2 inside 169.31 GB single HF repo: functional, reasoning_effort, OpenAI sampling, mixed-type XML tool-calling, 4-client concurrency, RAM/2-lane/disk-restart prefix cache parity, 4K/8K/16K/32K cold prefill + 4/4 needles, cancel recovery, live GPU quality gate HALOGEN_LOOM_LOGPROBS=1)",
+  "tested_with": "halogen-flash-server 0.27.1 (stock 110 GB pool, HALOGEN_KV_SLOTS=4 and 2, prefill_capacity=4096, draft_depth=3, 5-tier prefill pipeline [WMMA QSA + Chunked WY GDN + Fast FP8/Fused mHC4 + BM=64 MoE/Fused Inject+Norm + Class-C StrideKV s=4 at pos>=2048] + DSpark/W4-FP8 DFlash2: functional, reasoning_effort, OpenAI sampling, mixed-type XML tool-calling, 4-client concurrency, RAM/2-lane/disk-restart prefix cache parity [50 ms restore], 4K/8K/16K/32K cold prefill + 4/4 needles, cancel recovery, live GPU quality gate HALOGEN_LOOM_LOGPROBS=1 vs 56L BF16 + paired 4.3K StrideKV s=4 vs s=1 gate)",
   "reported": {
-    "commit": "f6cdc4e79354404ecc90e1c19283c8b835f9b357",
+    "commit": "8afe78d7131d976d4bfe22d1782037e4f263614c",
     "date": "2026-12-31",
     "halogen_version": "0.27.1",
     "machine": "Framework Desktop FRANMFCP06, Ryzen AI Max+ 395, Radeon 8060S, 128 GB",
     "power_limit_w": 100,
-    "method": "HALOGEN_KV_SLOTS=4, context_capacity=131072, draft_depth=3, DSpark confidence gating + hybrid W4/FP8 DFlash2, stock 110 GB pool (verify_agnes_halogen.py: 256-tok C=1 dense prose, 4x192-tok C=4 decode, 42,607-tok 32K cold prefill + needle)",
+    "method": "HALOGEN_KV_SLOTS=4, context_capacity=131072, prefill_capacity=4096, draft_depth=3, 5-tier prefill pipeline (WMMA QSA, Chunked WY GDN, Fast FP8 + Fused mHC4, BM=64 MoE + Fused Inject/Norm, Class-C StrideKV s=4 at pos>=2048), stock 110 GB pool (verify_agnes_halogen.py: 256-tok C=1 dense prose, 4x192-tok C=4 decode, 42,607-tok 32K cold prefill + needle)",
     "weights": {
       "variant": "w4-n16k16-dflash2-w4fp8",
       "sources": [
@@ -114,14 +114,14 @@
     },
     "prefill": {
       "prompt_tokens": 42607,
-      "tokens_per_s": 498.5
+      "tokens_per_s": 1019.6
     },
     "decode": {
-      "tokens_per_s": 29.61
+      "tokens_per_s": 29.17
     },
     "decode_many": {
       "streams": 4,
-      "tokens_per_s": 44.41
+      "tokens_per_s": 47.81
     }
   }
 }

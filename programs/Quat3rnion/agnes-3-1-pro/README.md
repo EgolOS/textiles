@@ -37,18 +37,19 @@ Leaves **+43.10 GB** free in stock Halogen's `110,000,000,000`-byte pool from a 
 ## Measured Performance & Live Quality Gate (`gfx1151`, `halogen-flash-server:0.27.1`)
 
 - **Live GPU Quality Gate vs Exact 56-Layer PyTorch BF16 Reference (`HALOGEN_LOOM_LOGPROBS=1`, opt-in; default `llm.logits = false`):**
-  - Held-out prose/code/math (`413` steps): `PPL 2.4629 -> 2.4808` (**`ΔPPL = +0.725%`**), **Top-1 `91.77%`**, **Top-5 `99.27%`**, top-16 KL median **`0.01400`** / mean **`0.07532`** / p95 **`0.34064`**.
-  - Chat prompts (`328` steps): `PPL 5.7641 -> 5.0593` (**`ΔPPL = -12.23%`**), **Top-1 `92.68%`**, **Top-5 `99.09%`**, top-16 KL median **`0.01100`** / mean **`0.12676`** / p95 **`0.57867`**.
-- **Decode Throughput (`HALOGEN_KV_SLOTS=4`, `context_capacity=131072`, `draft_depth=3`, stock `110 GB` pool):**
-  - `C=1` decode (`d=3`, `68.5%` DSpark-gated accept): **`39.30 tok/s`** coding, **`32.07 tok/s`** math reasoning, **`29.61 tok/s`** verify-suite dense prose (`26.43 tok/s` historical prose; `25.35 tok/s` at `d=0`; `+120%` vs initial DualPerm-4b `13.45 tok/s`; `40.19` code / `30.80` prose at `d=5`).
-  - `C=4` aggregate decode (`768` tokens across 4 concurrent streams): **`44.41 tok/s`** verify suite (`45.01 tok/s` paired ablation at `d=3`; `+91.8%` vs DualPerm-4b `23.15 tok/s`).
-- **Cold Prefill + Long-Context Needle Retrieval:**
-  - `5,592` tok (`4K` target): **`575.2 tok/s`** (`SAPPHIRE-4091` PASS)
-  - `10,862` tok (`8K` target): **`572.8 tok/s`** (`COBALT-8274` PASS)
-  - `21,464` tok (`16K` target): **`551.7 tok/s`** (`GRANITE-1635` PASS)
-  - `42,607` tok (`32K` target): **`498.5 tok/s`** (`OBSIDIAN-3298` PASS, `3.33x` vs DualPerm-4b `149.7 tok/s`)
+  - Held-out prose/code/math (`413` steps): `PPL 2.4497 -> 2.4439` (**`ΔPPL = -0.236%`**), **Top-1 `91.77%`**, **Top-5 `99.52%`**, top-16 KL median **`0.01154`** / mean **`0.08298`** / p95 **`0.30865`**.
+  - Chat prompts (`328` steps): `PPL 5.5247 -> 5.0735` (**`ΔPPL = -8.167%`**), **Top-1 `91.46%`**, **Top-5 `98.17%`**, top-16 KL median **`0.01107`** / mean **`0.13334`** / p95 **`0.64371`**.
+  - Paired Class-C StrideKV (`s = 4`, `pos >= 2048` only) vs exact `s = 1` on `4,310`-token prompts: **`4/4` first-token Top-1** (mean KL `0.0359`), `92.73%` Top-1, **`100.0%` Top-5**, median KL **`0.00148`**, `4/4` needles exact up to 32K.
+- **Decode Throughput (`HALOGEN_KV_SLOTS=4`, `context_capacity=131072`, `prefill_capacity=4096`, `draft_depth=3`, stock `110 GB` pool):**
+  - `C=1` decode (`d=3`): **`29.17 tok/s`** verify-suite dense prose (paired PR #70 best `29.61`, `39.30` coding, `32.07` math; `+117%` vs initial DualPerm-4b `13.45 tok/s`).
+  - `C=4` aggregate decode (`768` tokens across 4 concurrent streams): **`47.81 tok/s`** verify suite (`+106.5%` vs DualPerm-4b `23.15 tok/s`).
+- **Cold Prefill + Long-Context Needle Retrieval (5-Tier Prefill Pipeline: WMMA QSA, Chunked WY GDN, Fast FP8 + Fused mHC4, `BM=64` MoE + Fused Inject/Norm + 4K Chunks, StrideKV `s=4`):**
+  - `5,592` tok (`4K` target): **`924.1 tok/s`** (`+60.7%` vs PR #70 `575.2`; `SAPPHIRE-4091` PASS)
+  - `10,862` tok (`8K` target): **`948.7 tok/s`** (`+65.6%` vs PR #70 `572.8`; `COBALT-8274` PASS)
+  - `21,464` tok (`16K` target): **`1,031.9 tok/s`** (`+87.0%` vs PR #70 `551.7`; `GRANITE-1635` PASS)
+  - `42,607` tok (`32K` target): **`1,019.6 tok/s`** (**`+104.5%` / `2.05x`** vs PR #70 `498.5`, `6.81x` vs DualPerm-4b `149.7`; `42.13s` vs `85.5s`; `OBSIDIAN-3298` PASS)
 - **Prefix & Disk Cache Parity (`HALOGEN_CACHE_DIR=/cache`):**
-  - `7,582`-token prompt cold `13.52s` -> warm RAM hit **`0.45s`** (`7,575/7,582` cached, exact SHA-256) -> 2-lane concurrent replay PASS -> full container restart disk restore **`63 ms`** (`308.2 MiB`, exact SHA-256 parity).
+  - `7,582`-token prompt cold `8.20s` -> warm RAM hit **`0.45s`** (`7,575/7,582` cached, exact SHA-256) -> 2-lane concurrent replay PASS -> full container restart disk restore **`50 ms`** (`308.2 MiB`, exact SHA-256 parity).
 
 ## Prepared Weights
 
