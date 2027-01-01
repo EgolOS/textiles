@@ -24,8 +24,8 @@
       ]
     },
     "decode": {
-      "title": "From 23.15 to 44.41 tokens per second",
-      "subtitle": "Four-session aggregate decode climbed 91.8% via W4-N16K16, L20..23 dedup, fused kernels, and dynamic t4 verify.",
+      "title": "From 23.15 to 48.41 tokens per second",
+      "subtitle": "Four-session aggregate decode climbed 2.09x via W4-N16K16, L20..23 dedup, fused kernels, dynamic t4 verify, and 5-tier prefill.",
       "metric": "Aggregate decode",
       "unit": "tokens per second",
       "milestones": [
@@ -33,33 +33,35 @@
         {"value": 28.54, "date": "2026-12-31", "author": "Quat3rnion", "label": "W4-N16K16 + W4A4", "stage": "4 sessions (W4-N16K16)"},
         {"value": 34.81, "date": "2026-12-31", "author": "Quat3rnion", "label": "Wave32 QSA + 64b W4 GEMV", "stage": "4 sessions (W4-N16K16)"},
         {"value": 40.61, "date": "2026-12-31", "author": "Quat3rnion", "label": "L20..23 dedup + 5 fusions", "stage": "4 sessions (dedup)"},
-        {"value": 44.41, "date": "2026-12-31", "pr": 70, "author": "Quat3rnion", "label": "DSpark + W4/FP8 DFlash2 (d=3)", "stage": "4 sessions (DSpark d=3)"}
+        {"value": 44.41, "date": "2026-12-31", "pr": 70, "author": "Quat3rnion", "label": "DSpark + W4/FP8 DFlash2 (d=3)", "stage": "4 sessions (DSpark d=3)"},
+        {"value": 48.41, "date": "2027-01-01", "pr": 71, "author": "Quat3rnion", "label": "5-tier prefill + StrideKV s=4", "stage": "4 sessions (4K + StrideKV)"}
       ],
       "callouts": [
-        {"title": "Stock 4-slot serving (+43.1 GB free)", "text": "4 concurrent streams (768 tokens, 0 errors, full 248,320 vocab) at 44.41 tok/s verify (45.01 paired) on Halogen 0.27.1.", "width": 440}
+        {"title": "Stock 4-slot serving (+42 GB free)", "text": "4 concurrent streams (768 tokens, 0 errors, full 248,320 vocab) at 48.41 tok/s on Halogen 0.27.1 (+109.1% vs launch).", "width": 440}
       ],
       "footer": [
         "4-client concurrent decode (4 x 192 = 768 total tokens) on Frame (gfx1151, 100 W PPT, stock 110 GB pool, HALOGEN_KV_SLOTS=4).",
-        "github.com/peonist-ai/textiles   /   +91.8% aggregate decode vs initial DualPerm-4b + all-FP8 port"
+        "github.com/peonist-ai/textiles   /   +109.1% aggregate decode vs initial DualPerm-4b + all-FP8 port"
       ]
     },
     "prefill": {
-      "title": "3.33x faster 32K prefill at launch",
-      "subtitle": "Wave32 QSA, BF16 WMMA, L20..23 dedup, and fused mHC4/MoE kernels lifted 32K cold prefill from 150 to 499 tok/s.",
+      "title": "6.89x faster 32K prefill (1,032 tok/s)",
+      "subtitle": "WMMA QSA, Chunked WY GDN, Fused mHC4, BM=64 MoE + 4K chunks, and StrideKV s=4 lifted 32K cold prefill from 150 to 1,032 tok/s.",
       "metric": "Prefill at 32K",
       "unit": "tokens per second",
       "milestones": [
         {"value": 149.71, "date": "2026-12-31", "author": "Quat3rnion", "label": "DualPerm-4b + FP8", "stage": "DualPerm-4b"},
         {"value": 165.57, "date": "2026-12-31", "author": "Quat3rnion", "label": "W4-N16K16 + W4A4/W4A8", "stage": "W4-N16K16"},
         {"value": 452.07, "date": "2026-12-31", "author": "Quat3rnion", "label": "Wave32 QSA + BF16 WMMA", "stage": "W4-N16K16"},
-        {"value": 498.51, "date": "2026-12-31", "pr": 70, "author": "Quat3rnion", "label": "Dedup + fusions + W4/FP8 DFlash2", "stage": "W4-N16K16 + DFlash2"}
+        {"value": 498.51, "date": "2026-12-31", "pr": 70, "author": "Quat3rnion", "label": "Dedup + fusions + W4/FP8 DFlash2", "stage": "W4-N16K16 + DFlash2"},
+        {"value": 1032.2, "date": "2027-01-01", "pr": 71, "author": "Quat3rnion", "label": "5-tier prefill + StrideKV s=4", "stage": "4K chunks + StrideKV"}
       ],
       "callouts": [
-        {"title": "575.2 tok/s peak at 4K (4/4 needles)", "text": "Cold prefill hits 575.2 (4K), 572.8 (8K), 551.7 (16K), and 498.5 tok/s (32K, 42,607 tok) with 4/4 needles exact.", "width": 440}
+        {"title": "1,040 tok/s at 16K, 1,032 at 32K", "text": "Cold prefill hits 945.4 (4K), 960.4 (8K), 1,039.7 (16K), and 1,032.2 tok/s (32K, 42,607 tok; 41.6s vs 85.5s) with 4/4 needles.", "width": 440}
       ],
       "footer": [
         "Cold uncached 32K-target needle prompt (42,607 tokens, OBSIDIAN-3298 exact) on Frame (gfx1151, 100 W PPT, stock 110 GB pool).",
-        "github.com/peonist-ai/textiles   /   Verified on Halogen 0.27.1; top-1 91.77%, top-5 99.27%, dPPL +0.725% vs 56L BF16"
+        "github.com/peonist-ai/textiles   /   Verified on Halogen 0.27.1; top-1 92.74%, top-5 99.52%, dPPL -0.443% vs 56L BF16"
       ]
     }
   }

@@ -14,8 +14,8 @@ kernel.def export("agnes_ple_gather_hist") @agnes_ple_gather_hist(%spans: index)
   %wave = index.constant 32 : index
   kernel.launch.config workgroups(%spans, %c1, %c1) workgroup_size(%wave, %c1, %c1) : index
 } launch(%t_arg: index, %s_arg: index, %meta: buffer, %tokens: buffer, %origins: buffer, %arena: buffer, %scratch: buffer) {
-  %T = index.assume %t_arg [range(%t_arg, 1, 2048)] : index
-  %S = index.assume %s_arg [range(%s_arg, 1, 2048)] : index
+  %T = index.assume %t_arg [range(%t_arg, 1, 4096)] : index
+  %S = index.assume %s_arg [range(%s_arg, 1, 4096)] : index
   %o0 = index.constant 0 : offset
   %header = index.constant 16 : offset
   %history = index.constant 137650176 : offset
@@ -40,8 +40,8 @@ kernel.def export("agnes_ple_gather_hist") @agnes_ple_gather_hist(%spans: index)
     %pos32 = view.load %plan[%s, 1] : view<[%S]x9xi32> -> i32
     %row32 = view.load %plan[%s, 3] : view<[%S]x9xi32> -> i32
     %start32 = view.load %plan[%s, 4] : view<[%S]x9xi32> -> i32
-    %length = scalar.assume %len32 [range(%len32, 1, 2048)] : i32
-    %begin32 = scalar.assume %start32 [range(%start32, 0, 2047)] : i32
+    %length = scalar.assume %len32 [range(%len32, 1, 4096)] : i32
+    %begin32 = scalar.assume %start32 [range(%start32, 0, 4095)] : i32
     %len = index.cast %length : i32 to index
     %start = index.cast %begin32 : i32 to index
     %base = index.mul %start, %c3 : index
@@ -96,8 +96,8 @@ kernel.def export("agnes_ple_records") @agnes_ple_records(%tokens: index) {
   %wave = index.constant 32 : index
   kernel.launch.config workgroups(%tokens, %c4, %c1) workgroup_size(%wave, %c1, %c1) : index
 } launch(%t_arg: index, %s_arg: index, %meta: buffer, %origins: buffer, %arena: buffer, %scratch: buffer, %multipliers: buffer, %primes: buffer, %local_offsets: buffer, %requests: buffer) {
-  %T = index.assume %t_arg [range(%t_arg, 1, 2048)] : index
-  %S = index.assume %s_arg [range(%s_arg, 1, 2048)] : index
+  %T = index.assume %t_arg [range(%t_arg, 1, 4096)] : index
+  %S = index.assume %s_arg [range(%s_arg, 1, 4096)] : index
   %o0 = index.constant 0 : offset
   %header = index.constant 16 : offset
   %history = index.constant 137650176 : offset
@@ -128,7 +128,7 @@ kernel.def export("agnes_ple_records") @agnes_ple_records(%tokens: index) {
   %lane = kernel.workitem.id<x> : index
   %t32 = index.cast %t : index to i32
   %count = view.load %hdr[0] : view<4xi32> -> i32
-  %bounded = scalar.assume %count [range(%count, 0, 2048)] : i32
+  %bounded = scalar.assume %count [range(%count, 0, 4096)] : i32
   %live = index.cast %bounded : i32 to index
   %capacity = index.mul %T, %c4 : index
   %stride = index.add %capacity, %c1 : index
@@ -164,7 +164,7 @@ kernel.def export("agnes_ple_records") @agnes_ple_records(%tokens: index) {
     %local = scalar.subi %t32, %begin : i32
     %inside = scalar.cmpi ult, %local, %len : i32
     scf.if %inside {
-      %start32 = scalar.assume %begin [range(%begin, 0, 2047)] : i32
+      %start32 = scalar.assume %begin [range(%begin, 0, 4095)] : i32
       %packed = index.cast %start32 : i32 to index
       // current = 3 * packed + (t - packed) + 2 = 2 * packed + t + 2
       %base = index.madd %packed, %c2, %t : index
@@ -174,11 +174,11 @@ kernel.def export("agnes_ple_records") @agnes_ple_records(%tokens: index) {
         %col = index.assume %lane [range(%lane, 0, 3)] : index
         %head = index.madd %grp, %c4, %col : index
         %hb = index.assume %head [range(%head, 0, 15)] : index
-        %p0 = index.assume %current [range(%current, 2, 6143), lt(%current, %size)] : index
+        %p0 = index.assume %current [range(%current, 2, 12287), lt(%current, %size)] : index
         %p1_r = index.sub %current, %c1 : index
-        %p1 = index.assume %p1_r [range(%p1_r, 1, 6142), lt(%p1_r, %size)] : index
+        %p1 = index.assume %p1_r [range(%p1_r, 1, 12286), lt(%p1_r, %size)] : index
         %p2_r = index.sub %current, %c2 : index
-        %p2 = index.assume %p2_r [range(%p2_r, 0, 6141), lt(%p2_r, %size)] : index
+        %p2 = index.assume %p2_r [range(%p2_r, 0, 12285), lt(%p2_r, %size)] : index
         %id0 = view.load %seq[%p0] : view<[%size]xi32> -> i32
         %id1 = view.load %seq[%p1] : view<[%size]xi32> -> i32
         %id2_raw = view.load %seq[%p2] : view<[%size]xi32> -> i32
@@ -248,7 +248,7 @@ kernel.def export("agnes_ple_records") @agnes_ple_records(%tokens: index) {
         %tail = buffer.view %arena[%dest] : buffer -> view<2xi32>
         %j = index.assume %lane [range(%lane, 0, 1)] : index
         %p = index.sub %current, %j : index
-        %pb = index.assume %p [range(%p, 0, 6143), lt(%p, %size)] : index
+        %pb = index.assume %p [range(%p, 0, 12287), lt(%p, %size)] : index
         %id = view.load %seq[%pb] : view<[%size]xi32> -> i32
         view.store %id, %tail[%j] : i32, view<2xi32>
       }
@@ -277,8 +277,8 @@ kernel.def export("agnes_ple_records") @agnes_ple_records(%tokens: index) {
   kernel.return
 }
 
-config.decl @llm.tokens : %value: index where [range(%value, 1, 2048)]
-config.decl @llm.spans : %value: index where [range(%value, 1, 2048)]
+config.decl @llm.tokens : %value: index where [range(%value, 1, 4096)]
+config.decl @llm.spans : %value: index where [range(%value, 1, 4096)]
 
 command.def public @llm_ple_requests() launch(%weights: buffer, %metadata: buffer, %tokens: buffer, %origins: buffer, %arena: buffer, %requests: buffer) {
   %T = config.get @llm.tokens : index

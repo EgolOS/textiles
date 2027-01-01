@@ -52,8 +52,8 @@ kernel.def target(@agnes_samp_w32) export("agnes_gather_last") @agnes_gather_las
   %th = index.constant 256 : index
   kernel.launch.config workgroups(%c10, %S, %c1) workgroup_size(%th, %c1, %c1) : index
 } launch(%T_a: index, %S_a: index, %meta: buffer, %h_in: buffer, %h_out: buffer) {
-  %T = index.assume %T_a [range(%T_a, 1, 2048)] : index
-  %S = index.assume %S_a [range(%S_a, 1, 2048)] : index
+  %T = index.assume %T_a [range(%T_a, 1, 4096)] : index
+  %S = index.assume %S_a [range(%S_a, 1, 4096)] : index
   %o0 = index.constant 0 : offset
   %o16 = index.constant 16 : offset
   %c256 = index.constant 256 : index
@@ -78,7 +78,7 @@ kernel.def target(@agnes_samp_w32) export("agnes_gather_last") @agnes_gather_las
     %c1_32 = scalar.constant 1 : i32
     %end = scalar.addi %beg, %len : i32
     %last32 = scalar.subi %end, %c1_32 : i32
-    %last_b = scalar.assume %last32 [range(%last32, 0, 2047)] : i32
+    %last_b = scalar.assume %last32 [range(%last32, 0, 4095)] : i32
     %last_i = index.cast %last_b : i32 to index
     %last = index.assume %last_i [lt(%last_i, %T)] : index
     %v = view.load %hv[%last, %d] : view<[%T]x2560xf32> -> f32
@@ -97,7 +97,7 @@ kernel.def target(@agnes_samp_w32) export("agnes_chunk_max_248320") @agnes_chunk
   %th = index.constant 256 : index
   kernel.launch.config workgroups(%c970, %S, %c1) workgroup_size(%th, %c1, %c1) : index
 } launch(%S_a: index, %meta: buffer, %logits: buffer, %partials: buffer) {
-  %S = index.assume %S_a [range(%S_a, 1, 2048)] : index
+  %S = index.assume %S_a [range(%S_a, 1, 4096)] : index
   %o0 = index.constant 0 : offset
   %c0 = index.constant 0 : index
   %c256 = index.constant 256 : index
@@ -137,7 +137,7 @@ kernel.def target(@agnes_samp_w32) export("agnes_sample_spans") @agnes_sample_sp
   %th = index.constant 256 : index
   kernel.launch.config workgroups(%S, %c1, %c1) workgroup_size(%th, %c1, %c1) : index
 } launch(%S_a: index, %meta: buffer, %logits: buffer, %partials: buffer, %outputs: buffer) {
-  %S = index.assume %S_a [range(%S_a, 1, 2048)] : index
+  %S = index.assume %S_a [range(%S_a, 1, 4096)] : index
   %o0 = index.constant 0 : offset
   %o16 = index.constant 16 : offset
   %c0 = index.constant 0 : index
