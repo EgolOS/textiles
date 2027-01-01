@@ -1,0 +1,377 @@
+// Agnes-3.1-Pro active-span hidden gather + full-vocabulary sampler (vocab = 248,320).
+// Supports exact greedy (temperature <= 0), open Gumbel-max sampling, top-k (<= 64), and top-p.
+// Adapted from programs/Quat3rnion/hy41-flash/program/llm.loom (Apache-2.0).
+
+amdgpu.target<gfx11-generic> @agnes_samp_w32 {subgroup_size = 32}
+
+func.def inline @agnes_mix(%x: i32) -> (i32) {
+  %c16 = scalar.constant 16 : i32
+  %c15 = scalar.constant 15 : i32
+  %m1 = scalar.constant 2146121005 : i32
+  %m2 = scalar.constant -2048144777 : i32
+  %s1 = scalar.shrui %x, %c16 : i32
+  %a1 = scalar.xori %x, %s1 : i32
+  %p1 = scalar.muli %a1, %m1 : i32
+  %s2 = scalar.shrui %p1, %c15 : i32
+  %a2 = scalar.xori %p1, %s2 : i32
+  %p2 = scalar.muli %a2, %m2 : i32
+  %s3 = scalar.shrui %p2, %c16 : i32
+  %out = scalar.xori %p2, %s3 : i32
+  func.return %out : i32
+}
+
+func.def inline @agnes_gumbel(%key: i32, %id: i32) -> (f32) {
+  %x = scalar.xori %key, %id : i32
+  %h = func.call @agnes_mix(%x) : (i32) -> (i32)
+  %c8 = scalar.constant 8 : i32
+  %u24 = scalar.shrui %h, %c8 : i32
+  %uf = scalar.uitofp %u24 : i32 to f32
+  %half = scalar.constant 0.5 : f32
+  %scale = scalar.constant 5.960464477539063e-8 : f32   // 2^-24
+  %u0 = scalar.addf %uf, %half : f32
+  %u = scalar.mulf %u0, %scale : f32
+  %lu = scalar.logf<afn> %u : f32
+  %nlu = scalar.negf %lu : f32
+  %eps = scalar.constant 1.0e-30 : f32
+  %safe = scalar.maxnumf %nlu, %eps : f32
+  %ll = scalar.logf<afn> %safe : f32
+  %g = scalar.negf %ll : f32
+  func.return %g : f32
+}
+
+func.def inline @agnes_scaled(%sc: f32, %top: f32, %temp: f32) -> (f32) {
+  %d = scalar.subf %sc, %top : f32
+  %r = scalar.divf<afn> %d, %temp : f32
+  func.return %r : f32
+}
+
+// Gather last token of each live span s in 0..S-1 from hidden[T, 2560] -> last_h[S, 2560]
+kernel.def target(@agnes_samp_w32) export("agnes_gather_last") @agnes_gather_last(%S: index) {
+  %c10 = index.constant 10 : index
+  %c1 = index.constant 1 : index
+  %th = index.constant 256 : index
+  kernel.launch.config workgroups(%c10, %S, %c1) workgroup_size(%th, %c1, %c1) : index
+} launch(%T_a: index, %S_a: index, %meta: buffer, %h_in: buffer, %h_out: buffer) {
+  %T = index.assume %T_a [range(%T_a, 1, 2048)] : index
+  %S = index.assume %S_a [range(%S_a, 1, 2048)] : index
+  %o0 = index.constant 0 : offset
+  %o16 = index.constant 16 : offset
+  %c256 = index.constant 256 : index
+  %wg = kernel.workgroup.id<x> : index
+  %s_raw = kernel.workgroup.id<y> : index
+  %s = index.assume %s_raw [lt(%s_raw, %S)] : index
+  %tid = kernel.workitem.id<x> : index
+  %d0 = index.mul %wg, %c256 : index
+  %d = index.add %d0, %tid : index
+
+  %hdr = buffer.view %meta[%o0] : buffer -> view<4xi32>
+  %plan = buffer.view %meta[%o16] : buffer -> view<[%S]x9xi32>
+  %hv = buffer.view %h_in[%o0] : buffer -> view<[%T]x2560xf32>
+  %ov = buffer.view %h_out[%o0] : buffer -> view<[%S]x2560xf32>
+  %cnt = view.load %hdr[0] : view<4xi32> -> i32
+  %si32 = index.cast %s : index to i32
+  %live = scalar.cmpi ult, %si32, %cnt : i32
+  %zf = scalar.constant 0.0 : f32
+  %val = scf.if %live -> (f32) {
+    %len = view.load %plan[%s, 0] : view<[%S]x9xi32> -> i32
+    %beg = view.load %plan[%s, 4] : view<[%S]x9xi32> -> i32
+    %c1_32 = scalar.constant 1 : i32
+    %end = scalar.addi %beg, %len : i32
+    %last32 = scalar.subi %end, %c1_32 : i32
+    %last_b = scalar.assume %last32 [range(%last32, 0, 2047)] : i32
+    %last_i = index.cast %last_b : i32 to index
+    %last = index.assume %last_i [lt(%last_i, %T)] : index
+    %v = view.load %hv[%last, %d] : view<[%T]x2560xf32> -> f32
+    scf.yield %v : f32
+  } else {
+    scf.yield %zf : f32
+  }
+  view.store %val, %ov[%s, %d] : f32, view<[%S]x2560xf32>
+  kernel.return
+}
+
+// Compute per-256-vocab chunk (max_logit, argmax_id) for logits[S, 248320] -> partials[S, 970, 2] i32
+kernel.def target(@agnes_samp_w32) export("agnes_chunk_max_248320") @agnes_chunk_max_248320(%S: index) {
+  %c970 = index.constant 970 : index
+  %c1 = index.constant 1 : index
+  %th = index.constant 256 : index
+  kernel.launch.config workgroups(%c970, %S, %c1) workgroup_size(%th, %c1, %c1) : index
+} launch(%S_a: index, %meta: buffer, %logits: buffer, %partials: buffer) {
+  %S = index.assume %S_a [range(%S_a, 1, 2048)] : index
+  %o0 = index.constant 0 : offset
+  %c0 = index.constant 0 : index
+  %c256 = index.constant 256 : index
+  %ch = kernel.workgroup.id<x> : index
+  %s_raw = kernel.workgroup.id<y> : index
+  %s = index.assume %s_raw [lt(%s_raw, %S)] : index
+  %tid = kernel.workitem.id<x> : index
+  %hdr = buffer.view %meta[%o0] : buffer -> view<4xi32>
+  %cnt = view.load %hdr[0] : view<4xi32> -> i32
+  %si32 = index.cast %s : index to i32
+  %live = scalar.cmpi ult, %si32, %cnt : i32
+  scf.if %live {
+    %lv = buffer.view %logits[%o0] : buffer -> view<[%S]x248320xf32>
+    %pv = buffer.view %partials[%o0] : buffer -> view<[%S]x970x2xi32>
+    %base = index.mul %ch, %c256 : index
+    %vid = index.add %base, %tid : index
+    %sc = view.load %lv[%s, %vid] : view<[%S]x248320xf32> -> f32
+    %mx = kernel.workgroup.reduce<maxnumf> %sc : f32
+    %won = scalar.cmpf oeq, %sc, %mx : f32
+    %vid32 = index.cast %vid : index to i32
+    %none = scalar.constant 248320 : i32
+    %cand = scf.select %won, %vid32, %none : i32
+    %win = kernel.workgroup.reduce<minsi> %cand : i32
+    %is0 = index.cmp eq, %tid, %c0 : index
+    scf.if %is0 {
+      %bits = scalar.bitcast %mx : f32 to i32
+      view.store %bits, %pv[%s, %ch, 0] : i32, view<[%S]x970x2xi32>
+      view.store %win, %pv[%s, %ch, 1] : i32, view<[%S]x970x2xi32>
+    }
+  }
+  kernel.return
+}
+
+// Sample 1 output token per live span s in 0..S-1 (greedy, open Gumbel, top-k<=64, top-p)
+kernel.def target(@agnes_samp_w32) export("agnes_sample_spans") @agnes_sample_spans(%S: index) {
+  %c1 = index.constant 1 : index
+  %th = index.constant 256 : index
+  kernel.launch.config workgroups(%S, %c1, %c1) workgroup_size(%th, %c1, %c1) : index
+} launch(%S_a: index, %meta: buffer, %logits: buffer, %partials: buffer, %outputs: buffer) {
+  %S = index.assume %S_a [range(%S_a, 1, 2048)] : index
+  %o0 = index.constant 0 : offset
+  %o16 = index.constant 16 : offset
+  %c0 = index.constant 0 : index
+  %c1 = index.constant 1 : index
+  %c256 = index.constant 256 : index
+  %chunks = index.constant 970 : index
+  %s_raw = kernel.workgroup.id<x> : index
+  %s = index.assume %s_raw [lt(%s_raw, %S)] : index
+  %lane = kernel.workitem.id<x> : index
+  %leader = index.cmp eq, %lane, %c0 : index
+
+  %hdr = buffer.view %meta[%o0] : buffer -> view<4xi32>
+  %plan = buffer.view %meta[%o16] : buffer -> view<[%S]x9xi32>
+  %cnt = view.load %hdr[0] : view<4xi32> -> i32
+  %si32 = index.cast %s : index to i32
+  %live = scalar.cmpi ult, %si32, %cnt : i32
+  scf.if %live {
+    // LDS: 970 f32 (3880 B) + 970 i32 (3880 B) + 64 f32 (256 B) + 64 i32 (256 B) = 8272 B
+    %lds_b = index.constant 8448 : offset
+    %lds = buffer.alloca<workgroup> align(16) %lds_b : buffer
+    %o_ids = index.constant 3888 : offset
+    %o_sc = index.constant 7776 : offset
+    %o_pk = index.constant 8032 : offset
+    %chunk_sc = buffer.view %lds[%o0] : buffer -> view<970xf32>
+    %chunk_id = buffer.view %lds[%o_ids] : buffer -> view<970xi32>
+    %scores = buffer.view %lds[%o_sc] : buffer -> view<64xf32>
+    %picks = buffer.view %lds[%o_pk] : buffer -> view<64xi32>
+    %maxima = buffer.view %partials[%o0] : buffer -> view<[%S]x970x2xi32>
+    %xv = buffer.view %logits[%o0] : buffer -> view<[%S]x248320xf32>
+    %ov = buffer.view %outputs[%o0] : buffer -> view<[%S]xi32>
+
+    %z32 = scalar.constant 0 : i32
+    %one32 = scalar.constant 1 : i32
+    %c64 = scalar.constant 64 : i32
+    %none = scalar.constant 248320 : i32
+    %zero = scalar.constant 0.0 : f32
+    %one = scalar.constant 1.0 : f32
+    %floor = scalar.constant -3.0e38 : f32
+    %lowest = scalar.constant -3.4e38 : f32
+
+    %len32 = view.load %plan[%s, 0] : view<[%S]x9xi32> -> i32
+    %pos0 = view.load %plan[%s, 1] : view<[%S]x9xi32> -> i32
+    %temp_bits = view.load %plan[%s, 2] : view<[%S]x9xi32> -> i32
+    %temperature = scalar.bitcast %temp_bits : i32 to f32
+    %sampled = scalar.cmpf ogt, %temperature, %zero : f32
+    %top_p_bits = view.load %plan[%s, 5] : view<[%S]x9xi32> -> i32
+    %top_p = scalar.bitcast %top_p_bits : i32 to f32
+    %k_word = view.load %plan[%s, 7] : view<[%S]x9xi32> -> i32
+    %k_mask = scalar.constant 268435455 : i32
+    %k_given = scalar.andi %k_word, %k_mask : i32
+    %k_set = scalar.cmpi ne, %k_given, %z32 : i32
+    %k_off = scalar.cmpi eq, %k_given, %z32 : i32
+    %p_off = scalar.cmpf oge, %top_p, %one : f32
+    %open = scalar.andi %k_off, %p_off : i1
+    %race = scalar.andi %sampled, %open : i1
+    %seed = view.load %plan[%s, 8] : view<[%S]x9xi32> -> i32
+    %pos_end = scalar.addi %pos0, %len32 : i32
+    %pos_mix = func.call @agnes_mix(%pos_end) : (i32) -> (i32)
+    %seeded = scalar.xori %seed, %pos_mix : i32
+    %key = func.call @agnes_mix(%seeded) : (i32) -> (i32)
+    %k_small = scalar.minsi %k_given, %c64 : i32
+    %k_wide = scf.select %k_set, %k_small, %c64 : i32
+    %k32 = scf.select %sampled, %k_wide, %one32 : i32
+    %k_b = scalar.assume %k32 [range(%k32, 1, 64)] : i32
+    %k = index.cast %k_b : i32 to index
+
+    %g_hi_loc = scf.for %c = [%lane to %chunks step %c256](%hi = %floor : f32) -> (f32) {
+      %cb = index.assume %c [range(%c, 0, 969)] : index
+      %bits = view.load %maxima[%s, %cb, 0] : view<[%S]x970x2xi32> -> i32
+      %id = view.load %maxima[%s, %cb, 1] : view<[%S]x970x2xi32> -> i32
+      %sc = scalar.bitcast %bits : i32 to f32
+      view.store %sc, %chunk_sc[%cb] : f32, view<970xf32>
+      view.store %id, %chunk_id[%cb] : i32, view<970xi32>
+      %nh = scalar.maxnumf %hi, %sc : f32
+      scf.yield %nh : f32
+    }
+    %global_max = kernel.workgroup.reduce<maxnumf> %g_hi_loc : f32
+    kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
+
+    %drawn = scf.if %race -> (i32) {
+      %max_noise = scalar.constant 23.0 : f32
+      %lane_sum, %lane_pick = scf.for %c = [%lane to %chunks step %c256](%hi = %lowest : f32, %at = %none : i32) -> (f32, i32) {
+        %cb = index.assume %c [range(%c, 0, 969)] : index
+        %cmax = view.load %chunk_sc[%cb] : view<970xf32> -> f32
+        %cscaled = func.call @agnes_scaled(%cmax, %global_max, %temperature) : (f32, f32, f32) -> (f32)
+        %cupper = scalar.addf %cscaled, %max_noise : f32
+        %can_win = scalar.cmpf ogt, %cupper, %hi : f32
+        %nh, %na = scf.if %can_win -> (f32, i32) {
+          %base = index.mul %cb, %c256 : index
+          %so, %io = scf.for %j = [%c0 to %c256 step %c1](%si = %hi : f32, %ii = %at : i32) -> (f32, i32) {
+            %id_sum = index.add %base, %j : index
+            %id_at = index.assume %id_sum [range(%id_sum, 0, 248319)] : index
+            %sc = view.load %xv[%s, %id_at] : view<[%S]x248320xf32> -> f32
+            %id = index.cast %id_at : index to i32
+            %scaled = func.call @agnes_scaled(%sc, %global_max, %temperature) : (f32, f32, f32) -> (f32)
+            %noise = func.call @agnes_gumbel(%key, %id) : (i32, i32) -> (f32)
+            %sum = scalar.addf %scaled, %noise : f32
+            %allowed = scalar.cmpf ogt, %sc, %floor : f32
+            %higher = scalar.cmpf ogt, %sum, %si : f32
+            %earlier = scalar.cmpi slt, %id, %ii : i32
+            %tied = scalar.cmpf oeq, %sum, %si : f32
+            %tw = scalar.andi %tied, %earlier : i1
+            %beats = scalar.ori %higher, %tw : i1
+            %take = scalar.andi %allowed, %beats : i1
+            %os = scf.select %take, %sum, %si : f32
+            %oi = scf.select %take, %id, %ii : i32
+            scf.yield %os, %oi : f32, i32
+          }
+          scf.yield %so, %io : f32, i32
+        } else {
+          scf.yield %hi, %at : f32, i32
+        }
+        scf.yield %nh, %na : f32, i32
+      }
+      %wsum = kernel.workgroup.reduce<maxnumf> %lane_sum : f32
+      %won = scalar.cmpf oeq, %lane_sum, %wsum : f32
+      %cand = scf.select %won, %lane_pick, %none : i32
+      %winner = kernel.workgroup.reduce<minsi> %cand : i32
+      scf.yield %winner : i32
+    } else {
+      scf.for %step = [%c0 to %k step %c1] {
+        %step_b = index.assume %step [range(%step, 0, 63)] : index
+        %lb, %lp = scf.for %c = [%lane to %chunks step %c256](%hi = %floor : f32, %at = %none : i32) -> (f32, i32) {
+          %cb = index.assume %c [range(%c, 0, 969)] : index
+          %sc = view.load %chunk_sc[%cb] : view<970xf32> -> f32
+          %id = view.load %chunk_id[%cb] : view<970xi32> -> i32
+          %higher = scalar.cmpf ogt, %sc, %hi : f32
+          %tied = scalar.cmpf oeq, %sc, %hi : f32
+          %earlier = scalar.cmpi slt, %id, %at : i32
+          %tw = scalar.andi %tied, %earlier : i1
+          %beats = scalar.ori %higher, %tw : i1
+          %nh = scf.select %beats, %sc, %hi : f32
+          %na = scf.select %beats, %id, %at : i32
+          scf.yield %nh, %na : f32, i32
+        }
+        %best = kernel.workgroup.reduce<maxnumf> %lb : f32
+        %won = scalar.cmpf oeq, %lb, %best : f32
+        %cand = scf.select %won, %lp, %none : i32
+        %winner = kernel.workgroup.reduce<minsi> %cand : i32
+        scf.if %leader {
+          view.store %best, %scores[%step_b] : f32, view<64xf32>
+          view.store %winner, %picks[%step_b] : i32, view<64xi32>
+        }
+        %next_step = index.add %step, %c1 : index
+        %more = index.cmp ult, %next_step, %k : index
+        scf.if %more {
+          %wb = scalar.assume %winner [range(%winner, 0, 248319)] : i32
+          %wi = index.cast %wb : i32 to index
+          %c_idx = index.div %wi, %c256 : index
+          %cb = index.assume %c_idx [range(%c_idx, 0, 969)] : index
+          %base = index.mul %cb, %c256 : index
+          %id_sum = index.add %base, %lane : index
+          %id_at = index.assume %id_sum [range(%id_sum, 0, 248319)] : index
+          %id = index.cast %id_at : index to i32
+          %f_init = scalar.constant false : i1
+          %taken = scf.for %p = [%c0 to %next_step step %c1](%hit = %f_init : i1) -> (i1) {
+            %pb = index.assume %p [range(%p, 0, 63)] : index
+            %prev_p = view.load %picks[%pb] : view<64xi32> -> i32
+            %eq = scalar.cmpi eq, %id, %prev_p : i32
+            %nh = scalar.ori %hit, %eq : i1
+            scf.yield %nh : i1
+          }
+          %raw = view.load %xv[%s, %id_at] : view<[%S]x248320xf32> -> f32
+          %sv = scf.select %taken, %floor, %raw : f32
+          %nb = kernel.workgroup.reduce<maxnumf> %sv : f32
+          %nw = scalar.cmpf oeq, %sv, %nb : f32
+          %nc = scf.select %nw, %id, %none : i32
+          %ni = kernel.workgroup.reduce<minsi> %nc : i32
+          scf.if %leader {
+            view.store %nb, %chunk_sc[%cb] : f32, view<970xf32>
+            view.store %ni, %chunk_id[%cb] : i32, view<970xi32>
+          }
+        }
+        kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
+      }
+      %pick = scf.if %sampled -> (i32) {
+        %top = view.load %scores[0] : view<64xf32> -> f32
+        %in_k = index.cmp ult, %lane, %k : index
+        %w_lane = scf.if %in_k -> (f32) {
+          %kb = index.assume %lane [range(%lane, 0, 63)] : index
+          %sc = view.load %scores[%kb] : view<64xf32> -> f32
+          %scaled = func.call @agnes_scaled(%sc, %top, %temperature) : (f32, f32, f32) -> (f32)
+          %ex = scalar.expf<afn> %scaled : f32
+          scf.yield %ex : f32
+        } else {
+          scf.yield %zero : f32
+        }
+        %tot = kernel.workgroup.reduce<addf> %w_lane : f32
+        %cutoff = scalar.mulf %top_p, %tot : f32
+        %keep = scf.if %p_off -> (index) {
+          scf.yield %k : index
+        } else {
+          %cum_out, %n_out = scf.for %j = [%c0 to %k step %c1](%acc = %zero : f32, %kept = %c0 : index) -> (f32, index) {
+            %jb = index.assume %j [range(%j, 0, 63)] : index
+            %sc = view.load %scores[%jb] : view<64xf32> -> f32
+            %scaled = func.call @agnes_scaled(%sc, %top, %temperature) : (f32, f32, f32) -> (f32)
+            %ex = scalar.expf<afn> %scaled : f32
+            %below = scalar.cmpf olt, %acc, %cutoff : f32
+            %first = index.cmp eq, %j, %c0 : index
+            %take = scalar.ori %first, %below : i1
+            %na = scalar.addf %acc, %ex : f32
+            %k1 = index.add %kept, %c1 : index
+            %nk = scf.select %take, %k1, %kept : index
+            scf.yield %na, %nk : f32, index
+          }
+          scf.yield %n_out : index
+        }
+        %in_kept = index.cmp ult, %lane, %keep : index
+        %g_sum, %g_id = scf.if %in_kept -> (f32, i32) {
+          %kb = index.assume %lane [range(%lane, 0, 63)] : index
+          %sc = view.load %scores[%kb] : view<64xf32> -> f32
+          %id = view.load %picks[%kb] : view<64xi32> -> i32
+          %scaled = func.call @agnes_scaled(%sc, %top, %temperature) : (f32, f32, f32) -> (f32)
+          %noise = func.call @agnes_gumbel(%key, %id) : (i32, i32) -> (f32)
+          %sm = scalar.addf %scaled, %noise : f32
+          scf.yield %sm, %id : f32, i32
+        } else {
+          scf.yield %lowest, %none : f32, i32
+        }
+        %best_g = kernel.workgroup.reduce<maxnumf> %g_sum : f32
+        %won = scalar.cmpf oeq, %g_sum, %best_g : f32
+        %cand = scf.select %won, %g_id, %none : i32
+        %win = kernel.workgroup.reduce<minsi> %cand : i32
+        scf.yield %win : i32
+      } else {
+        %win0 = view.load %picks[0] : view<64xi32> -> i32
+        scf.yield %win0 : i32
+      }
+      scf.yield %pick : i32
+    }
+
+    scf.if %leader {
+      view.store %drawn, %ov[%s] : i32, view<[%S]xi32>
+    }
+  }
+  kernel.return
+}

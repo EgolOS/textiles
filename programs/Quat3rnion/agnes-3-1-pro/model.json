@@ -1,0 +1,156 @@
+{
+  "schema_version": 1,
+  "model": {
+    "id": "Quat3rnion/agnes-3-1-pro",
+    "name": "Agnes-3.1-Pro (W4-N16K16 + Surgical-FP8 + DFlash2 + Disk-Backed PLE)"
+  },
+  "origins": {
+    "checkpoint": {
+      "kind": "hf",
+      "repository": "Agnes-AI/Agnes-3.1-Pro",
+      "revision": "dee00f89ec797912d6edc350e737b75887aa23d1"
+    },
+    "prepared": {
+      "kind": "hf",
+      "repository": "Quat3rnion/Agnes-3.1-Pro-Halogen-Loom",
+      "revision": "35a0432be4bebe9d260dc97d2b197ab9f477b92c"
+    }
+  },
+  "services": {
+    "chat": {
+      "kind": "text",
+      "version": 1
+    }
+  },
+  "programs": {
+    "source": {
+      "inputs": [
+        {
+          "path": "program/prepare.loom",
+          "data": [
+            "weights.loom",
+            "llm_config.json"
+          ]
+        },
+        "program/control.loom",
+        "program/storage.loom",
+        "program/service.loom"
+      ],
+      "libraries": [
+        "motif/ngram6.loom",
+        "motif/compact_logits.loom",
+        "motif/moe_route_sort.loom",
+        "motif/recurrent_fork.loom",
+        "program/llm.loom",
+        "program/engram.loom"
+      ]
+    }
+  },
+  "variants": {
+    "native": {
+      "services": {
+        "chat": {
+          "programs": [
+            "source"
+          ],
+          "config": {
+            "llm.card": true,
+            "llm.logits": false
+          },
+          "parameters": {
+            "model": {
+              "origin": "@prepared/",
+              "files": [
+                {
+                  "path": "parameter/io.safetensors",
+                  "format": "safetensors"
+                },
+                {
+                  "path": "parameter/dense.safetensors",
+                  "format": "safetensors"
+                },
+                {
+                  "path": "parameter/experts_00_06.safetensors",
+                  "format": "safetensors"
+                },
+                {
+                  "path": "parameter/experts_07_13.safetensors",
+                  "format": "safetensors"
+                },
+                {
+                  "path": "parameter/experts_14_20.safetensors",
+                  "format": "safetensors"
+                },
+                {
+                  "path": "parameter/experts_21_27.safetensors",
+                  "format": "safetensors"
+                },
+                {
+                  "path": "parameter/experts_28_34.safetensors",
+                  "format": "safetensors"
+                },
+                {
+                  "path": "parameter/experts_35_41.safetensors",
+                  "format": "safetensors"
+                },
+                {
+                  "path": "parameter/experts_42_48.safetensors",
+                  "format": "safetensors"
+                },
+                {
+                  "path": "parameter/experts_49_55.safetensors",
+                  "format": "safetensors"
+                },
+                {
+                  "path": "parameter/ple_ngram_0.safetensors",
+                  "format": "safetensors"
+                },
+                {
+                  "path": "parameter/ple_ngram_1.safetensors",
+                  "format": "safetensors"
+                },
+                {
+                  "path": "parameter/ple_ngram_2.safetensors",
+                  "format": "safetensors"
+                },
+                {
+                  "path": "parameter/ple_ngram_3.safetensors",
+                  "format": "safetensors"
+                }
+              ]
+            },
+            "dflash": {
+              "origin": "@prepared/",
+              "files": [
+                {
+                  "path": "parameter/dflash.safetensors",
+                  "format": "safetensors"
+                }
+              ]
+            }
+          },
+          "tokenizers": {
+            "text": "tokenizer.json"
+          }
+        }
+      }
+    }
+  },
+  "presets": {
+    "chat": {
+      "service": "chat",
+      "variant": "native",
+      "programs": "source",
+      "execution": {
+        "rows": 4,
+        "max_sessions": 4,
+        "context_capacity": 131072,
+        "prefill_capacity": 2048,
+        "max_tokens": 4096,
+        "prefix_cache_capacity": 2,
+        "session_cache_capacity": 0,
+        "draft_depth": 3
+      }
+    }
+  }
+}

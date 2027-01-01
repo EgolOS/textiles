@@ -1,0 +1,295 @@
+// Agnes-3.1-Pro PLE n-gram request generator:
+// Matches AgnesProTextNGramEmbedding (modeling_agnes_pro.py):
+// - 1 PLE layer (0-indexed layer 1, ple_layer_ids = [2])
+// - Order 3 (8 bigram heads 0..7 + 8 trigram heads 8..15 = 16 heads total)
+// - Row width: 160 BF16 = 320 bytes/row (16 heads -> 5,120 bytes/token in %residual)
+// - Split across 4 disk-backed safetensors files (4 heads/file = ~25.60 GB each):
+//     file 0: heads 0..3, file 1: heads 4..7, file 2: heads 8..11, file 3: heads 12..15.
+// - EOS reset token ID = 248044 (<|endoftext|>).
+// - Each span owns [2 prior token IDs, span token IDs] at 3 * packed_start in scratch.
+// - Recurrent PLE 2-token history sits at byte offset 137,650,176 inside each slot's recurrent region.
+
+kernel.def export("agnes_ple_gather_hist") @agnes_ple_gather_hist(%spans: index) {
+  %c1 = index.constant 1 : index
+  %wave = index.constant 32 : index
+  kernel.launch.config workgroups(%spans, %c1, %c1) workgroup_size(%wave, %c1, %c1) : index
+} launch(%t_arg: index, %s_arg: index, %meta: buffer, %tokens: buffer, %origins: buffer, %arena: buffer, %scratch: buffer) {
+  %T = index.assume %t_arg [range(%t_arg, 1, 2048)] : index
+  %S = index.assume %s_arg [range(%s_arg, 1, 2048)] : index
+  %o0 = index.constant 0 : offset
+  %header = index.constant 16 : offset
+  %history = index.constant 137650176 : offset
+  %c1 = index.constant 1 : index
+  %c2 = index.constant 2 : index
+  %c3 = index.constant 3 : index
+  %wave = index.constant 32 : index
+  %size = index.mul %T, %c3 : index
+  %hdr = buffer.view %meta[%o0] : buffer -> view<4xi32>
+  %plan = buffer.view %meta[%header] : buffer -> view<[%S]x9xi32>
+  %table = buffer.view %origins[%o0] : buffer -> view<4x5xi64>
+  %ids = buffer.view %tokens[%o0] : buffer -> view<[%T]xi32>
+  %seq = buffer.view %scratch[%o0] : buffer -> view<[%size]xi32>
+  %wg = kernel.workgroup.id<x> : index
+  %s = index.assume %wg [lt(%wg, %S)] : index
+  %si = index.cast %s : index to i32
+  %lane = kernel.workitem.id<x> : index
+  %count = view.load %hdr[0] : view<4xi32> -> i32
+  %live = scalar.cmpi ult, %si, %count : i32
+  scf.if %live {
+    %len32 = view.load %plan[%s, 0] : view<[%S]x9xi32> -> i32
+    %pos32 = view.load %plan[%s, 1] : view<[%S]x9xi32> -> i32
+    %row32 = view.load %plan[%s, 3] : view<[%S]x9xi32> -> i32
+    %start32 = view.load %plan[%s, 4] : view<[%S]x9xi32> -> i32
+    %length = scalar.assume %len32 [range(%len32, 1, 2048)] : i32
+    %begin32 = scalar.assume %start32 [range(%start32, 0, 2047)] : i32
+    %len = index.cast %length : i32 to index
+    %start = index.cast %begin32 : i32 to index
+    %base = index.mul %start, %c3 : index
+    // Lanes 0..1 populate [t-2, t-1] from recurrent history (tail[0]=newest=t-1, tail[1]=t-2) or EOS=248044.
+    %prefix = index.cmp ult, %lane, %c2 : index
+    scf.if %prefix {
+      %j = index.sub %c1, %lane : index
+      %j32 = index.cast %j : index to i32
+      %exists = scalar.cmpi ult, %j32, %pos32 : i32
+      %prior = scf.if %exists -> (i32) {
+        %row = scalar.assume %row32 [range(%row32, 0, 3)] : i32
+        %r = index.cast %row : i32 to index
+        %reader = view.load %table[%r, 0] : view<4x5xi64> -> i64
+        %writer = view.load %table[%r, 1] : view<4x5xi64> -> i64
+        %frontier = view.load %table[%r, 3] : view<4x5xi64> -> i64
+        %pos = scalar.extui %pos32 : i32 to i64
+        %first = scalar.cmpi eq, %pos, %frontier : i64
+        %chosen = scf.select %first, %reader, %writer : i64
+        %src = scalar.assume %chosen [range(%chosen, 0, 9223372036854775807)] : i64
+        %off = index.cast %src : i64 to offset
+        %at = index.add %off, %history : offset
+        %tail = buffer.view %arena[%at] : buffer -> view<2xi32>
+        %k = index.assume %j [range(%j, 0, 1)] : index
+        %old = view.load %tail[%k] : view<2xi32> -> i32
+        scf.yield %old : i32
+      } else {
+        %eos = scalar.constant 248044 : i32
+        scf.yield %eos : i32
+      }
+      %p = index.add %base, %lane : index
+      %pb = index.assume %p [lt(%p, %size)] : index
+      view.store %prior, %seq[%pb] : i32, view<[%size]xi32>
+    }
+    scf.for %i = [%lane to %len step %wave] {
+      %slot = index.add %start, %i : index
+      %t = index.assume %slot [lt(%slot, %T)] : index
+      %raw = view.load %ids[%t] : view<[%T]xi32> -> i32
+      %begin = index.add %base, %c2 : index
+      %p = index.add %begin, %i : index
+      %pb = index.assume %p [lt(%p, %size)] : index
+      view.store %raw, %seq[%pb] : i32, view<[%size]xi32>
+    }
+  }
+  kernel.return
+}
+
+// One wave per (packed token, PLE shard file g in 0..3).
+// Lanes 0..3 emit one 64-byte HAL record each for heads (4*g + 0..3).
+kernel.def export("agnes_ple_records") @agnes_ple_records(%tokens: index) {
+  %c1 = index.constant 1 : index
+  %c4 = index.constant 4 : index
+  %wave = index.constant 32 : index
+  kernel.launch.config workgroups(%tokens, %c4, %c1) workgroup_size(%wave, %c1, %c1) : index
+} launch(%t_arg: index, %s_arg: index, %meta: buffer, %origins: buffer, %arena: buffer, %scratch: buffer, %multipliers: buffer, %primes: buffer, %local_offsets: buffer, %requests: buffer) {
+  %T = index.assume %t_arg [range(%t_arg, 1, 2048)] : index
+  %S = index.assume %s_arg [range(%s_arg, 1, 2048)] : index
+  %o0 = index.constant 0 : offset
+  %header = index.constant 16 : offset
+  %history = index.constant 137650176 : offset
+  %record = index.constant 64 : offset
+  %c0 = index.constant 0 : index
+  %c1 = index.constant 1 : index
+  %c2 = index.constant 2 : index
+  %c3 = index.constant 3 : index
+  %c4 = index.constant 4 : index
+  %c8 = index.constant 8 : index
+  %c16 = index.constant 16 : index
+  %z32 = scalar.constant 0 : i32
+  %z64 = scalar.constant 0 : i64
+  %eos_i32 = scalar.constant 248044 : i32
+  %bytes = scalar.constant 320 : i64
+  %size = index.mul %T, %c3 : index
+  %hdr = buffer.view %meta[%o0] : buffer -> view<4xi32>
+  %plan = buffer.view %meta[%header] : buffer -> view<[%S]x9xi32>
+  %table = buffer.view %origins[%o0] : buffer -> view<4x5xi64>
+  %seq = buffer.view %scratch[%o0] : buffer -> view<[%size]xi32>
+  %mul = buffer.view %multipliers[%o0] : buffer -> view<3xi64>
+  %prime = buffer.view %primes[%o0] : buffer -> view<16xi64>
+  %loc_off = buffer.view %local_offsets[%o0] : buffer -> view<16xi64>
+  %wg = kernel.workgroup.id<x> : index
+  %t = index.assume %wg [lt(%wg, %T)] : index
+  %y = kernel.workgroup.id<y> : index
+  %grp = index.assume %y [range(%y, 0, 3)] : index
+  %lane = kernel.workitem.id<x> : index
+  %t32 = index.cast %t : index to i32
+  %count = view.load %hdr[0] : view<4xi32> -> i32
+  %bounded = scalar.assume %count [range(%count, 0, 2048)] : i32
+  %live = index.cast %bounded : i32 to index
+  %capacity = index.mul %T, %c4 : index
+  %stride = index.add %capacity, %c1 : index
+  %list = index.mul %grp, %stride : index
+  %at = index.scale %list, %record : index, offset -> offset
+  %start = index.add %at, %record : offset
+  %records = buffer.view %requests[%start] : buffer -> view<[%capacity]x8xi64>
+
+  // Pre-fill padded slots with valid row-0 reads so read_indirect executes cleanly.
+  %init_active = index.cmp ult, %lane, %c4 : index
+  scf.if %init_active {
+    %icol = index.assume %lane [range(%lane, 0, 3)] : index
+    %ihead = index.madd %grp, %c4, %icol : index
+    %islot = index.madd %t, %c4, %icol : index
+    %in_n = index.assume %islot [lt(%islot, %capacity)] : index
+    %idst_row = index.madd %t, %c16, %ihead : index
+    %idst64 = index.cast %idst_row : index to i64
+    %idst = scalar.muli %idst64, %bytes : i64
+    view.store %z64, %records[%in_n, 0] : i64, view<[%capacity]x8xi64>
+    view.store %idst, %records[%in_n, 1] : i64, view<[%capacity]x8xi64>
+    view.store %bytes, %records[%in_n, 2] : i64, view<[%capacity]x8xi64>
+    view.store %z64, %records[%in_n, 3] : i64, view<[%capacity]x8xi64>
+    view.store %z64, %records[%in_n, 4] : i64, view<[%capacity]x8xi64>
+    view.store %z64, %records[%in_n, 5] : i64, view<[%capacity]x8xi64>
+    view.store %z64, %records[%in_n, 6] : i64, view<[%capacity]x8xi64>
+    view.store %z64, %records[%in_n, 7] : i64, view<[%capacity]x8xi64>
+  }
+
+  scf.for %i = [%c0 to %live step %c1] {
+    %s = index.assume %i [lt(%i, %S)] : index
+    %len = view.load %plan[%s, 0] : view<[%S]x9xi32> -> i32
+    %begin = view.load %plan[%s, 4] : view<[%S]x9xi32> -> i32
+    %local = scalar.subi %t32, %begin : i32
+    %inside = scalar.cmpi ult, %local, %len : i32
+    scf.if %inside {
+      %start32 = scalar.assume %begin [range(%begin, 0, 2047)] : i32
+      %packed = index.cast %start32 : i32 to index
+      // current = 3 * packed + (t - packed) + 2 = 2 * packed + t + 2
+      %base = index.madd %packed, %c2, %t : index
+      %current = index.add %base, %c2 : index
+      %active = index.cmp ult, %lane, %c4 : index
+      scf.if %active {
+        %col = index.assume %lane [range(%lane, 0, 3)] : index
+        %head = index.madd %grp, %c4, %col : index
+        %hb = index.assume %head [range(%head, 0, 15)] : index
+        %p0 = index.assume %current [range(%current, 2, 6143), lt(%current, %size)] : index
+        %p1_r = index.sub %current, %c1 : index
+        %p1 = index.assume %p1_r [range(%p1_r, 1, 6142), lt(%p1_r, %size)] : index
+        %p2_r = index.sub %current, %c2 : index
+        %p2 = index.assume %p2_r [range(%p2_r, 0, 6141), lt(%p2_r, %size)] : index
+        %id0 = view.load %seq[%p0] : view<[%size]xi32> -> i32
+        %id1 = view.load %seq[%p1] : view<[%size]xi32> -> i32
+        %id2_raw = view.load %seq[%p2] : view<[%size]xi32> -> i32
+        // Exact _shift_right_ignore_eos semantics: s0=id[t], s1=id[t-1], s2=(id[t-1]==EOS)?EOS:id[t-2]
+        %p1_is_eos = scalar.cmpi eq, %id1, %eos_i32 : i32
+        %id2 = scf.select %p1_is_eos, %eos_i32, %id2_raw : i32
+
+        %s0 = scalar.extsi %id0 : i32 to i64
+        %s1 = scalar.extsi %id1 : i32 to i64
+        %s2 = scalar.extsi %id2 : i32 to i64
+        %m0 = view.load %mul[0] : view<3xi64> -> i64
+        %m1 = view.load %mul[1] : view<3xi64> -> i64
+        %m2 = view.load %mul[2] : view<3xi64> -> i64
+        %t0 = scalar.muli %s0, %m0 : i64
+        %t1 = scalar.muli %s1, %m1 : i64
+        %t2 = scalar.muli %s2, %m2 : i64
+        %h2 = scalar.xori %t0, %t1 : i64
+        %h3 = scalar.xori %h2, %t2 : i64
+        // Heads 0..7 are bigrams (grp 0..1), heads 8..15 are trigrams (grp 2..3).
+        %is_tri = index.cmp uge, %hb, %c8 : index
+        %hash = scf.select %is_tri, %h3, %h2 : i64
+
+        // Python/Torch torch.remainder (non-negative in [0, modulus))
+        %modulus = view.load %prime[%hb] : view<16xi64> -> i64
+        %first = view.load %loc_off[%hb] : view<16xi64> -> i64
+        %srem = scalar.remsi %hash, %modulus : i64
+        %is_neg = scalar.cmpi slt, %srem, %z64 : i64
+        %srem_pos = scalar.addi %srem, %modulus : i64
+        %rem = scf.select %is_neg, %srem_pos, %srem : i64
+        %row = scalar.addi %first, %rem : i64
+        %src = scalar.muli %row, %bytes : i64
+        %slot = index.madd %t, %c4, %col : index
+        %n = index.assume %slot [lt(%slot, %capacity)] : index
+        %dst_row = index.madd %t, %c16, %hb : index
+        %dst64 = index.cast %dst_row : index to i64
+        %dst = scalar.muli %dst64, %bytes : i64
+        view.store %src, %records[%n, 0] : i64, view<[%capacity]x8xi64>
+        view.store %dst, %records[%n, 1] : i64, view<[%capacity]x8xi64>
+        view.store %bytes, %records[%n, 2] : i64, view<[%capacity]x8xi64>
+        view.store %z64, %records[%n, 3] : i64, view<[%capacity]x8xi64>
+        view.store %z64, %records[%n, 4] : i64, view<[%capacity]x8xi64>
+        view.store %z64, %records[%n, 5] : i64, view<[%capacity]x8xi64>
+        view.store %z64, %records[%n, 6] : i64, view<[%capacity]x8xi64>
+        view.store %z64, %records[%n, 7] : i64, view<[%capacity]x8xi64>
+      }
+      // Commit last 2 token IDs once (grp==0, last token of non-speculative span), newest first.
+      %c1_i32 = scalar.constant 1 : i32
+      %c4_i32 = scalar.constant 4 : i32
+      %sp_flags = view.load %plan[%s, 6] : view<[%S]x9xi32> -> i32
+      %spec_bit = scalar.andi %sp_flags, %c4_i32 : i32
+      %not_spec = scalar.cmpi eq, %spec_bit, %z32 : i32
+      %end = scalar.addi %local, %c1_i32 : i32
+      %final = scalar.cmpi eq, %end, %len : i32
+      %g0 = index.cmp eq, %grp, %c0 : index
+      %low = index.cmp ult, %lane, %c2 : index
+      %owner = scalar.andi %g0, %low : i1
+      %commit0 = scalar.andi %owner, %final : i1
+      %commit = scalar.andi %commit0, %not_spec : i1
+      scf.if %commit {
+        %row32 = view.load %plan[%s, 3] : view<[%S]x9xi32> -> i32
+        %row = scalar.assume %row32 [range(%row32, 0, 3)] : i32
+        %r = index.cast %row : i32 to index
+        %dst_base = view.load %table[%r, 1] : view<4x5xi64> -> i64
+        %writer = scalar.assume %dst_base [range(%dst_base, 0, 9223372036854775807)] : i64
+        %off = index.cast %writer : i64 to offset
+        %dest = index.add %off, %history : offset
+        %tail = buffer.view %arena[%dest] : buffer -> view<2xi32>
+        %j = index.assume %lane [range(%lane, 0, 1)] : index
+        %p = index.sub %current, %j : index
+        %pb = index.assume %p [range(%p, 0, 6143), lt(%p, %size)] : index
+        %id = view.load %seq[%pb] : view<[%size]xi32> -> i32
+        view.store %id, %tail[%j] : i32, view<2xi32>
+      }
+    }
+  }
+
+  // Write request count header for shard file `grp`.
+  %lead = index.cmp eq, %t, %c0 : index
+  %low8 = index.cmp ult, %lane, %c8 : index
+  %write = scalar.andi %lead, %low8 : i1
+  scf.if %write {
+    %head = buffer.view %requests[%at] : buffer -> view<8xi64>
+    %j = index.assume %lane [range(%lane, 0, 7)] : index
+    %first = index.cmp eq, %j, %c0 : index
+    %tot_live32 = view.load %hdr[3] : view<4xi32> -> i32
+    %tot_live64 = scalar.extui %tot_live32 : i32 to i64
+    %c4_64 = scalar.constant 4 : i64
+    %live_entries = scalar.muli %tot_live64, %c4_64 : i64
+    %cap64 = index.cast %capacity : index to i64
+    %has_live = scalar.cmpi ugt, %live_entries, %z64 : i64
+    %clamped = scalar.minui %live_entries, %cap64 : i64
+    %entries = scf.select %has_live, %clamped, %cap64 : i64
+    %word = scf.select %first, %entries, %z64 : i64
+    view.store %word, %head[%j] : i64, view<8xi64>
+  }
+  kernel.return
+}
+
+config.decl @llm.tokens : %value: index where [range(%value, 1, 2048)]
+config.decl @llm.spans : %value: index where [range(%value, 1, 2048)]
+
+command.def public @llm_ple_requests() launch(%weights: buffer, %metadata: buffer, %tokens: buffer, %origins: buffer, %arena: buffer, %requests: buffer) {
+  %T = config.get @llm.tokens : index
+  %S = config.get @llm.spans : index
+  %slot = index.constant 12 : offset
+  %bytes = index.scale %T, %slot : index, offset -> offset
+  %seq = buffer.alloca<global> align(256) %bytes : buffer
+  %mul = command.parameter %weights, "ple.multipliers" : view<24xi8>
+  %primes = command.parameter %weights, "ple.primes" : view<128xi8>
+  %loc_off = command.parameter %weights, "ple.local_offsets" : view<128xi8>
+  kernel.launch @agnes_ple_gather_hist[%S](%T, %S, %metadata, %tokens, %origins, %arena, %seq) : [index](index, index, buffer, buffer, buffer, buffer, buffer)
+  kernel.launch @agnes_ple_records[%T](%T, %S, %metadata, %origins, %arena, %seq, %mul, %primes, %loc_off, %requests) : [index](index, index, buffer, buffer, buffer, buffer, view<24xi8>, view<128xi8>, view<128xi8>, buffer)
+  command.return
+}

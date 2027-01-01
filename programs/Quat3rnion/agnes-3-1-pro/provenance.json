@@ -1,0 +1,127 @@
+{
+  "schema": 1,
+  "program": "Quat3rnion/agnes-3-1-pro",
+  "authors": [
+    {
+      "github": "Quat3rnion"
+    }
+  ],
+  "license": "Apache-2.0",
+  "derived_from": [
+    {
+      "source": "https://github.com/loom-fun/loom-skills",
+      "revision": "7742274043128fb58b4665585c9c1892905193a4",
+      "license": "MIT",
+      "changes": "Text service v1 package structure (prepare, storage, control, service, weights, Gumbel-max sampling, XML-to-host tools.parse_xml adapter)."
+    },
+    {
+      "source": "https://github.com/ROCm/hrx-loom-library",
+      "revision": "via loom-skills 7742274043128fb58b4665585c9c1892905193a4 (THIRD_PARTY_NOTICES.md)",
+      "license": "MIT"
+    },
+    {
+      "source": "https://github.com/peonist-ai/textiles",
+      "revision": "fae837b5e3bf28cb6f699c6d42dc08e3a81e121b",
+      "license": "Apache-2.0",
+      "changes": "Vendored canonical kernel-kit templates (moe/route_sort, runtime/recurrent_fork, runtime/ngram6, runtime/compact_logits) and adapted 4-way file-backed n-gram staging, prefix-cache recurrent fork, W4-N16K16 quantization, speculative DFlash2/6-gram drafting, and Gumbel-max sampling patterns from programs/Quat3rnion/hy41-flash and programs/Quat3rnion/nemochonk."
+    }
+  ],
+  "weights": [
+    {
+      "repository": "Quat3rnion/Agnes-3.1-Pro-Halogen-Loom",
+      "revision": "35a0432be4bebe9d260dc97d2b197ab9f477b92c",
+      "license": "Qwen-Community-License-1.0"
+    },
+    {
+      "repository": "incoai/Qwen3.8-Flash-Next-DFlash2",
+      "revision": "99c1a314258760758f7a3a0a40172da1029d7289",
+      "license": "Apache-2.0"
+    },
+    {
+      "repository": "Agnes-AI/Agnes-3.1-Pro",
+      "revision": "dee00f89ec797912d6edc350e737b75887aa23d1",
+      "license": "Qwen-Community-License-1.0"
+    }
+  ],
+  "third_party_files": [
+    {
+      "path": "tokenizer.json",
+      "source": "https://huggingface.co/Agnes-AI/Agnes-3.1-Pro/blob/dee00f89ec797912d6edc350e737b75887aa23d1/tokenizer.json",
+      "license": "Qwen-Community-License-1.0"
+    },
+    {
+      "path": "QWEN-COMMUNITY-LICENSE-1.0",
+      "source": "https://huggingface.co/Agnes-AI/Agnes-3.1-Pro/blob/dee00f89ec797912d6edc350e737b75887aa23d1/LICENSE",
+      "license": "Qwen-Community-License-1.0"
+    },
+    {
+      "path": "LOOM-KIT-LICENSE",
+      "source": "https://github.com/loom-fun/loom-skills/blob/7742274043128fb58b4665585c9c1892905193a4/LICENSE",
+      "license": "MIT"
+    },
+    {
+      "path": "ROCM-LOOM-LICENSE",
+      "source": "https://github.com/ROCm/hrx-loom-library/blob/8966651c36f2895cd53ac904e32954f9213a4c55/LICENSE",
+      "license": "MIT"
+    },
+    {
+      "path": "weights.loom",
+      "source": "https://github.com/loom-fun/loom-skills/blob/7742274043128fb58b4665585c9c1892905193a4/skills/loom-port-llm/starter/templates/weights.loom",
+      "license": "MIT"
+    },
+    {
+      "path": "program/service.loom",
+      "source": "https://github.com/loom-fun/loom-skills/blob/7742274043128fb58b4665585c9c1892905193a4/skills/loom-port-llm/starter/templates/service.loom",
+      "license": "MIT",
+      "changes": "Adapted text service v1 exports for Agnes-3.1-Pro."
+    },
+    {
+      "path": "program/prepare.loom",
+      "source": "https://github.com/loom-fun/loom-skills/blob/7742274043128fb58b4665585c9c1892905193a4/skills/loom-port-llm/starter/templates/prepare.loom",
+      "license": "MIT",
+      "changes": "Adapted stage preparation, DFlash2 speculative stage binding (draft_depth 0..7), and 4-file disk-backed PLE request buffers for Agnes-3.1-Pro."
+    },
+    {
+      "path": "program/storage.loom",
+      "source": "https://github.com/loom-fun/loom-skills/blob/7742274043128fb58b4665585c9c1892905193a4/skills/loom-port-llm/starter/templates/storage.loom",
+      "license": "MIT",
+      "changes": "Adapted paged Q8_0 QSA KV + BF16 Indexer key pools, 42-layer GDN + L1 PLE recurrent state geometry, and 42.2 MB DFlash2 + 6-gram speculative carry ring for Agnes-3.1-Pro."
+    },
+    {
+      "path": "program/control.loom",
+      "source": "https://github.com/loom-fun/loom-skills/blob/7742274043128fb58b4665585c9c1892905193a4/skills/loom-port-llm/starter/templates/control.loom",
+      "license": "MIT",
+      "changes": "Adapted Agnes-3.1-Pro chat template, reasoning effort modes (none/low/medium/high/xhigh), native Qwen3 XML tool calling via host tools.parse_xml, Gumbel-max sampling, 6-gram + DFlash2 speculative control, and 4-way file-backed PLE orchestration."
+    }
+  ],
+  "loom_version": "0.3.0",
+  "tested_with": "halogen-flash-server 0.27.1 (stock 110 GB pool, HALOGEN_KV_SLOTS=4 and 2, draft_depth=3, DSpark confidence gating + dynamic verify GEMMs + 536 MB hybrid W4-N16K16/FP8-blk64 DFlash2 inside 169.31 GB single HF repo: functional, reasoning_effort, OpenAI sampling, mixed-type XML tool-calling, 4-client concurrency, RAM/2-lane/disk-restart prefix cache parity, 4K/8K/16K/32K cold prefill + 4/4 needles, cancel recovery, live GPU quality gate HALOGEN_LOOM_LOGPROBS=1)",
+  "reported": {
+    "commit": "f6cdc4e79354404ecc90e1c19283c8b835f9b357",
+    "date": "2026-12-31",
+    "halogen_version": "0.27.1",
+    "machine": "Framework Desktop FRANMFCP06, Ryzen AI Max+ 395, Radeon 8060S, 128 GB",
+    "power_limit_w": 100,
+    "method": "HALOGEN_KV_SLOTS=4, context_capacity=131072, draft_depth=3, DSpark confidence gating + hybrid W4/FP8 DFlash2, stock 110 GB pool (verify_agnes_halogen.py: 256-tok C=1 dense prose, 4x192-tok C=4 decode, 42,607-tok 32K cold prefill + needle)",
+    "weights": {
+      "variant": "w4-n16k16-dflash2-w4fp8",
+      "sources": [
+        {
+          "repository": "Quat3rnion/Agnes-3.1-Pro-Halogen-Loom",
+          "revision": "35a0432be4bebe9d260dc97d2b197ab9f477b92c"
+        }
+      ]
+    },
+    "prefill": {
+      "prompt_tokens": 42607,
+      "tokens_per_s": 498.5
+    },
+    "decode": {
+      "tokens_per_s": 29.61
+    },
+    "decode_many": {
+      "streams": 4,
+      "tokens_per_s": 44.41
+    }
+  }
+}

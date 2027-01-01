@@ -1,0 +1,24 @@
+{
+  "eos_id": 248046,
+  "extra_eos_ids": [
+    248044
+  ],
+  "vocab": 248320,
+  "chat": {
+    "call_format": "qwen3_xml",
+    "terminal": "<|im_end|>",
+    "bos": "<|endoftext|>",
+    "thinking": "toggle",
+    "think_open": "<think>",
+    "think_close": "</think>",
+    "think_end": "</think>",
+    "call_marker": "<tool_call>",
+    "reasoning_efforts": [
+      "none",
+      "low",
+      "medium",
+      "xhigh"
+    ],
+    "reasoning_default": "xhigh"
+  }
+}
