@@ -30,9 +30,15 @@ def emit_fp8_lin(lines, name_prefix: str, M: int, K: int, x_var: str, out_var: s
     m_wg = M // 4
     m_t64 = M // 64
     lines.append(f"  scf.if {use_wmma_var} {{")
-    lines.append(
-        f"    kernel.launch @agnes_fp8_blk64_wmma[%c_{m_t64}, {t_t64_var}](%c_{M}, %c_{K}, {rows_var}, {silu_flag}, {x_var}, {cw}, {sw}, {out_var}) : [index, index](index, index, index, i1, buffer, view<{c_bytes}xi8>, view<{s_bytes}xi8>, buffer)"
-    )
+    if (not is_verify_dyn) and (not do_silu4) and (M % 128 == 0):
+        m_t128 = M // 128
+        lines.append(
+            f"    kernel.launch @agnes_fp8_blk64_wmma_fast[%c_{m_t128}, {t_t64_var}](%c_{M}, %c_{K}, {rows_var}, {x_var}, {cw}, {sw}, {out_var}) : [index, index](index, index, index, buffer, view<{c_bytes}xi8>, view<{s_bytes}xi8>, buffer)"
+        )
+    else:
+        lines.append(
+            f"    kernel.launch @agnes_fp8_blk64_wmma[%c_{m_t64}, {t_t64_var}](%c_{M}, %c_{K}, {rows_var}, {silu_flag}, {x_var}, {cw}, {sw}, {out_var}) : [index, index](index, index, index, i1, buffer, view<{c_bytes}xi8>, view<{s_bytes}xi8>, buffer)"
+        )
     lines.append("  } else {")
     lines.append(f"    scf.if {use_t4_var} {{")
     if is_verify_dyn:
@@ -141,9 +147,44 @@ def emit_bf16_lin(lines, key: str, M: int, K: int, x_var: str, out_var: str, row
 
 
 def emit_mhc4_pre(lines, prefix: str, has_inject: bool, tag: str, is_verify_dyn: bool = False):
-    """mHC4 input mix: x4 -> hc_norm -> fused (hc_down + silu(/4)) -> hc_up + mix_combine."""
+    """mHC4 input mix: fused FP16-norm/down+inj/up+combine for prefill (T>=16), decode/verify path untouched."""
     nw = f"%{tag}_nw"
     lines.append(f'  {nw} = command.parameter %weights, "{prefix}.hc_norm" : view<40960xi8>')
+    if not is_verify_dyn:
+        dnc = f"%{tag}_dn_c"
+        dns = f"%{tag}_dn_s"
+        upc = f"%{tag}_up_c"
+        ups = f"%{tag}_up_s"
+        lines.append(f'  {dnc} = command.parameter %weights, "{prefix}.down.codes" : view<3276800xi8>')
+        lines.append(f'  {dns} = command.parameter %weights, "{prefix}.down.scales" : view<102400xi8>')
+        lines.append(f'  {upc} = command.parameter %weights, "{prefix}.up.codes" : view<3276800xi8>')
+        lines.append(f'  {ups} = command.parameter %weights, "{prefix}.up.scales" : view<102400xi8>')
+        if has_inject:
+            injw = f"%{tag}_inj_w"
+            lines.append(f'  {injw} = command.parameter %weights, "{prefix}.inject" : view<81920xi8>')
+            inj_arg, inj_ty, inj_flag = injw, "view<81920xi8>", "%b_true"
+        else:
+            inj_arg, inj_ty, inj_flag = "%hc_up", "buffer", "%b_false"
+        lines.append("  scf.if %use_wmma {")
+        lines.append(f"    kernel.launch @agnes_hc_norm_4x2560_f16[%T](%T, %x4, {nw}, %hc_norm) : [index](index, buffer, view<40960xi8>, buffer)")
+        lines.append(f"    kernel.launch @agnes_hc_down_inj_wmma[%T_t64](%T, {inj_flag}, %hc_norm, {dnc}, {dns}, {inj_arg}, %hc_down, %hc_inj) : [index](index, i1, buffer, view<3276800xi8>, view<102400xi8>, {inj_ty}, buffer, buffer)")
+        lines.append(f"    kernel.launch @agnes_hc_up_combine_wmma[%T_t64](%T, %hc_down, {upc}, {ups}, %hc_norm, %blk_in) : [index](index, buffer, view<3276800xi8>, view<102400xi8>, buffer, buffer)")
+        lines.append("  } else {")
+        lines.append(f"    kernel.launch @agnes_hc_norm_4x2560[%T](%T, %x4, {nw}, %hc_norm) : [index](index, buffer, view<40960xi8>, buffer)")
+        lines.append("    scf.if %use_t4 {")
+        lines.append(f"      kernel.launch @agnes_fp8_blk64_gemm_t4[%c_80, %T_t4](%c_320, %c_10240, %T, %b_true, %hc_norm, {dnc}, {dns}, %hc_down) : [index, index](index, index, index, i1, buffer, view<3276800xi8>, view<102400xi8>, buffer)")
+        lines.append(f"      kernel.launch @agnes_fp8_blk64_gemm_t4[%c_2560, %T_t4](%c_10240, %c_320, %T, %b_false, %hc_down, {upc}, {ups}, %hc_up) : [index, index](index, index, index, i1, buffer, view<3276800xi8>, view<102400xi8>, buffer)")
+        lines.append("      kernel.launch @agnes_hc_mix_combine[%T](%T, %hc_up, %hc_norm, %blk_in) : [index](index, buffer, buffer, buffer)")
+        if has_inject:
+            lines.append(f"      kernel.launch @agnes_bf16_gemm_t4[%c_4, %T_t4](%c_4, %c_10240, %T, %hc_norm, {injw}, %hc_inj) : [index, index](index, index, index, buffer, view<81920xi8>, buffer)")
+        lines.append("    } else {")
+        lines.append(f"      kernel.launch @agnes_fp8_blk64_gemv_1row[%c_320, %T](%c_320, %c_10240, %T, %b_true, %hc_norm, {dnc}, {dns}, %hc_down) : [index, index](index, index, index, i1, buffer, view<3276800xi8>, view<102400xi8>, buffer)")
+        lines.append(f"      kernel.launch @agnes_hc_up_combine_gemv[%T](%T, %hc_down, {upc}, {ups}, %hc_norm, %blk_in) : [index](index, buffer, view<3276800xi8>, view<102400xi8>, buffer, buffer)")
+        if has_inject:
+            lines.append(f"      kernel.launch @agnes_bf16_gemv[%c_4, %T](%c_4, %c_10240, %T, %hc_norm, {injw}, %hc_inj) : [index, index](index, index, index, buffer, view<81920xi8>, buffer)")
+        lines.append("    }")
+        lines.append("  }")
+        return
     lines.append(f"  kernel.launch @agnes_hc_norm_4x2560[%T](%T, %x4, {nw}, %hc_norm) : [index](index, buffer, view<40960xi8>, buffer)")
     emit_fp8_lin(lines, f"{prefix}.down", 320, 10240, "%hc_norm", "%hc_down", "%T", "%use_wmma", "%T_t64", f"{tag}_dn", do_silu4=True, is_verify_dyn=is_verify_dyn)
     upc = f"%{tag}_up_c"
@@ -157,14 +198,9 @@ def emit_mhc4_pre(lines, prefix: str, has_inject: bool, tag: str, is_verify_dyn:
     lines.append("    kernel.launch @agnes_hc_mix_combine[%T](%T, %hc_up, %hc_norm, %blk_in) : [index](index, buffer, buffer, buffer)")
     lines.append("  } else {")
     lines.append("    scf.if %use_t4 {")
-    if is_verify_dyn:
-        lines.append(
-            f"      kernel.launch @agnes_fp8_blk64_gemm_t4_dyn[%c_2560, %n_act_tok](%c_10240, %c_320, %T, %b_false, %act_tok_ids, %n_act_tok, %hc_down, {upc}, {ups}, %hc_up) : [index, buffer](index, index, index, i1, buffer, buffer, buffer, view<3276800xi8>, view<102400xi8>, buffer)"
-        )
-    else:
-        lines.append(
-            f"      kernel.launch @agnes_fp8_blk64_gemm_t4[%c_2560, %T_t4](%c_10240, %c_320, %T, %b_false, %hc_down, {upc}, {ups}, %hc_up) : [index, index](index, index, index, i1, buffer, view<3276800xi8>, view<102400xi8>, buffer)"
-        )
+    lines.append(
+        f"      kernel.launch @agnes_fp8_blk64_gemm_t4_dyn[%c_2560, %n_act_tok](%c_10240, %c_320, %T, %b_false, %act_tok_ids, %n_act_tok, %hc_down, {upc}, {ups}, %hc_up) : [index, buffer](index, index, index, i1, buffer, buffer, buffer, view<3276800xi8>, view<102400xi8>, buffer)"
+    )
     lines.append("      kernel.launch @agnes_hc_mix_combine[%T](%T, %hc_up, %hc_norm, %blk_in) : [index](index, buffer, buffer, buffer)")
     lines.append("    } else {")
     lines.append(
@@ -816,7 +852,7 @@ def generate(dflash_fmt: str = "bf16") -> str:
     lines.append("")
 
     kdir = Path(__file__).resolve().parent / "kernels"
-    for kname in ("agnes_arch.loom", "agnes_qsa_prefill.loom", "agnes_gdn_prefill.loom", "agnes_fp8_blk64.loom", "agnes_w4_n16k16.loom", "agnes_sample.loom", "agnes_spec.loom", "agnes_dflash.loom"):
+    for kname in ("agnes_arch.loom", "agnes_qsa_prefill.loom", "agnes_gdn_prefill.loom", "agnes_fp8_blk64.loom", "agnes_fp8_mhc_prefill.loom", "agnes_w4_n16k16.loom", "agnes_sample.loom", "agnes_spec.loom", "agnes_dflash.loom"):
         lines.append(f"// ==================== {kname} ====================")
         lines.append((kdir / kname).read_text(encoding="utf-8").rstrip())
         lines.append("")
