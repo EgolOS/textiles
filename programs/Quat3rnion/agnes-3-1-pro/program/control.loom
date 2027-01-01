@@ -975,16 +975,12 @@ func.def @sanitize_xml_calls(%response: buffer) -> (buffer) {
   %fnc_lo = buffer.length %fn_close
   %fnc_l = index.cast %fnc_lo : offset to i64
 
-  // Advance past the last </think> marker if present.
+  // Advance past the first </think> marker if present (so a literal </think>
+  // inside a tool argument cannot skip earlier tool calls).
   %th0 = func.call @str_find(%response, %tc_close_th, %c0) : (buffer, buffer, i64) -> (i64)
-  %scan_start, %_th_p = scf.while(%ss = %c0 : i64, %tp = %th0 : i64) -> (i64, i64) {
-    %go = scalar.cmpi sge, %tp, %c0 : i64
-    scf.condition %go, %ss, %tp : i1, i64, i64
-  } do(%ss: i64, %tp: i64) {
-    %after = scalar.addi %tp, %th_l : i64
-    %nxt = func.call @str_find(%response, %tc_close_th, %after) : (buffer, buffer, i64) -> (i64)
-    scf.yield %after, %nxt : i64, i64
-  }
+  %has_th = scalar.cmpi sge, %th0, %c0 : i64
+  %after_th = scalar.addi %th0, %th_l : i64
+  %scan_start = scf.select %has_th, %after_th, %c0 : i64
 
   %first = func.call @str_find(%response, %tc_open, %scan_start) : (buffer, buffer, i64) -> (i64)
   %out, %_end_p, %_cnt = scf.while(%acc = %empty : buffer, %pos = %first : i64, %cnt = %c0 : i64) -> (buffer, i64, i64) {

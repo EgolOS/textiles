@@ -326,7 +326,6 @@ kernel.def target(@agnes_gdn_pf_w32) export("agnes_gdn_wy_prep32") @agnes_gdn_wy
         %d8 = scalar.constant 8 : i32
         %d16 = scalar.constant 16 : i32
         %p1, %ok1 = kernel.subgroup.shuffle<up> %g_v, %d1, %sw32 : f32, i32, i32
-        %g1 = scf.select %ok1, %g_v, %zf : f32
         %g1_a = scalar.addf %g_v, %p1 : f32
         %g1_f = scf.select %ok1, %g1_a, %g_v : f32
         %p2, %ok2 = kernel.subgroup.shuffle<up> %g1_f, %d2, %sw32 : f32, i32, i32

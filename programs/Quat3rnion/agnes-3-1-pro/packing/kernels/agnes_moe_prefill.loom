@@ -5,8 +5,8 @@
 //      Reuses every loaded W4 weight tile across up to 64 routed pairs (cuts 512-expert DRAM reads ~2.8x: 212 GB -> 75 GB!).
 //      Dual-mode LDS (8,704 B = 5 WGs/CU): ah[16,64] for W4A4 (moe.gu) OR ah[8,64]+al[8,64] for W4A8 (moe.dn).
 //      Supports optional F16 output (%out_f16) for moe.dn, cutting 210 MB -> 105 MB DRAM round-trip per layer!
-//   2. @agnes_hc_inject_vec4: 16-byte vector<4xf32> residual inject (5 x T WGs x 128 threads = 2560 exact).
-//   3. @agnes_moe_reduce_hc_inject_f16: 16-byte vectorized F16 moe_dn reduce + shared gate + 4-stream mHC4 inject.
+//   2. @agnes_moe_reduce_hc_inject_f32: 16-byte vectorized F32 moe_dn reduce + shared gate + 4-stream mHC4 inject.
+//   3. @agnes_hc_inject_norm_f16 & @agnes_moe_reduce_inject_norm_f32: fused mHC4 inject + next sub-layer RMSNorm -> F16.
 
 amdgpu.target<gfx11-generic> @agnes_moe_pf_w32 {subgroup_size = 32}
 
@@ -511,77 +511,6 @@ kernel.def target(@agnes_moe_pf_w32) export("agnes_moe_w4_wmma64") @agnes_moe_w4
         }
       }
     }
-  }
-  kernel.return
-}
-
-// ---- 4B. Vectorized mHC4 residual inject (16-byte vector<4xf32>, 5 x T WGs x 128 threads = 2560 exact!) ----
-kernel.def target(@agnes_moe_pf_w32) export("agnes_hc_inject_vec4") @agnes_hc_inject_vec4(%T: index) {
-  %c5 = index.constant 5 : index
-  %c1 = index.constant 1 : index
-  %th = index.constant 128 : index
-  kernel.launch.config workgroups(%c5, %T, %c1) workgroup_size(%th, %c1, %c1) : index
-} launch(%T_a: index, %inj_b: buffer, %y_b: buffer, %h_b: buffer) {
-  %inj, %y_buf, %h = buffer.assume.noalias %inj_b, %y_b, %h_b : buffer, buffer, buffer
-  %T = index.assume %T_a [range(%T_a, 1, 4096)] : index
-  %o0 = index.constant 0 : offset
-  %c0 = index.constant 0 : index
-  %c1 = index.constant 1 : index
-  %c2 = index.constant 2 : index
-  %c3 = index.constant 3 : index
-  %c128 = index.constant 128 : index
-  %wg_r = kernel.workgroup.id<x> : index
-  %wg = index.assume %wg_r [range(%wg_r, 0, 4)] : index
-  %t_r = kernel.workgroup.id<y> : index
-  %in_t = index.cmp ult, %t_r, %T : index
-  scf.if %in_t {
-    %t = index.assume %t_r [lt(%t_r, %T)] : index
-    %tid_r = kernel.workitem.id<x> : index
-    %tid = index.assume %tid_r [range(%tid_r, 0, 127)] : index
-    %d0 = index.mul %wg, %c128 : index
-    %d4 = index.add %d0, %tid : index
-
-    %iv = buffer.view %inj[%o0] : buffer -> view<[%T]x4xf32>
-    %yv = buffer.view %y_buf[%o0] : buffer -> view<[%T]x640x4xf32>
-    %hv = buffer.view %h[%o0] : buffer -> view<[%T]x4x640x4xf32>
-
-    %yv4 = vector.load %yv[%t, %d4, %c0] : view<[%T]x640x4xf32> -> vector<4xf32>
-    %q = scalar.constant 0.25 : f32
-    %two = scalar.constant 2.0 : f32
-
-    %ir0 = view.load %iv[%t, %c0] : view<[%T]x4xf32> -> f32
-    %ir1 = view.load %iv[%t, %c1] : view<[%T]x4xf32> -> f32
-    %ir2 = view.load %iv[%t, %c2] : view<[%T]x4xf32> -> f32
-    %ir3 = view.load %iv[%t, %c3] : view<[%T]x4xf32> -> f32
-    %is0 = scalar.mulf %ir0, %q : f32
-    %is1 = scalar.mulf %ir1, %q : f32
-    %is2 = scalar.mulf %ir2, %q : f32
-    %is3 = scalar.mulf %ir3, %q : f32
-    %ig0 = scalar.logisticf<afn> %is0 : f32
-    %ig1 = scalar.logisticf<afn> %is1 : f32
-    %ig2 = scalar.logisticf<afn> %is2 : f32
-    %ig3 = scalar.logisticf<afn> %is3 : f32
-    %iw0 = scalar.mulf %ig0, %two : f32
-    %iw1 = scalar.mulf %ig1, %two : f32
-    %iw2 = scalar.mulf %ig2, %two : f32
-    %iw3 = scalar.mulf %ig3, %two : f32
-    %w0v = vector.splat %iw0 : vector<4xf32>
-    %w1v = vector.splat %iw1 : vector<4xf32>
-    %w2v = vector.splat %iw2 : vector<4xf32>
-    %w3v = vector.splat %iw3 : vector<4xf32>
-
-    %h0 = vector.load %hv[%t, %c0, %d4, %c0] : view<[%T]x4x640x4xf32> -> vector<4xf32>
-    %h1 = vector.load %hv[%t, %c1, %d4, %c0] : view<[%T]x4x640x4xf32> -> vector<4xf32>
-    %h2 = vector.load %hv[%t, %c2, %d4, %c0] : view<[%T]x4x640x4xf32> -> vector<4xf32>
-    %h3 = vector.load %hv[%t, %c3, %d4, %c0] : view<[%T]x4x640x4xf32> -> vector<4xf32>
-    %n0 = vector.fmaf %w0v, %yv4, %h0 : vector<4xf32>
-    %n1 = vector.fmaf %w1v, %yv4, %h1 : vector<4xf32>
-    %n2 = vector.fmaf %w2v, %yv4, %h2 : vector<4xf32>
-    %n3 = vector.fmaf %w3v, %yv4, %h3 : vector<4xf32>
-    vector.store %n0, %hv[%t, %c0, %d4, %c0] : vector<4xf32>, view<[%T]x4x640x4xf32>
-    vector.store %n1, %hv[%t, %c1, %d4, %c0] : vector<4xf32>, view<[%T]x4x640x4xf32>
-    vector.store %n2, %hv[%t, %c2, %d4, %c0] : vector<4xf32>, view<[%T]x4x640x4xf32>
-    vector.store %n3, %hv[%t, %c3, %d4, %c0] : vector<4xf32>, view<[%T]x4x640x4xf32>
   }
   kernel.return
 }

@@ -130,7 +130,11 @@ kernel.def target(@agnes_df_w32) export("agnes_warm_build_list") @agnes_warm_bui
       %cur32 = view.load %plan[%sb, 4] : view<[%S]x9xi32> -> i32
       %lb = scalar.assume %len32 [range(%len32, 1, 4096)] : i32
       %li = index.cast %lb : i32 to index
-      %k_out = scf.for %j = [%c0 to %li step %c1](%kc = %k : index) -> (index) {
+      %c2048 = index.constant 2048 : index
+      %over = index.cmp ugt, %li, %c2048 : index
+      %j_sub = index.sub %li, %c2048 : index
+      %j_start = scf.select %over, %j_sub, %c0 : index
+      %k_out = scf.for %j = [%j_start to %li step %c1](%kc = %k : index) -> (index) {
         %ok = index.cmp ult, %kc, %T : index
         %kn = scf.if %ok -> (index) {
           %kb = index.assume %kc [ge(%kc, 0), lt(%kc, %T)] : index
