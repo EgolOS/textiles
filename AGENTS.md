@@ -14,6 +14,7 @@ Read the relevant guide before editing:
 - **Starting a new model or changing weights — kernel kit inventory:**
   run `python3 tools/sync-kernels.py --list` and check
   [kernels/registry.json](kernels/registry.json), [kernels/README.md](kernels/README.md),
+  [kernels/BENCHMARKS.md](kernels/BENCHMARKS.md),
   and [docs/kernel-kit.md](docs/kernel-kit.md). Reuse or adapt matching kernels
   and packers before writing new ones from scratch.
 - **Picking a weight format or quantization recipe:**
