@@ -5,7 +5,7 @@
 - Converts only the FLUX.2 VAE decoder (~198 MB) and encoder (~138 MB) from OIHW
   [Cout, Cin, KH, KW] to channels-last tap-major [KH*KW, Cout, Cin] F32 (and 1x1 convs
   to [Cout, Cin] F32, plus precomputed bn_std / bn_inv_std) in <out-dir>/.
-- Pass --skip-encoder to build only vae_decoder_cl.safetensors (text-to-image v1 preset).
+- Always writes both files: the package's one preset loads the encoder for text-to-image too.
 """
 from __future__ import annotations
 
@@ -86,8 +86,7 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--hf-dir", type=Path, required=True, help="Downloaded black-forest-labs/flux-3-image-klein directory")
     ap.add_argument("--out-dir", type=Path, required=True, help="Output directory for prepared parameter files (e.g. pkg/parameter)")
-    ap.add_argument("--with-encoder", action="store_true", help="Compatibility flag (encoder is prepared by default)")
-    ap.add_argument("--skip-encoder", action="store_true", help="Skip vae_encoder_cl.safetensors (text-to-image v1 preset only)")
+    ap.add_argument("--with-encoder", action="store_true", help="Compatibility flag (encoder is always prepared)")
     args = ap.parse_args()
 
     ae_path = args.hf_dir / "ae.safetensors"
@@ -95,8 +94,7 @@ def main() -> None:
         raise FileNotFoundError(f"Missing {ae_path}")
 
     prepare_vae_decoder(ae_path, args.out_dir / "vae_decoder_cl.safetensors")
-    if not args.skip_encoder:
-        prepare_vae_encoder(ae_path, args.out_dir / "vae_encoder_cl.safetensors")
+    prepare_vae_encoder(ae_path, args.out_dir / "vae_encoder_cl.safetensors")
 
     # Verify zero-copy shards exist (informational only)
     for rel in [

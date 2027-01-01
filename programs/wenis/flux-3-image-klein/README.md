@@ -72,7 +72,7 @@ hf download black-forest-labs/flux-3-image-klein \
             "text_encoder/tokenizer.json"
 ```
 
-2. Prepare the channels-last FLUX.2 VAE parameter files (`parameter/vae_decoder_cl.safetensors`, ~198.5 MB, and `parameter/vae_encoder_cl.safetensors`, ~137.7 MB, for the `edit` v2 preset; pass `--skip-encoder` for text-to-image only). The ~20.0 GB text encoder and DiT shards remain 100% untouched (zero-copy):
+2. Prepare the channels-last FLUX.2 VAE parameter files (`parameter/vae_decoder_cl.safetensors`, ~198.5 MB, and `parameter/vae_encoder_cl.safetensors`, ~137.7 MB). The `default` preset needs both files, for text-to-image as well as editing. The ~20.0 GB text encoder and DiT shards remain 100% untouched (zero-copy):
 
 ```bash
 python3 prepare_weights.py --hf-dir ./weights --out-dir ./parameter
