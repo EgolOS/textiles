@@ -285,7 +285,7 @@ def emit_target_body(lines, is_verify: bool):
         lines.append("  %max_cblk64 = index.div %ctx_p255, %c_256 : index")
         lines.append("  %max_cblk = index.mul %max_cblk64, %c_64 : index")
         lines.append("  %idx_alloc_n = scf.select %use_wmma, %max_cblk, %c_64 : index")
-        for ch in (256, 512, 768, 1024, 1280, 1536, 1792, 2048, 2304, 2560, 2816, 3072, 3328, 3584, 3840):
+        for ch in (1024, 2048, 3072):
             lines.append(f"  %has_tc_{ch} = index.cmp ugt, %T, %c_{ch} : index")
     lines.append("")
 
@@ -376,6 +376,7 @@ def emit_target_body(lines, is_verify: bool):
         lines.append("  %idx_ncblk = buffer.alloca<global> align(256) %sz_idx_cnt : buffer")
         lines.append("  %idx_nbk64 = buffer.alloca<global> align(256) %sz_idx_cnt : buffer")
         lines.append("  %idx_nfb = buffer.alloca<global> align(256) %sz_idx_cnt : buffer")
+        lines.append("  %idx_ns4 = buffer.alloca<global> align(256) %sz_idx_cnt : buffer")
     lines.append("")
 
     lines.append('  %emb_w = command.parameter %weights, "embed_tokens.weight" : view<1271398400xi8>')
@@ -391,7 +392,7 @@ def emit_target_body(lines, is_verify: bool):
     lines.append("  kernel.launch @agnes_build_desc[%T](%T, %S, %metadata, %desc) : [index](index, index, buffer, buffer)")
     if not is_verify:
         lines.append("  scf.if %use_wmma {")
-        lines.append("    kernel.launch @agnes_qsa_idx_plan[](%T, %S, %metadata, %idx_meta, %idx_ncblk, %idx_nbk64, %idx_nfb) : [](index, index, buffer, buffer, buffer, buffer, buffer)")
+        lines.append("    kernel.launch @agnes_qsa_idx_plan_s4[](%T, %S, %metadata, %idx_meta, %idx_ncblk, %idx_nbk64, %idx_nfb, %idx_ns4) : [](index, index, buffer, buffer, buffer, buffer, buffer, buffer)")
         lines.append("  }")
     lines.append("  kernel.launch @agnes_embed_hc4[%T](%T, %tokens, %desc, %emb_w, %x4) : [index](index, buffer, buffer, view<1271398400xi8>, buffer)")
     lines.append("")
@@ -462,15 +463,16 @@ def emit_target_body(lines, is_verify: bool):
             if not is_verify:
                 lines.append("  scf.if %use_wmma {")
                 lines.append(f"    kernel.launch @agnes_qsa_idx_build_bk[%idx_ncblk](%c_{qsa_idx}, %pool, %ctx, %max_cblk, %idx_meta, %origins, %arena, %{lp}_ikn, %yarn_invf, %idx_bk) : [buffer](index, index, index, index, buffer, buffer, buffer, view<512xi8>, view<128xi8>, buffer)")
-                lines.append("    kernel.launch @agnes_qsa_idx_score_wmma[%idx_nbk64](%T, %max_cblk, %c_0, %idx_meta, %qsa_iq, %idx_bk, %idx_sc) : [buffer](index, index, index, buffer, buffer, buffer, buffer)")
-                lines.append("    kernel.launch @agnes_qsa_idx_radix_top512[%idx_nbk64](%T, %max_cblk, %c_0, %desc, %idx_sc, %qsa_sel) : [buffer](index, index, index, buffer, buffer, buffer)")
-                for ch in (256, 512, 768, 1024, 1280, 1536, 1792, 2048, 2304, 2560, 2816, 3072, 3328, 3584, 3840):
+                lines.append("    kernel.launch @agnes_qsa_idx_score_wmma_s4[%idx_nbk64](%T, %max_cblk, %c_0, %idx_meta, %qsa_iq, %idx_bk, %idx_sc) : [buffer](index, index, index, buffer, buffer, buffer, buffer)")
+                lines.append("    kernel.launch @agnes_qsa_idx_radix_top512_s4[%idx_nbk64](%T, %max_cblk, %c_0, %idx_meta, %desc, %idx_sc, %qsa_sel) : [buffer](index, index, index, buffer, buffer, buffer, buffer)")
+                for ch in (1024, 2048, 3072):
                     lines.append(f"    scf.if %has_tc_{ch} {{")
-                    lines.append(f"      kernel.launch @agnes_qsa_idx_score_wmma[%idx_nbk64](%T, %max_cblk, %c_{ch}, %idx_meta, %qsa_iq, %idx_bk, %idx_sc) : [buffer](index, index, index, buffer, buffer, buffer, buffer)")
-                    lines.append(f"      kernel.launch @agnes_qsa_idx_radix_top512[%idx_nbk64](%T, %max_cblk, %c_{ch}, %desc, %idx_sc, %qsa_sel) : [buffer](index, index, index, buffer, buffer, buffer)")
+                    lines.append(f"      kernel.launch @agnes_qsa_idx_score_wmma_s4[%idx_nbk64](%T, %max_cblk, %c_{ch}, %idx_meta, %qsa_iq, %idx_bk, %idx_sc) : [buffer](index, index, index, buffer, buffer, buffer, buffer)")
+                    lines.append(f"      kernel.launch @agnes_qsa_idx_radix_top512_s4[%idx_nbk64](%T, %max_cblk, %c_{ch}, %idx_meta, %desc, %idx_sc, %qsa_sel) : [buffer](index, index, index, buffer, buffer, buffer, buffer)")
                     lines.append("    }")
                 lines.append(f"    kernel.launch @agnes_qsa_idx_fallback[%idx_nfb](%T, %c_{qsa_idx}, %pool, %ctx, %desc, %origins, %arena, %qsa_iq, %{lp}_ikn, %yarn_invf, %qsa_sel) : [buffer](index, index, index, index, buffer, buffer, buffer, buffer, view<512xi8>, view<128xi8>, buffer)")
-                lines.append(f"    kernel.launch @agnes_qsa_flash_wmma[%T](%T, %c_{qsa_idx}, %pool, %ctx, %desc, %origins, %arena, %tmp_c, %tmp_d, %qsa_sel, %tmp_a) : [index](index, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer)")
+                lines.append(f"    kernel.launch @agnes_qsa_flash_stride4_wmma[%idx_ns4](%T, %c_{qsa_idx}, %pool, %ctx, %idx_meta, %origins, %arena, %tmp_c, %tmp_d, %qsa_sel, %tmp_a) : [buffer](index, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer)")
+                lines.append(f"    kernel.launch @agnes_qsa_flash_wmma[%idx_nfb](%T, %c_{qsa_idx}, %pool, %ctx, %desc, %origins, %arena, %tmp_c, %tmp_d, %qsa_sel, %tmp_a) : [buffer](index, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer)")
                 lines.append("  } else {")
                 lines.append(f"    kernel.launch @agnes_qsa_indexer_select[%T](%T, %c_{qsa_idx}, %pool, %ctx, %desc, %origins, %arena, %qsa_iq, %{lp}_ikn, %yarn_invf, %qsa_sel) : [index](index, index, index, index, buffer, buffer, buffer, buffer, view<512xi8>, view<128xi8>, buffer)")
                 lines.append(f"    kernel.launch @agnes_qsa_gqa_splitk[%T](%T, %c_{qsa_idx}, %pool, %ctx, %desc, %origins, %arena, %tmp_c, %qsa_sel, %qsa_spm, %qsa_spl, %qsa_spo) : [index](index, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)")
@@ -913,7 +915,7 @@ def generate(dflash_fmt: str = "bf16") -> str:
     lines.append("")
 
     kdir = Path(__file__).resolve().parent / "kernels"
-    for kname in ("agnes_arch.loom", "agnes_qsa_prefill.loom", "agnes_gdn_prefill.loom", "agnes_fp8_blk64.loom", "agnes_fp8_mhc_prefill.loom", "agnes_w4_n16k16.loom", "agnes_moe_prefill.loom", "agnes_sample.loom", "agnes_spec.loom", "agnes_dflash.loom"):
+    for kname in ("agnes_arch.loom", "agnes_qsa_prefill.loom", "agnes_qsa_stridekv.loom", "agnes_gdn_prefill.loom", "agnes_fp8_blk64.loom", "agnes_fp8_mhc_prefill.loom", "agnes_w4_n16k16.loom", "agnes_moe_prefill.loom", "agnes_sample.loom", "agnes_spec.loom", "agnes_dflash.loom"):
         lines.append(f"// ==================== {kname} ====================")
         lines.append((kdir / kname).read_text(encoding="utf-8").rstrip())
         lines.append("")
