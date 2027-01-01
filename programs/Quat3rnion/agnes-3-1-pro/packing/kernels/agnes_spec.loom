@@ -90,6 +90,76 @@ kernel.def target(@agnes_spec_w32) export("agnes_build_spec_map") @agnes_build_s
   kernel.return
 }
 
+// ---- 2B. Build compact active token & MoE-pair lists honoring DSpark confidence gate (meta[s,6] bits 16..24) ----
+kernel.def target(@agnes_spec_w32) export("agnes_verify_build_active") @agnes_verify_build_active() {
+  %c1 = index.constant 1 : index
+  kernel.launch.config workgroups(%c1, %c1, %c1) workgroup_size(%c1, %c1, %c1) : index
+} launch(%T_a: index, %S_a: index, %meta: buffer, %act_tok_ids: buffer, %n_act_tok: buffer, %n_act_pairs: buffer) {
+  %T = index.assume %T_a [range(%T_a, 1, 2048)] : index
+  %S = index.assume %S_a [range(%S_a, 1, 2048)] : index
+  %o0 = index.constant 0 : offset
+  %o16 = index.constant 16 : offset
+  %c0 = index.constant 0 : index
+  %c1 = index.constant 1 : index
+  %z32 = scalar.constant 0 : i32
+  %one32 = scalar.constant 1 : i32
+  %c4_32 = scalar.constant 4 : i32
+  %c10_32 = scalar.constant 10 : i32
+  %c16_32 = scalar.constant 16 : i32
+  %c255_32 = scalar.constant 255 : i32
+  %gbit = scalar.constant 16777216 : i32
+
+  %hdr = buffer.view %meta[%o0] : buffer -> view<4xi32>
+  %plan = buffer.view %meta[%o16] : buffer -> view<[%S]x9xi32>
+  %atv = buffer.view %act_tok_ids[%o0] : buffer -> view<[%T]xi32>
+  %ntv = buffer.view %n_act_tok[%o0] : buffer -> view<1xi32>
+  %npv = buffer.view %n_act_pairs[%o0] : buffer -> view<1xi32>
+
+  %cnt32 = view.load %hdr[0] : view<4xi32> -> i32
+  %cnt_b = scalar.assume %cnt32 [range(%cnt32, 0, 2048)] : i32
+  %cnt_i = index.cast %cnt_b : i32 to index
+  %live_s = index.min %cnt_i, %S : index
+
+  %tot = scf.for %s = [%c0 to %live_s step %c1](%k = %c0 : index) -> (index) {
+    %sb = index.assume %s [lt(%s, %S)] : index
+    %len32 = view.load %plan[%sb, 0] : view<[%S]x9xi32> -> i32
+    %cur32 = view.load %plan[%sb, 4] : view<[%S]x9xi32> -> i32
+    %fl = view.load %plan[%sb, 6] : view<[%S]x9xi32> -> i32
+    %spb = scalar.andi %fl, %c4_32 : i32
+    %is_sp = scalar.cmpi ne, %spb, %z32 : i32
+    %gb = scalar.andi %fl, %gbit : i32
+    %has_g = scalar.cmpi ne, %gb, %z32 : i32
+    %use_g = scalar.andi %is_sp, %has_g : i1
+    %ed_sh = scalar.shrui %fl, %c16_32 : i32
+    %ed = scalar.andi %ed_sh, %c255_32 : i32
+    %el_g = scalar.addi %ed, %one32 : i32
+    %el_sel = scf.select %use_g, %el_g, %len32 : i32
+    %el = scalar.minui %el_sel, %len32 : i32
+    %elb = scalar.assume %el [range(%el, 1, 2048)] : i32
+    %eli = index.cast %elb : i32 to index
+    %nk = scf.for %j = [%c0 to %eli step %c1](%kc = %k : index) -> (index) {
+      %ok = index.cmp ult, %kc, %T : index
+      %kn = scf.if %ok -> (index) {
+        %kb = index.assume %kc [ge(%kc, 0), lt(%kc, %T)] : index
+        %j32 = index.cast %j : index to i32
+        %ti = scalar.addi %cur32, %j32 : i32
+        view.store %ti, %atv[%kb] : i32, view<[%T]xi32>
+        %kc1 = index.add %kc, %c1 : index
+        scf.yield %kc1 : index
+      } else {
+        scf.yield %kc : index
+      }
+      scf.yield %kn : index
+    }
+    scf.yield %nk : index
+  }
+  %tot32 = index.cast %tot : index to i32
+  %p32 = scalar.muli %tot32, %c10_32 : i32
+  view.store %tot32, %ntv[0] : i32, view<1xi32>
+  view.store %p32, %npv[0] : i32, view<1xi32>
+  kernel.return
+}
+
 // ---- 3A. Read-only-for-spec PLE dilated conv1d (plain spans mutate arena; spec spans save gvn) ----
 kernel.def target(@agnes_spec_w32) export("agnes_ple_dilated_conv_add_ro") @agnes_ple_dilated_conv_add_ro(%S: index) {
   %c40 = index.constant 40 : index
@@ -123,17 +193,29 @@ kernel.def target(@agnes_spec_w32) export("agnes_ple_dilated_conv_add_ro") @agne
     %pos32 = view.load %plan[%sid, 1] : view<[%S]x9xi32> -> i32
     %row32 = view.load %plan[%sid, 3] : view<[%S]x9xi32> -> i32
     %beg32 = view.load %plan[%sid, 4] : view<[%S]x9xi32> -> i32
-    %len_b = scalar.assume %len32 [range(%len32, 1, 2048)] : i32
+    %fl_p = view.load %plan[%sid, 6] : view<[%S]x9xi32> -> i32
+    %sbv = buffer.view %span_base_b[%o0] : buffer -> view<[%S]xi32>
+    %sbase32 = view.load %sbv[%sid] : view<[%S]xi32> -> i32
+    %z32 = scalar.constant 0 : i32
+    %is_spec = scalar.cmpi sge, %sbase32, %z32 : i32
+    %gbit_p = scalar.constant 16777216 : i32
+    %c16_p = scalar.constant 16 : i32
+    %c255_p = scalar.constant 255 : i32
+    %one_p = scalar.constant 1 : i32
+    %gb_p = scalar.andi %fl_p, %gbit_p : i32
+    %hg_p = scalar.cmpi ne, %gb_p, %z32 : i32
+    %ug_p = scalar.andi %is_spec, %hg_p : i1
+    %ed_p0 = scalar.shrui %fl_p, %c16_p : i32
+    %ed_p = scalar.andi %ed_p0, %c255_p : i32
+    %el_pg = scalar.addi %ed_p, %one_p : i32
+    %el_ps = scf.select %ug_p, %el_pg, %len32 : i32
+    %el_p = scalar.minui %el_ps, %len32 : i32
+    %len_b = scalar.assume %el_p [range(%el_p, 1, 2048)] : i32
     %beg_b = scalar.assume %beg32 [range(%beg32, 0, 2047)] : i32
     %row_b = scalar.assume %row32 [range(%row32, 0, 3)] : i32
     %L = index.cast %len_b : i32 to index
     %beg = index.cast %beg_b : i32 to index
     %row = index.cast %row_b : i32 to index
-
-    %sbv = buffer.view %span_base_b[%o0] : buffer -> view<[%S]xi32>
-    %sbase32 = view.load %sbv[%sid] : view<[%S]xi32> -> i32
-    %z32 = scalar.constant 0 : i32
-    %is_spec = scalar.cmpi sge, %sbase32, %z32 : i32
 
     %otbl = buffer.view %origins[%o0] : buffer -> view<4x5xi64>
     %wr64 = view.load %otbl[%row, 1] : view<4x5xi64> -> i64
@@ -401,17 +483,29 @@ kernel.def target(@agnes_spec_w32) export("agnes_gdn_conv1d_silu_ro") @agnes_gdn
     %pos32 = view.load %plan[%sid, 1] : view<[%S]x9xi32> -> i32
     %row32 = view.load %plan[%sid, 3] : view<[%S]x9xi32> -> i32
     %beg32 = view.load %plan[%sid, 4] : view<[%S]x9xi32> -> i32
-    %len_b = scalar.assume %len32 [range(%len32, 1, 2048)] : i32
+    %fl_p = view.load %plan[%sid, 6] : view<[%S]x9xi32> -> i32
+    %sbv = buffer.view %span_base_b[%o0] : buffer -> view<[%S]xi32>
+    %sbase32 = view.load %sbv[%sid] : view<[%S]xi32> -> i32
+    %z32 = scalar.constant 0 : i32
+    %is_spec = scalar.cmpi sge, %sbase32, %z32 : i32
+    %gbit_p = scalar.constant 16777216 : i32
+    %c16_p = scalar.constant 16 : i32
+    %c255_p = scalar.constant 255 : i32
+    %one_p = scalar.constant 1 : i32
+    %gb_p = scalar.andi %fl_p, %gbit_p : i32
+    %hg_p = scalar.cmpi ne, %gb_p, %z32 : i32
+    %ug_p = scalar.andi %is_spec, %hg_p : i1
+    %ed_p0 = scalar.shrui %fl_p, %c16_p : i32
+    %ed_p = scalar.andi %ed_p0, %c255_p : i32
+    %el_pg = scalar.addi %ed_p, %one_p : i32
+    %el_ps = scf.select %ug_p, %el_pg, %len32 : i32
+    %el_p = scalar.minui %el_ps, %len32 : i32
+    %len_b = scalar.assume %el_p [range(%el_p, 1, 2048)] : i32
     %beg_b = scalar.assume %beg32 [range(%beg32, 0, 2047)] : i32
     %row_b = scalar.assume %row32 [range(%row32, 0, 3)] : i32
     %L = index.cast %len_b : i32 to index
     %beg = index.cast %beg_b : i32 to index
     %row = index.cast %row_b : i32 to index
-
-    %sbv = buffer.view %span_base_b[%o0] : buffer -> view<[%S]xi32>
-    %sbase32 = view.load %sbv[%sid] : view<[%S]xi32> -> i32
-    %z32 = scalar.constant 0 : i32
-    %is_spec = scalar.cmpi sge, %sbase32, %z32 : i32
 
     %otbl = buffer.view %origins[%o0] : buffer -> view<4x5xi64>
     %wr64 = view.load %otbl[%row, 1] : view<4x5xi64> -> i64
@@ -534,17 +628,30 @@ kernel.def target(@agnes_spec_w32) export("agnes_gdn_delta_span_ro") @agnes_gdn_
     %pos32 = view.load %plan[%sid, 1] : view<[%S]x9xi32> -> i32
     %row32 = view.load %plan[%sid, 3] : view<[%S]x9xi32> -> i32
     %beg32 = view.load %plan[%sid, 4] : view<[%S]x9xi32> -> i32
-    %len_b = scalar.assume %len32 [range(%len32, 1, 2048)] : i32
+    %fl_d = view.load %plan[%sid, 6] : view<[%S]x9xi32> -> i32
+    %sbv = buffer.view %span_base_b[%o0] : buffer -> view<[%S]xi32>
+    %sbase32 = view.load %sbv[%sid] : view<[%S]xi32> -> i32
+    %z32 = scalar.constant 0 : i32
+    %not_spec = scalar.cmpi slt, %sbase32, %z32 : i32
+    %is_spec_d = scalar.cmpi sge, %sbase32, %z32 : i32
+    %gbit_d = scalar.constant 16777216 : i32
+    %c16_d = scalar.constant 16 : i32
+    %c255_d = scalar.constant 255 : i32
+    %one_d = scalar.constant 1 : i32
+    %gb_d = scalar.andi %fl_d, %gbit_d : i32
+    %hg_d = scalar.cmpi ne, %gb_d, %z32 : i32
+    %ug_d = scalar.andi %is_spec_d, %hg_d : i1
+    %ed_d0 = scalar.shrui %fl_d, %c16_d : i32
+    %ed_d = scalar.andi %ed_d0, %c255_d : i32
+    %el_dg = scalar.addi %ed_d, %one_d : i32
+    %el_ds = scf.select %ug_d, %el_dg, %len32 : i32
+    %el_d = scalar.minui %el_ds, %len32 : i32
+    %len_b = scalar.assume %el_d [range(%el_d, 1, 2048)] : i32
     %beg_b = scalar.assume %beg32 [range(%beg32, 0, 2047)] : i32
     %row_b = scalar.assume %row32 [range(%row32, 0, 3)] : i32
     %L = index.cast %len_b : i32 to index
     %beg = index.cast %beg_b : i32 to index
     %row = index.cast %row_b : i32 to index
-
-    %sbv = buffer.view %span_base_b[%o0] : buffer -> view<[%S]xi32>
-    %sbase32 = view.load %sbv[%sid] : view<[%S]xi32> -> i32
-    %z32 = scalar.constant 0 : i32
-    %not_spec = scalar.cmpi slt, %sbase32, %z32 : i32
 
     %otbl = buffer.view %origins[%o0] : buffer -> view<4x5xi64>
     %wr64 = view.load %otbl[%row, 1] : view<4x5xi64> -> i64
@@ -1023,7 +1130,17 @@ kernel.def target(@agnes_spec_w32) export("agnes_verify_build_preds") @agnes_ver
     %is_spec = scalar.cmpi ne, %spec_b, %z32 : i32
 
     %nr = scf.if %is_spec -> (index) {
-      %l_cl = scalar.minui %len32, %c8_32 : i32
+      %gbit_v = scalar.constant 16777216 : i32
+      %c16_v = scalar.constant 16 : i32
+      %c255_v = scalar.constant 255 : i32
+      %gb_v = scalar.andi %fl, %gbit_v : i32
+      %hg_v = scalar.cmpi ne, %gb_v, %z32 : i32
+      %ed_v0 = scalar.shrui %fl, %c16_v : i32
+      %ed_v = scalar.andi %ed_v0, %c255_v : i32
+      %el_vg = scalar.addi %ed_v, %one32 : i32
+      %el_vs = scf.select %hg_v, %el_vg, %len32 : i32
+      %el_v = scalar.minui %el_vs, %len32 : i32
+      %l_cl = scalar.minui %el_v, %c8_32 : i32
       %lb = scalar.assume %l_cl [range(%l_cl, 1, 8)] : i32
       %li = index.cast %lb : i32 to index
       %r_out = scf.for %j = [%c0 to %li step %c1](%rc = %r : index) -> (index) {
@@ -1143,7 +1260,16 @@ kernel.def target(@agnes_spec_w32) export("agnes_spec_accept") @agnes_spec_accep
     %cur = index.cast %cur_b : i32 to index
 
     %consumed, %emitted, %used, %drafted = scf.if %spec -> (i32, i32, index, i32) {
-      %l_cl = scalar.minui %len32, %c8_32 : i32
+      %gbit_a = scalar.constant 16777216 : i32
+      %c16_a = scalar.constant 16 : i32
+      %gb_a = scalar.andi %fl, %gbit_a : i32
+      %hg_a = scalar.cmpi ne, %gb_a, %z32 : i32
+      %ed_a0 = scalar.shrui %fl, %c16_a : i32
+      %ed_a = scalar.andi %ed_a0, %c255_32 : i32
+      %el_ag = scalar.addi %ed_a, %one32 : i32
+      %el_as = scf.select %hg_a, %el_ag, %len32 : i32
+      %el_a = scalar.minui %el_as, %len32 : i32
+      %l_cl = scalar.minui %el_a, %c8_32 : i32
       %lb = scalar.assume %l_cl [range(%l_cl, 1, 8)] : i32
       %width = index.cast %lb : i32 to index
       %cb = scalar.assume %cred32 [range(%cred32, 0, 255)] : i32

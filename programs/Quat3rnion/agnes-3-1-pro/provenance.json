@@ -29,7 +29,7 @@
   "weights": [
     {
       "repository": "Quat3rnion/Agnes-3.1-Pro-Halogen-Loom",
-      "revision": "0a77e66e9c31f6352fe392408d4d5f41aec2d221",
+      "revision": "35a0432be4bebe9d260dc97d2b197ab9f477b92c",
       "license": "Qwen-Community-License-1.0"
     },
     {
@@ -95,7 +95,7 @@
     }
   ],
   "loom_version": "0.3.0",
-  "tested_with": "halogen-flash-server 0.27.1 (stock 110 GB pool, HALOGEN_KV_SLOTS=4 and 2, draft_depth=3, stripped 168.8 GB HF weights: functional, reasoning_effort, OpenAI sampling, mixed-type XML tool-calling, 4-client concurrency, RAM/2-lane/disk-restart prefix cache parity, 4K/8K/16K/32K cold prefill + 4/4 needles, cancel recovery, live GPU quality gate HALOGEN_LOOM_LOGPROBS=1)",
+  "tested_with": "halogen-flash-server 0.27.1 (stock 110 GB pool, HALOGEN_KV_SLOTS=4 and 2, draft_depth=3, DSpark confidence gating + dynamic verify GEMMs + 536 MB hybrid W4-N16K16/FP8-blk64 DFlash2 inside 169.31 GB single HF repo: functional, reasoning_effort, OpenAI sampling, mixed-type XML tool-calling, 4-client concurrency, RAM/2-lane/disk-restart prefix cache parity, 4K/8K/16K/32K cold prefill + 4/4 needles, cancel recovery, live GPU quality gate HALOGEN_LOOM_LOGPROBS=1)",
   "reported": {
     "commit": "8eaffc829d95be95f58ede9323c50c69225abd26",
     "date": "2026-12-31",

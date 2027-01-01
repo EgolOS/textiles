@@ -13,12 +13,7 @@
     "prepared": {
       "kind": "hf",
       "repository": "Quat3rnion/Agnes-3.1-Pro-Halogen-Loom",
-      "revision": "0a77e66e9c31f6352fe392408d4d5f41aec2d221"
-    },
-    "dflash": {
-      "kind": "hf",
-      "repository": "incoai/Qwen3.8-Flash-Next-DFlash2",
-      "revision": "99c1a314258760758f7a3a0a40172da1029d7289"
+      "revision": "35a0432be4bebe9d260dc97d2b197ab9f477b92c"
     }
   },
   "services": {
@@ -125,10 +120,10 @@
               ]
             },
             "dflash": {
-              "origin": "@dflash/",
+              "origin": "@prepared/",
               "files": [
                 {
-                  "path": "model.safetensors",
+                  "path": "parameter/dflash.safetensors",
                   "format": "safetensors"
                 }
               ]

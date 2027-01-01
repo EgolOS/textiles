@@ -942,3 +942,190 @@ kernel.def target(@agnes_fp8_w32) export("agnes_fp8_blk64_gemm_t4") @agnes_fp8_b
   }
   kernel.return
 }
+
+// 7) Dynamic-gated 4-token FP8-blk64 exact-FP32 GEMM for verify (skips pruned low-confidence drafts!).
+//    Launch: workgroups = (M / 4, ceil(%n_act_tok / 4), 1), workgroup_size = (128, 1, 1).
+kernel.def target(@agnes_fp8_w32) export("agnes_fp8_blk64_gemm_t4_dyn") @agnes_fp8_blk64_gemm_t4_dyn(%M_wg: index, %n_act_b: buffer) {
+  %o0 = index.constant 0 : offset
+  %nv = buffer.view %n_act_b[%o0] : buffer -> view<1xi32>
+  %n32 = view.load %nv[0] : view<1xi32> -> i32
+  %c3 = scalar.constant 3 : i32
+  %c4 = scalar.constant 4 : i32
+  %np = scalar.addi %n32, %c3 : i32
+  %nt = scalar.divui %np, %c4 : i32
+  %nt_b = scalar.assume %nt [range(%nt, 0, 16)] : i32
+  %ny = index.cast %nt_b : i32 to index
+  %c1 = index.constant 1 : index
+  %th = index.constant 128 : index
+  kernel.launch.config workgroups(%M_wg, %ny, %c1) workgroup_size(%th, %c1, %c1) : index
+} launch(%M_a: index, %K_a: index, %T_a: index, %do_silu4: i1, %act_toks_b: buffer, %n_act_b: buffer, %x_b: buffer, %codes_b: buffer, %scales_b: buffer, %out_b: buffer) {
+  %act_toks, %n_act_buf, %x, %codes, %scales, %out = buffer.assume.noalias %act_toks_b, %n_act_b, %x_b, %codes_b, %scales_b, %out_b : buffer, buffer, buffer, buffer, buffer, buffer
+  %M = index.assume %M_a [range(%M_a, 64, 262144), multiple_of(%M_a, 64)] : index
+  %K = index.assume %K_a [range(%K_a, 64, 32768), multiple_of(%K_a, 64)] : index
+  %T = index.assume %T_a [range(%T_a, 1, 64)] : index
+  %o0 = index.constant 0 : offset
+  %c0 = index.constant 0 : index
+  %c1 = index.constant 1 : index
+  %c2 = index.constant 2 : index
+  %c3 = index.constant 3 : index
+  %c4 = index.constant 4 : index
+  %c8 = index.constant 8 : index
+  %c32 = index.constant 32 : index
+  %c64 = index.constant 64 : index
+
+  %nv = buffer.view %n_act_buf[%o0] : buffer -> view<1xi32>
+  %na32 = view.load %nv[0] : view<1xi32> -> i32
+  %nab = scalar.assume %na32 [range(%na32, 1, 64)] : i32
+  %Na_r = index.cast %nab : i32 to index
+  %Na = index.min %Na_r, %T : index
+  %nam1 = index.sub %Na, %c1 : index
+
+  %wg = kernel.workgroup.id<x> : index
+  %tb_r = kernel.workgroup.id<y> : index
+  %tid_raw = kernel.workitem.id<x> : index
+  %tid = index.assume %tid_raw [range(%tid_raw, 0, 127)] : index
+  %wave = index.div %tid, %c32 : index
+  %lane = index.rem %tid, %c32 : index
+  %row_raw = index.madd %wg, %c4, %wave : index
+  %in_r = index.cmp ult, %row_raw, %M : index
+  scf.if %in_r {
+    %row = index.assume %row_raw [lt(%row_raw, %M)] : index
+    %s0_r = index.mul %tb_r, %c4 : index
+    %s1_r = index.add %s0_r, %c1 : index
+    %s2_r = index.add %s0_r, %c2 : index
+    %s3_r = index.add %s0_r, %c3 : index
+    %in0 = index.cmp ult, %s0_r, %Na : index
+    %in1 = index.cmp ult, %s1_r, %Na : index
+    %in2 = index.cmp ult, %s2_r, %Na : index
+    %in3 = index.cmp ult, %s3_r, %Na : index
+    %s0_c = scf.select %in0, %s0_r, %nam1 : index
+    %s1_c = scf.select %in1, %s1_r, %nam1 : index
+    %s2_c = scf.select %in2, %s2_r, %nam1 : index
+    %s3_c = scf.select %in3, %s3_r, %nam1 : index
+    %s0 = index.assume %s0_c [ge(%s0_c, 0), lt(%s0_c, %T)] : index
+    %s1 = index.assume %s1_c [ge(%s1_c, 0), lt(%s1_c, %T)] : index
+    %s2 = index.assume %s2_c [ge(%s2_c, 0), lt(%s2_c, %T)] : index
+    %s3 = index.assume %s3_c [ge(%s3_c, 0), lt(%s3_c, %T)] : index
+
+    %atv = buffer.view %act_toks[%o0] : buffer -> view<[%T]xi32>
+    %t0_32 = view.load %atv[%s0] : view<[%T]xi32> -> i32
+    %t1_32 = view.load %atv[%s1] : view<[%T]xi32> -> i32
+    %t2_32 = view.load %atv[%s2] : view<[%T]xi32> -> i32
+    %t3_32 = view.load %atv[%s3] : view<[%T]xi32> -> i32
+    %t0_b = scalar.assume %t0_32 [range(%t0_32, 0, 63)] : i32
+    %t1_b = scalar.assume %t1_32 [range(%t1_32, 0, 63)] : i32
+    %t2_b = scalar.assume %t2_32 [range(%t2_32, 0, 63)] : i32
+    %t3_b = scalar.assume %t3_32 [range(%t3_32, 0, 63)] : i32
+    %t0_i = index.cast %t0_b : i32 to index
+    %t1_i = index.cast %t1_b : i32 to index
+    %t2_i = index.cast %t2_b : i32 to index
+    %t3_i = index.cast %t3_b : i32 to index
+    %t0 = index.assume %t0_i [ge(%t0_i, 0), lt(%t0_i, %T)] : index
+    %t1 = index.assume %t1_i [ge(%t1_i, 0), lt(%t1_i, %T)] : index
+    %t2 = index.assume %t2_i [ge(%t2_i, 0), lt(%t2_i, %T)] : index
+    %t3 = index.assume %t3_i [ge(%t3_i, 0), lt(%t3_i, %T)] : index
+
+    %kb = index.div %K, %c64 : index
+    %lane_b = index.div %lane, %c4 : index
+    %lane_c = index.rem %lane, %c4 : index
+
+    %xv = buffer.view %x[%o0] : buffer -> view<[%T]x[%kb]x4x4x4xf32>
+    %cv = buffer.view %codes[%o0] : buffer -> view<[%M]x[%kb]x4x16xi8>
+    %sv = buffer.view %scales[%o0] : buffer -> view<[%M]x[%kb]xf16>
+    %ov = buffer.view %out[%o0] : buffer -> view<[%T]x[%M]xf32>
+
+    %zf = scalar.constant 0.0 : f32
+    %a0, %a1, %a2, %a3 = scf.for %b = [%lane_b to %kb step %c8](%acc0 = %zf : f32, %acc1 = %zf : f32, %acc2 = %zf : f32, %acc3 = %zf : f32) -> (f32, f32, f32, f32) {
+      %bb = index.assume %b [lt(%b, %kb)] : index
+      %sh = view.load %sv[%row, %bb] : view<[%M]x[%kb]xf16> -> f16
+      %sf = scalar.extf %sh : f16 to f32
+      %c16 = vector.load %cv[%row, %bb, %lane_c, 0] : view<[%M]x[%kb]x4x16xi8> -> vector<16xi8>
+      %b0 = vector.slice %c16[0] : vector<16xi8> -> vector<4xi8>
+      %b1 = vector.slice %c16[4] : vector<16xi8> -> vector<4xi8>
+      %b2 = vector.slice %c16[8] : vector<16xi8> -> vector<4xi8>
+      %b3 = vector.slice %c16[12] : vector<16xi8> -> vector<4xi8>
+      %w0 = func.call @agnes_e4m3_unpack4_f32(%b0) : (vector<4xi8>) -> (vector<4xf32>)
+      %w1 = func.call @agnes_e4m3_unpack4_f32(%b1) : (vector<4xi8>) -> (vector<4xf32>)
+      %w2 = func.call @agnes_e4m3_unpack4_f32(%b2) : (vector<4xi8>) -> (vector<4xf32>)
+      %w3 = func.call @agnes_e4m3_unpack4_f32(%b3) : (vector<4xi8>) -> (vector<4xf32>)
+
+      %x00 = vector.load %xv[%t0, %bb, %lane_c, 0, 0] : view<[%T]x[%kb]x4x4x4xf32> -> vector<4xf32>
+      %x01 = vector.load %xv[%t0, %bb, %lane_c, 1, 0] : view<[%T]x[%kb]x4x4x4xf32> -> vector<4xf32>
+      %x02 = vector.load %xv[%t0, %bb, %lane_c, 2, 0] : view<[%T]x[%kb]x4x4x4xf32> -> vector<4xf32>
+      %x03 = vector.load %xv[%t0, %bb, %lane_c, 3, 0] : view<[%T]x[%kb]x4x4x4xf32> -> vector<4xf32>
+      %p00 = vector.mulf %w0, %x00 : vector<4xf32>
+      %p01 = vector.fmaf %w1, %x01, %p00 : vector<4xf32>
+      %p02 = vector.fmaf %w2, %x02, %p01 : vector<4xf32>
+      %p03 = vector.fmaf %w3, %x03, %p02 : vector<4xf32>
+      %d0 = vector.reduce<addf> %p03, %zf : vector<4xf32>, f32
+      %ns0 = scalar.fmaf %d0, %sf, %acc0 : f32
+
+      %x10 = vector.load %xv[%t1, %bb, %lane_c, 0, 0] : view<[%T]x[%kb]x4x4x4xf32> -> vector<4xf32>
+      %x11 = vector.load %xv[%t1, %bb, %lane_c, 1, 0] : view<[%T]x[%kb]x4x4x4xf32> -> vector<4xf32>
+      %x12 = vector.load %xv[%t1, %bb, %lane_c, 2, 0] : view<[%T]x[%kb]x4x4x4xf32> -> vector<4xf32>
+      %x13 = vector.load %xv[%t1, %bb, %lane_c, 3, 0] : view<[%T]x[%kb]x4x4x4xf32> -> vector<4xf32>
+      %p10 = vector.mulf %w0, %x10 : vector<4xf32>
+      %p11 = vector.fmaf %w1, %x11, %p10 : vector<4xf32>
+      %p12 = vector.fmaf %w2, %x12, %p11 : vector<4xf32>
+      %p13 = vector.fmaf %w3, %x13, %p12 : vector<4xf32>
+      %d1 = vector.reduce<addf> %p13, %zf : vector<4xf32>, f32
+      %ns1 = scalar.fmaf %d1, %sf, %acc1 : f32
+
+      %x20 = vector.load %xv[%t2, %bb, %lane_c, 0, 0] : view<[%T]x[%kb]x4x4x4xf32> -> vector<4xf32>
+      %x21 = vector.load %xv[%t2, %bb, %lane_c, 1, 0] : view<[%T]x[%kb]x4x4x4xf32> -> vector<4xf32>
+      %x22 = vector.load %xv[%t2, %bb, %lane_c, 2, 0] : view<[%T]x[%kb]x4x4x4xf32> -> vector<4xf32>
+      %x23 = vector.load %xv[%t2, %bb, %lane_c, 3, 0] : view<[%T]x[%kb]x4x4x4xf32> -> vector<4xf32>
+      %p20 = vector.mulf %w0, %x20 : vector<4xf32>
+      %p21 = vector.fmaf %w1, %x21, %p20 : vector<4xf32>
+      %p22 = vector.fmaf %w2, %x22, %p21 : vector<4xf32>
+      %p23 = vector.fmaf %w3, %x23, %p22 : vector<4xf32>
+      %d2 = vector.reduce<addf> %p23, %zf : vector<4xf32>, f32
+      %ns2 = scalar.fmaf %d2, %sf, %acc2 : f32
+
+      %x30 = vector.load %xv[%t3, %bb, %lane_c, 0, 0] : view<[%T]x[%kb]x4x4x4xf32> -> vector<4xf32>
+      %x31 = vector.load %xv[%t3, %bb, %lane_c, 1, 0] : view<[%T]x[%kb]x4x4x4xf32> -> vector<4xf32>
+      %x32 = vector.load %xv[%t3, %bb, %lane_c, 2, 0] : view<[%T]x[%kb]x4x4x4xf32> -> vector<4xf32>
+      %x33 = vector.load %xv[%t3, %bb, %lane_c, 3, 0] : view<[%T]x[%kb]x4x4x4xf32> -> vector<4xf32>
+      %p30 = vector.mulf %w0, %x30 : vector<4xf32>
+      %p31 = vector.fmaf %w1, %x31, %p30 : vector<4xf32>
+      %p32 = vector.fmaf %w2, %x32, %p31 : vector<4xf32>
+      %p33 = vector.fmaf %w3, %x33, %p32 : vector<4xf32>
+      %d3 = vector.reduce<addf> %p33, %zf : vector<4xf32>, f32
+      %ns3 = scalar.fmaf %d3, %sf, %acc3 : f32
+
+      scf.yield %ns0, %ns1, %ns2, %ns3 : f32, f32, f32, f32
+    }
+    %f0 = kernel.subgroup.reduce<addf> %a0 : f32
+    %f1 = kernel.subgroup.reduce<addf> %a1 : f32
+    %f2 = kernel.subgroup.reduce<addf> %a2 : f32
+    %f3 = kernel.subgroup.reduce<addf> %a3 : f32
+    %is_l0 = index.cmp eq, %lane, %c0 : index
+    scf.if %is_l0 {
+      %q = scalar.constant 0.25 : f32
+      scf.if %do_silu4 {
+        %v0s = scalar.mulf %f0, %q : f32
+        %sg0 = scalar.logisticf<afn> %v0s : f32
+        %y0 = scalar.mulf %v0s, %sg0 : f32
+        %v1s = scalar.mulf %f1, %q : f32
+        %sg1 = scalar.logisticf<afn> %v1s : f32
+        %y1 = scalar.mulf %v1s, %sg1 : f32
+        %v2s = scalar.mulf %f2, %q : f32
+        %sg2 = scalar.logisticf<afn> %v2s : f32
+        %y2 = scalar.mulf %v2s, %sg2 : f32
+        %v3s = scalar.mulf %f3, %q : f32
+        %sg3 = scalar.logisticf<afn> %v3s : f32
+        %y3 = scalar.mulf %v3s, %sg3 : f32
+        scf.if %in0 { view.store %y0, %ov[%t0, %row] : f32, view<[%T]x[%M]xf32> }
+        scf.if %in1 { view.store %y1, %ov[%t1, %row] : f32, view<[%T]x[%M]xf32> }
+        scf.if %in2 { view.store %y2, %ov[%t2, %row] : f32, view<[%T]x[%M]xf32> }
+        scf.if %in3 { view.store %y3, %ov[%t3, %row] : f32, view<[%T]x[%M]xf32> }
+      } else {
+        scf.if %in0 { view.store %f0, %ov[%t0, %row] : f32, view<[%T]x[%M]xf32> }
+        scf.if %in1 { view.store %f1, %ov[%t1, %row] : f32, view<[%T]x[%M]xf32> }
+        scf.if %in2 { view.store %f2, %ov[%t2, %row] : f32, view<[%T]x[%M]xf32> }
+        scf.if %in3 { view.store %f3, %ov[%t3, %row] : f32, view<[%T]x[%M]xf32> }
+      }
+    }
+  }
+  kernel.return
+}
