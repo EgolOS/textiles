@@ -134,13 +134,13 @@ def convert_tensors(
 
     # 1. Patch embedding Conv3d [1152, 3, 2, 16, 16] -> two temporal [1152, 768] F32 slices
     p_dt, p_shape, p_raw = get("visual.patch_embed.proj.weight")
-    if p_dt == "BF16":
-        p_f32 = bf16_bytes_to_f32(p_raw, p_shape)
-    elif p_dt == "F32":
-        p_f32 = np.frombuffer(p_raw, dtype="<f4").reshape(p_shape)
-    else:
-        raise ValueError(f"Unsupported patch_embed dtype {p_dt}")
-    p_5d = p_f32.reshape(1152, 3, 2, 16, 16)
+    if list(p_shape) != [1152, 3, 2, 16, 16]:
+        raise ValueError(
+            f"visual.patch_embed.proj.weight: expected shape [1152, 3, 2, 16, 16], got {list(p_shape)}"
+        )
+    p_5d = np.frombuffer(to_f32_bytes(p_dt, p_shape, p_raw), dtype="<f4").reshape(
+        1152, 3, 2, 16, 16
+    )
     w0 = np.ascontiguousarray(p_5d[:, :, 0, :, :].reshape(1152, 768), dtype="<f4")
     w1 = np.ascontiguousarray(p_5d[:, :, 1, :, :].reshape(1152, 768), dtype="<f4")
     out["v.patch_embd.weight"] = ("F32", [1152, 768], w0.tobytes())

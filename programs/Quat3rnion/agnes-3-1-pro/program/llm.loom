@@ -13467,7 +13467,11 @@ kernel.def target(@agnes_df_w32) export("agnes_df_embed_init") @agnes_df_embed_i
     %mask = scalar.constant 248077 : i32
     scf.yield %mask : i32
   }
-  %id_b = scalar.assume %tok_id [range(%tok_id, 0, 248319)] : i32
+  %vlim = scalar.constant 248320 : i32
+  %z32_v = scalar.constant 0 : i32
+  %vok = scalar.cmpi ult, %tok_id, %vlim : i32
+  %tok_c = scf.select %vok, %tok_id, %z32_v : i32
+  %id_b = scalar.assume %tok_c [range(%tok_c, 0, 248319)] : i32
   %id = index.cast %id_b : i32 to index
   %ev = buffer.view %emb_w[%o0] : buffer -> view<248320x2560xbf16>
   %ov = buffer.view %df_h[%o0] : buffer -> view<[%Bcap]x2560xf32>
@@ -14248,7 +14252,10 @@ kernel.def target(@agnes_df_w32) export("agnes_df_selector_commit") @agnes_df_se
       %pr_r = index.madd %ds, %Wm1, %step : index
       %pr = index.assume %pr_r [lt(%pr_r, %Pcap)] : index
       %prev32 = view.load %prev_lds[0] : view<4xi32> -> i32
-      %prev_b = scalar.assume %prev32 [range(%prev32, 0, 248319)] : i32
+      %vlim = scalar.constant 248320 : i32
+      %prev_ok = scalar.cmpi ult, %prev32, %vlim : i32
+      %prev_c = scf.select %prev_ok, %prev32, %z32 : i32
+      %prev_b = scalar.assume %prev_c [range(%prev_c, 0, 248319)] : i32
       %prev = index.cast %prev_b : i32 to index
 
       %pb = view.load %pcb[%prev, %tid] : view<248320x256xbf16> -> bf16
