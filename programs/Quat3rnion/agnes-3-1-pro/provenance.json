@@ -15,6 +15,12 @@
       "changes": "Text service v1 package structure (prepare, storage, control, service, weights, Gumbel-max sampling, XML-to-host tools.parse_xml adapter)."
     },
     {
+      "source": "https://github.com/loom-fun/loom-skills",
+      "revision": "115655e4c1b4433520d5fdc50bf75b4087c05418",
+      "license": "MIT",
+      "changes": "Qwen3.8 vision projector component (GPU bicubic resize, 27-block ViT + 2x2 merger motifs, vision_prepare/vision_control/vision_projector/dispatch, chat_media framing, and mixed-media 3D mRoPE packing patterns)."
+    },
+    {
       "source": "https://github.com/ROCm/hrx-loom-library",
       "revision": "via loom-skills 7742274043128fb58b4665585c9c1892905193a4 (THIRD_PARTY_NOTICES.md)",
       "license": "MIT"
@@ -27,6 +33,11 @@
     }
   ],
   "weights": [
+    {
+      "repository": "Quat3rnion/Agnes-3.1-Pro-Halogen-Loom",
+      "revision": "87bc58b379be48aae7072ecf9f6c41ca7cd52a12",
+      "license": "Qwen-Community-License-1.0"
+    },
     {
       "repository": "Quat3rnion/Agnes-3.1-Pro-Halogen-Loom",
       "revision": "35a0432be4bebe9d260dc97d2b197ab9f477b92c",
@@ -85,17 +96,124 @@
       "path": "program/storage.loom",
       "source": "https://github.com/loom-fun/loom-skills/blob/7742274043128fb58b4665585c9c1892905193a4/skills/loom-port-llm/starter/templates/storage.loom",
       "license": "MIT",
-      "changes": "Adapted paged Q8_0 QSA KV + BF16 Indexer key pools, 42-layer GDN + L1 PLE recurrent state geometry, and 42.2 MB DFlash2 + 6-gram speculative carry ring for Agnes-3.1-Pro."
+      "changes": "Adapted paged Q8_0 QSA KV + BF16 Indexer key + shared Region 2 3D mRoPE coordinate cache pools, 42-layer GDN + L1 PLE recurrent state geometry, and 42.2 MB DFlash2 + 6-gram speculative carry ring for Agnes-3.1-Pro."
     },
     {
       "path": "program/control.loom",
       "source": "https://github.com/loom-fun/loom-skills/blob/7742274043128fb58b4665585c9c1892905193a4/skills/loom-port-llm/starter/templates/control.loom",
       "license": "MIT",
-      "changes": "Adapted Agnes-3.1-Pro chat template, reasoning effort modes (none/low/medium/high/xhigh), native Qwen3 XML tool calling via host tools.parse_xml, Gumbel-max sampling, 6-gram + DFlash2 speculative control, and 4-way file-backed PLE orchestration."
+      "changes": "Adapted Agnes-3.1-Pro chat template, multimodal image markers and 3D mRoPE mixed-media epoch encoding, reasoning effort modes (none/low/medium/high/xhigh), native Qwen3 XML tool calling via host tools.parse_xml, Gumbel-max sampling, 6-gram + DFlash2 speculative control, and 4-way file-backed PLE orchestration."
+    },
+    {
+      "path": "program/vision/prepare.loom",
+      "source": "https://github.com/loom-fun/loom-skills/blob/115655e4c1b4433520d5fdc50bf75b4087c05418/skills/loom-port-llm/starter/qwen4exp/template/program/vision_prepare.loom",
+      "license": "MIT"
+    },
+    {
+      "path": "program/vision/control.loom",
+      "source": "https://github.com/loom-fun/loom-skills/blob/115655e4c1b4433520d5fdc50bf75b4087c05418/skills/loom-port-llm/starter/qwen4exp/template/program/vision_control.loom",
+      "license": "MIT"
+    },
+    {
+      "path": "program/vision/projector.loom",
+      "source": "https://github.com/loom-fun/loom-skills/blob/115655e4c1b4433520d5fdc50bf75b4087c05418/skills/loom-port-llm/starter/qwen4exp/template/program/vision_projector.loom",
+      "license": "MIT"
+    },
+    {
+      "path": "program/vision/dispatch.loom",
+      "source": "https://github.com/loom-fun/loom-skills/blob/115655e4c1b4433520d5fdc50bf75b4087c05418/skills/loom-port-llm/starter/qwen4exp/template/program/dispatch/vision.loom",
+      "license": "MIT"
+    },
+    {
+      "path": "program/vision/config.loom",
+      "source": "https://github.com/loom-fun/loom-skills/blob/115655e4c1b4433520d5fdc50bf75b4087c05418/skills/loom-port-llm/starter/qwen4exp/template/program/config.loom",
+      "license": "MIT",
+      "changes": "Extracted Qwen3.8 vision config definitions (@qwen38.vision.*) and @qwen38_vision_rows() helper."
+    },
+    {
+      "path": "program/vision/geometry.loom",
+      "source": "https://github.com/loom-fun/loom-skills/blob/115655e4c1b4433520d5fdc50bf75b4087c05418/skills/loom-port-llm/starter/qwen4exp/template/program/shared/program/text/qwen3_8/vision_geometry.loom",
+      "license": "MIT"
+    },
+    {
+      "path": "program/vision/pixels.loom",
+      "source": "https://github.com/loom-fun/loom-skills/blob/115655e4c1b4433520d5fdc50bf75b4087c05418/skills/loom-port-llm/starter/qwen4exp/template/program/shared/program/text/qwen3_8/vision_pixels.loom",
+      "license": "MIT"
+    },
+    {
+      "path": "program/vision/stages.loom",
+      "source": "https://github.com/loom-fun/loom-skills/blob/115655e4c1b4433520d5fdc50bf75b4087c05418/skills/loom-port-llm/starter/qwen4exp/template/program/shared/program/text/qwen3_8/vision_stages.loom",
+      "license": "MIT"
+    },
+    {
+      "path": "program/vision/shared_prepare.loom",
+      "source": "https://github.com/loom-fun/loom-skills/blob/115655e4c1b4433520d5fdc50bf75b4087c05418/skills/loom-port-llm/starter/qwen4exp/template/program/shared/program/text/qwen3_8/vision_prepare.loom",
+      "license": "MIT",
+      "changes": "Prefixed private parameter globals to @qwen38_vis_* to avoid symbol collision with program/vision/prepare.loom."
+    },
+    {
+      "path": "program/vision/shared_control.loom",
+      "source": "https://github.com/loom-fun/loom-skills/blob/115655e4c1b4433520d5fdc50bf75b4087c05418/skills/loom-port-llm/starter/qwen4exp/template/program/shared/program/text/qwen3_8/vision_control.loom",
+      "license": "MIT"
+    },
+    {
+      "path": "program/vision/chat_media.loom",
+      "source": "https://github.com/loom-fun/loom-skills/blob/115655e4c1b4433520d5fdc50bf75b4087c05418/skills/loom-port-llm/starter/qwen4exp/template/program/shared/program/text/qwen3_8/chat_media.loom",
+      "license": "MIT"
+    },
+    {
+      "path": "program/vision/motif/attention.loom",
+      "source": "https://github.com/loom-fun/loom-skills/blob/115655e4c1b4433520d5fdc50bf75b4087c05418/skills/loom-port-llm/starter/qwen4exp/template/program/shared/motif/vision/qwen3_8/attention.loom",
+      "license": "MIT"
+    },
+    {
+      "path": "program/vision/motif/ffn.loom",
+      "source": "https://github.com/loom-fun/loom-skills/blob/115655e4c1b4433520d5fdc50bf75b4087c05418/skills/loom-port-llm/starter/qwen4exp/template/program/shared/motif/vision/qwen3_8/ffn.loom",
+      "license": "MIT"
+    },
+    {
+      "path": "program/vision/motif/key_value.loom",
+      "source": "https://github.com/loom-fun/loom-skills/blob/115655e4c1b4433520d5fdc50bf75b4087c05418/skills/loom-port-llm/starter/qwen4exp/template/program/shared/motif/vision/qwen3_8/key_value.loom",
+      "license": "MIT"
+    },
+    {
+      "path": "program/vision/motif/merger.loom",
+      "source": "https://github.com/loom-fun/loom-skills/blob/115655e4c1b4433520d5fdc50bf75b4087c05418/skills/loom-port-llm/starter/qwen4exp/template/program/shared/motif/vision/qwen3_8/merger.loom",
+      "license": "MIT"
+    },
+    {
+      "path": "program/vision/motif/normalization.loom",
+      "source": "https://github.com/loom-fun/loom-skills/blob/115655e4c1b4433520d5fdc50bf75b4087c05418/skills/loom-port-llm/starter/qwen4exp/template/program/shared/motif/vision/qwen3_8/normalization.loom",
+      "license": "MIT"
+    },
+    {
+      "path": "program/vision/motif/panels.loom",
+      "source": "https://github.com/loom-fun/loom-skills/blob/115655e4c1b4433520d5fdc50bf75b4087c05418/skills/loom-port-llm/starter/qwen4exp/template/program/shared/motif/vision/qwen3_8/panels.loom",
+      "license": "MIT"
+    },
+    {
+      "path": "program/vision/motif/patch.loom",
+      "source": "https://github.com/loom-fun/loom-skills/blob/115655e4c1b4433520d5fdc50bf75b4087c05418/skills/loom-port-llm/starter/qwen4exp/template/program/shared/motif/vision/qwen3_8/patch.loom",
+      "license": "MIT"
+    },
+    {
+      "path": "program/vision/motif/precision.loom",
+      "source": "https://github.com/loom-fun/loom-skills/blob/115655e4c1b4433520d5fdc50bf75b4087c05418/skills/loom-port-llm/starter/qwen4exp/template/program/shared/motif/vision/qwen3_8/precision.loom",
+      "license": "MIT"
+    },
+    {
+      "path": "program/vision/motif/resize.loom",
+      "source": "https://github.com/loom-fun/loom-skills/blob/115655e4c1b4433520d5fdc50bf75b4087c05418/skills/loom-port-llm/starter/qwen4exp/template/program/shared/motif/vision/qwen3_8/resize.loom",
+      "license": "MIT"
+    },
+    {
+      "path": "program/vision/motif/workspace.loom",
+      "source": "https://github.com/loom-fun/loom-skills/blob/115655e4c1b4433520d5fdc50bf75b4087c05418/skills/loom-port-llm/starter/qwen4exp/template/program/shared/motif/vision/qwen3_8/workspace.loom",
+      "license": "MIT"
     }
   ],
   "loom_version": "0.3.0",
-  "tested_with": "halogen-flash-server 0.27.1 (stock 110 GB pool, HALOGEN_KV_SLOTS=4 and 2, prefill_capacity=4096, draft_depth=3, 5-tier prefill pipeline [WMMA QSA + Chunked WY GDN + Fast FP8/Fused mHC4 + BM=64 MoE/Fused Inject+Norm + Class-C StrideKV s=4 at pos>=2048] + DSpark/W4-FP8 DFlash2 + elastic workspace padding-row hardening & 2048-capped DFlash2 warm on 2005cbd: BetterBench 26.12.1.1 20-pass [160/160 decode + 40/40 prefill + 192/192 concurrency, 0 errors], 3-phase verify_agnes_halogen.py [functional, reasoning_effort, OpenAI sampling, mixed-type XML tool-calling, 4-client concurrency, RAM/2-lane/disk-restart prefix cache parity in 57 ms, 4K/8K/16K/32K cold prefill + 4/4 needles, cancel recovery, live GPU quality gate HALOGEN_LOOM_LOGPROBS=1 vs 56L BF16 + paired 4.3K StrideKV s=4 vs s=1 gate], Tool Eval 98% [69/69] & Hard Mode 89% [28/28], journalctl -k 0 kernel page faults)",
+  "tested_with": "halogen-flash-server 0.27.1 (stock 110 GB pool, HALOGEN_KV_SLOTS=4 and 2, prefill_capacity=4096, draft_depth=3, 5-tier prefill pipeline + DSpark/W4-FP8 DFlash2 + Qwen3.8 BF16/F32 vision projector & Region 2 3D mRoPE [11,11,10]: loom-opt verified on all 26 .loom files; live GPU 9-test multimodal A/B comparing Agnes-AI/Agnes-3.1-Pro native visual weights vs peonist-ai/halogen-qwen3.8-flash-next/qwen38-flash-next-vision.hgn [single/multi-shape, OCR, bar chart, multi-image arithmetic, multi-turn RAM prefix-cached image follow-up 414/452 cached, 4,485-tok long-context Region 2 3D mRoPE indexer retrieval, benchmark chart, XML tool call], plus 11,978-tok RAM & full-restart disk cache parity [11,971/11,978 cached, exact SHA-256 0ef962215cc05578, 1,038 tok/s cold], HALOGEN_KV_SLOTS=2 smoke, journalctl -k 0 page faults; text speed baselines on 2005cbd: BetterBench 26.12.1.1 20-pass [160/160 decode + 40/40 prefill + 192/192 concurrency, 0 errors], 3-phase verify_agnes_halogen.py, Tool Eval 98% [69/69] & Hard Mode 89% [28/28])",
   "reported": {
     "commit": "2005cbd03244411e2d89deceacdcf0067597ab44",
     "date": "2027-01-01",

@@ -291,6 +291,7 @@ def emit_target_body(lines, is_verify: bool):
 
     allocs = [
         ("desc", "%T", 16),
+        ("mrope", "%T", 16),
         ("x4", "%T", 40960),
         ("hc_norm", "%T", 40960),
         ("hc_down", "%T", 1280),
@@ -389,12 +390,12 @@ def emit_target_body(lines, is_verify: bool):
     if is_verify:
         lines.append("  kernel.launch @agnes_build_spec_map[](%S, %R_cap, %metadata, %span_spec_base) : [](index, index, buffer, buffer)")
         lines.append("  kernel.launch @agnes_verify_build_active[](%T, %S, %metadata, %act_tok_ids, %n_act_tok, %n_act_pairs) : [](index, index, buffer, buffer, buffer, buffer)")
-    lines.append("  kernel.launch @agnes_build_desc[%T](%T, %S, %metadata, %desc) : [index](index, index, buffer, buffer)")
+    lines.append("  kernel.launch @agnes_build_desc[%T](%T, %S, %metadata, %tokens, %desc, %mrope) : [index](index, index, buffer, buffer, buffer, buffer)")
     if not is_verify:
         lines.append("  scf.if %use_wmma {")
         lines.append("    kernel.launch @agnes_qsa_idx_plan_s4[](%T, %S, %metadata, %idx_meta, %idx_ncblk, %idx_nbk64, %idx_nfb, %idx_ns4) : [](index, index, buffer, buffer, buffer, buffer, buffer, buffer)")
         lines.append("  }")
-    lines.append("  kernel.launch @agnes_embed_hc4[%T](%T, %tokens, %desc, %emb_w, %x4) : [index](index, buffer, buffer, view<1271398400xi8>, buffer)")
+    lines.append("  kernel.launch @agnes_embed_hc4[%T](%T, %metadata, %tokens, %desc, %mrope, %emb_w, %x4) : [index](index, buffer, buffer, buffer, buffer, view<1271398400xi8>, buffer)")
     lines.append("")
 
     gdn_idx = 0
@@ -459,7 +460,7 @@ def emit_target_body(lines, is_verify: bool):
             lines.append(f'  %{lp}_kn = command.parameter %weights, "{wp}.qsa.k_norm" : view<1024xi8>')
             lines.append(f'  %{lp}_iqn = command.parameter %weights, "{wp}.qsa.iq_norm" : view<512xi8>')
             lines.append(f'  %{lp}_ikn = command.parameter %weights, "{wp}.qsa.ik_norm" : view<512xi8>')
-            lines.append(f"  kernel.launch @agnes_qsa_prep_store[%T](%T, %c_{qsa_idx}, %pool, %ctx, %desc, %origins, %arena, %tmp_a, %qsa_k, %qsa_v, %qsa_iqk, %{lp}_qn, %{lp}_kn, %{lp}_iqn, %yarn_invf, %tmp_c, %tmp_d, %qsa_iq) : [index](index, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<1024xi8>, view<1024xi8>, view<512xi8>, view<128xi8>, buffer, buffer, buffer)")
+            lines.append(f"  kernel.launch @agnes_qsa_prep_store[%T](%T, %c_{qsa_idx}, %pool, %ctx, %desc, %mrope, %origins, %arena, %tmp_a, %qsa_k, %qsa_v, %qsa_iqk, %{lp}_qn, %{lp}_kn, %{lp}_iqn, %yarn_invf, %tmp_c, %tmp_d, %qsa_iq) : [index](index, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<1024xi8>, view<1024xi8>, view<512xi8>, view<128xi8>, buffer, buffer, buffer)")
             if not is_verify:
                 lines.append("  scf.if %use_wmma {")
                 lines.append(f"    kernel.launch @agnes_qsa_idx_build_bk[%idx_ncblk](%c_{qsa_idx}, %pool, %ctx, %max_cblk, %idx_meta, %origins, %arena, %{lp}_ikn, %yarn_invf, %idx_bk) : [buffer](index, index, index, index, buffer, buffer, buffer, view<512xi8>, view<128xi8>, buffer)")

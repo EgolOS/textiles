@@ -117,9 +117,19 @@ kernel.def target(@agnes_qsa_pf_w32) export("agnes_qsa_idx_build_bk") @agnes_qsa
     view.store %kn, %buf[%d] : f32, view<128xf32>
     kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
 
-    %bpos = index.mul %b, %c4 : index
-    %bpos_i = index.cast %bpos : index to i32
-    %bpos_f = scalar.sitofp %bpos_i : i32 to f32
+    %c0_idx = index.constant 0 : index
+    %c18816_off = index.constant 18816 : offset
+    %coord_r2 = index.scale %pool, %c18816_off : index, offset -> offset
+    %pg_c_sz = index.constant 1024 : offset
+    %pg_c_off = index.scale %pg, %pg_c_sz : index, offset -> offset
+    %c_base = index.add %coord_r2, %pg_c_off : offset
+    %cv = buffer.view %arena[%c_base] : buffer -> view<64x4xi32>
+    %bt_i = view.load %cv[%slot0, 0] : view<64x4xi32> -> i32
+    %bh_i = view.load %cv[%slot0, 1] : view<64x4xi32> -> i32
+    %bw_i = view.load %cv[%slot0, 2] : view<64x4xi32> -> i32
+    %bt_f = scalar.sitofp %bt_i : i32 to f32
+    %bh_f = scalar.sitofp %bh_i : i32 to f32
+    %bw_f = scalar.sitofp %bw_i : i32 to f32
     %invfv = buffer.view %invf_b[%o0] : buffer -> view<32xf32>
     %mscale = scalar.constant 1.138629436111989 : f32
     %in_rope = index.cmp ult, %d, %c64 : index
@@ -133,6 +143,11 @@ kernel.def target(@agnes_qsa_pf_w32) export("agnes_qsa_idx_build_bk") @agnes_qsa
       }
       %fidx_b = index.assume %fidx [range(%fidx, 0, 31)] : index
       %invf = view.load %invfv[%fidx_b] : view<32xf32> -> f32
+      %axis_b = index.rem %fidx_b, %c3 : index
+      %is_t_b = index.cmp eq, %axis_b, %c0_idx : index
+      %is_h_b = index.cmp eq, %axis_b, %c1 : index
+      %hw_b = scf.select %is_h_b, %bh_f, %bw_f : f32
+      %bpos_f = scf.select %is_t_b, %bt_f, %hw_b : f32
       %ang = scalar.mulf %bpos_f, %invf : f32
       %c0f = scalar.cosf<afn> %ang : f32
       %s0f = scalar.sinf<afn> %ang : f32
@@ -302,15 +317,29 @@ kernel.def target(@agnes_qsa_pf_w32) export("agnes_qsa_idx_fallback") @agnes_qsa
       %kn = scalar.mulf %kn0, %w1 : f32
       view.store %kn, %buf[%d] : f32, view<128xf32>
       kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
-      %bpos = index.mul %b, %c4 : index
-      %bpos_i = index.cast %bpos : index to i32
-      %bpos_f = scalar.sitofp %bpos_i : i32 to f32
+      %c18816_fb = index.constant 18816 : offset
+      %coord_r2 = index.scale %pool, %c18816_fb : index, offset -> offset
+      %pg_c_sz = index.constant 1024 : offset
+      %pg_c_off = index.scale %pg, %pg_c_sz : index, offset -> offset
+      %c_base = index.add %coord_r2, %pg_c_off : offset
+      %cv = buffer.view %arena[%c_base] : buffer -> view<64x4xi32>
+      %bt_i = view.load %cv[%slot0, 0] : view<64x4xi32> -> i32
+      %bh_i = view.load %cv[%slot0, 1] : view<64x4xi32> -> i32
+      %bw_i = view.load %cv[%slot0, 2] : view<64x4xi32> -> i32
+      %bt_f = scalar.sitofp %bt_i : i32 to f32
+      %bh_f = scalar.sitofp %bh_i : i32 to f32
+      %bw_f = scalar.sitofp %bw_i : i32 to f32
       %in_rope = index.cmp ult, %d, %c64 : index
       %bk = scf.if %in_rope -> (f32) {
         %is_hi = index.cmp uge, %d, %c32 : index
         %fidx = scf.if %is_hi -> (index) { %fi = index.sub %d, %c32 : index scf.yield %fi : index } else { scf.yield %d : index }
         %fidx_b = index.assume %fidx [range(%fidx, 0, 31)] : index
         %invf = view.load %invfv[%fidx_b] : view<32xf32> -> f32
+        %axis_b = index.rem %fidx_b, %c3 : index
+        %is_t_b = index.cmp eq, %axis_b, %c0 : index
+        %is_h_b = index.cmp eq, %axis_b, %c1 : index
+        %hw_b = scf.select %is_h_b, %bh_f, %bw_f : f32
+        %bpos_f = scf.select %is_t_b, %bt_f, %hw_b : f32
         %ang = scalar.mulf %bpos_f, %invf : f32
         %c0f = scalar.cosf<afn> %ang : f32
         %s0f = scalar.sinf<afn> %ang : f32

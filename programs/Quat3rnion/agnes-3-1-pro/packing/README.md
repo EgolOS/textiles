@@ -1,6 +1,6 @@
 # Packing Agnes-3.1-Pro for Halogen Loom 0.3.0
 
-This directory contains the IR generator (`gen_llm.py`), modular Loom 0.3.0 kernel sources (`kernels/`), the GPU-accelerated target weight packer (`pack_agnes.py`), the hybrid `W4-N16K16`/`FP8-blk64` DFlash2 drafter packer (`pack_dflash.py`), and the optional ROCm HIP packer kernel (`pack_w4n16_hip.cpp`) for `Quat3rnion/agnes-3-1-pro`.
+This directory contains the IR generator (`gen_llm.py`), modular Loom 0.3.0 kernel sources (`kernels/`), the GPU-accelerated target weight packer (`pack_agnes.py`), the hybrid `W4-N16K16`/`FP8-blk64` DFlash2 drafter packer (`pack_dflash.py`), the dual-source Qwen3.8 vision projector packer (`pack_vision.py`), and the optional ROCm HIP packer kernel (`pack_w4n16_hip.cpp`) for `Quat3rnion/agnes-3-1-pro`.
 
 ## Quantization & Deduplication Recipe
 
@@ -13,8 +13,9 @@ Empirically chosen on AMD Strix Halo (`gfx1151`, 128 GB UMA, stock `halogen-flas
 | Residual Outputs + Mixers + Indexer + LM Head (`GDN.out`, `QSA.o`, `QSA.iqk`, `shared.down`, `mHC4`, `L1 PLE` proj, `lm_head`) | 1D row-wise block-64 `FP8 E4M3FN` (`F16` scales; dynamic exact-FP32 `t4_dyn` & GEMV / FP16 WMMA) | 8.25 | 2.13 GB |
 | Embeddings & small sensitive matrices (`embed_tokens`, routers, `in_proj_a/b`, `block_inject`, `sh_gate`, norms, conv1d, `A_log`, `dt_bias`) | Lossless `BF16` / `F32` | 16 / 32 | 1.39 GB |
 | DFlash2 Speculative Drafter (`parameter/dflash.safetensors`, remapped taps `[5, 15, 33, 43, 53]`) | Hybrid `W4-N16K16` (`q/o/gate/up/down`, zero-LDS `t8` propose) + `FP8-blk64` (`fc/k/v/conv/hidden_proj`) + `BF16` codebooks/norms | ~7.11 avg | 0.54 GB |
+| Qwen3.8 Vision Projector (`parameter/vision.safetensors`, 27 ViT blocks + 2x2 merger) | Lossless `BF16` weights + `F32` patch/pos/norms/biases (`334` tensors) | 16 / 32 | 0.91 GB |
 | Layer-1 PLE n-gram table (`320,001,536 x 160`) | Disk-backed `BF16` across 4 shards (`ple_ngram_{0..3}.safetensors`) streamed via 4-way `experimental.hal.file.read_indirect` | 16 (disk) | 0.00 GB (102.40 GB NVMe) |
-| **Total Resident in Stock 110 GB GPU Pool** | | | **66.90 GB (62.31 GiB)** |
+| **Total Resident in Stock 110 GB GPU Pool** | | | **67.81 GB (63.16 GiB)** |
 
 ## Regenerating `program/llm.loom`
 
@@ -51,4 +52,18 @@ python3 packing/pack_dflash.py \
   --src /path/to/dflash2/model.safetensors \
   --out /path/to/agnes-3.1-pro-prepared/parameter/dflash.safetensors \
   --format w4
+```
+
+5. Pack the lossless BF16/F32 Qwen3.8 vision projector (`865.51 MiB`, 334 tensors) from `Agnes-AI/Agnes-3.1-Pro` (default) or optionally from `peonist-ai/halogen-qwen3.8-flash-next/qwen38-flash-next-vision.hgn`:
+
+```bash
+# Default: from Agnes-AI/Agnes-3.1-Pro safetensors (fine-tuned merger weights)
+python3 packing/pack_vision.py \
+  --src /path/to/agnes-3.1-pro-source \
+  --out /path/to/agnes-3.1-pro-prepared/parameter/vision.safetensors
+
+# Optional: from peonist-ai/halogen-qwen3.8-flash-next HGN package
+python3 packing/pack_vision.py \
+  --hgn /path/to/qwen38-flash-next-vision.hgn \
+  --out /path/to/agnes-3.1-pro-prepared/parameter/vision.safetensors
 ```

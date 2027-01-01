@@ -20,5 +20,17 @@
       "xhigh"
     ],
     "reasoning_default": "xhigh"
+  },
+  "vision": {
+    "family": "qwen3_vl",
+    "patch": 16,
+    "merge": 2,
+    "max_side": 4096,
+    "markers": {
+      "vision_start": 248053,
+      "vision_end": 248054,
+      "image_pad": 248056,
+      "video_pad": 248057
+    }
   }
 }

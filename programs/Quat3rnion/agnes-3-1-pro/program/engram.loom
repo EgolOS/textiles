@@ -27,7 +27,6 @@ kernel.def export("agnes_ple_gather_hist") @agnes_ple_gather_hist(%spans: index)
   %hdr = buffer.view %meta[%o0] : buffer -> view<4xi32>
   %plan = buffer.view %meta[%header] : buffer -> view<[%S]x9xi32>
   %table = buffer.view %origins[%o0] : buffer -> view<4x5xi64>
-  %ids = buffer.view %tokens[%o0] : buffer -> view<[%T]xi32>
   %seq = buffer.view %scratch[%o0] : buffer -> view<[%size]xi32>
   %wg = kernel.workgroup.id<x> : index
   %s = index.assume %wg [lt(%wg, %S)] : index
@@ -75,10 +74,21 @@ kernel.def export("agnes_ple_gather_hist") @agnes_ple_gather_hist(%spans: index)
       %pb = index.assume %p [lt(%p, %size)] : index
       view.store %prior, %seq[%pb] : i32, view<[%size]xi32>
     }
+    %mixed_w = view.load %hdr[2] : view<4xi32> -> i32
+    %z32_m = scalar.constant 0 : i32
+    %is_mixed = scalar.cmpi ne, %mixed_w, %z32_m : i32
     scf.for %i = [%lane to %len step %wave] {
       %slot = index.add %start, %i : index
       %t = index.assume %slot [lt(%slot, %T)] : index
-      %raw = view.load %ids[%t] : view<[%T]xi32> -> i32
+      %raw = scf.if %is_mixed -> (i32) {
+        %mrecs = buffer.view %tokens[%o0] : buffer -> view<[%T]x8xi32>
+        %mr = view.load %mrecs[%t, 0] : view<[%T]x8xi32> -> i32
+        scf.yield %mr : i32
+      } else {
+        %ids = buffer.view %tokens[%o0] : buffer -> view<[%T]xi32>
+        %tr = view.load %ids[%t] : view<[%T]xi32> -> i32
+        scf.yield %tr : i32
+      }
       %begin = index.add %base, %c2 : index
       %p = index.add %begin, %i : index
       %pb = index.assume %p [lt(%p, %size)] : index
