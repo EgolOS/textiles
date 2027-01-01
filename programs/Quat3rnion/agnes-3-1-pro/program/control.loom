@@ -259,16 +259,13 @@ func.def @stage_rows_quad(%source: i32, %k0: buffer, %k1: buffer, %k2: buffer, %
   view.store %z, %outw[0] : i64, view<2xi64>
   view.store %rest, %outw[1] : i64, view<2xi64>
   %d0 = func.call @read_rows(%files0, %in0, %bufs, %outw, %wait, %requests, %s0, %bytes, %requests, %b0) : (view<1xptr<@HalFile>>, view<2xi64>, view<1xptr<@HalBuffer>>, view<2xi64>, ptr<@HalFence>, ptr<@HalBuffer>, i64, i64, ptr<@HalBuffer>, i64) -> (ref<@HalFence>)
-  %d1 = func.call @read_rows(%files1, %in1, %bufs, %outw, %wait, %requests, %s1, %bytes, %requests, %b1) : (view<1xptr<@HalFile>>, view<2xi64>, view<1xptr<@HalBuffer>>, view<2xi64>, ptr<@HalFence>, ptr<@HalBuffer>, i64, i64, ptr<@HalBuffer>, i64) -> (ref<@HalFence>)
-  %d2 = func.call @read_rows(%files2, %in2, %bufs, %outw, %wait, %requests, %s2, %bytes, %requests, %b2) : (view<1xptr<@HalFile>>, view<2xi64>, view<1xptr<@HalBuffer>>, view<2xi64>, ptr<@HalFence>, ptr<@HalBuffer>, i64, i64, ptr<@HalBuffer>, i64) -> (ref<@HalFence>)
-  %d3 = func.call @read_rows(%files3, %in3, %bufs, %outw, %wait, %requests, %s3, %bytes, %requests, %b3) : (view<1xptr<@HalFile>>, view<2xi64>, view<1xptr<@HalBuffer>>, view<2xi64>, ptr<@HalFence>, ptr<@HalBuffer>, i64, i64, ptr<@HalBuffer>, i64) -> (ref<@HalFence>)
   %r0 = ref.borrow %d0 : ref<@HalFence> -> ptr<@HalFence>
+  %d1 = func.call @read_rows(%files1, %in1, %bufs, %outw, %r0, %requests, %s1, %bytes, %requests, %b1) : (view<1xptr<@HalFile>>, view<2xi64>, view<1xptr<@HalBuffer>>, view<2xi64>, ptr<@HalFence>, ptr<@HalBuffer>, i64, i64, ptr<@HalBuffer>, i64) -> (ref<@HalFence>)
   %r1 = ref.borrow %d1 : ref<@HalFence> -> ptr<@HalFence>
+  %d2 = func.call @read_rows(%files2, %in2, %bufs, %outw, %r1, %requests, %s2, %bytes, %requests, %b2) : (view<1xptr<@HalFile>>, view<2xi64>, view<1xptr<@HalBuffer>>, view<2xi64>, ptr<@HalFence>, ptr<@HalBuffer>, i64, i64, ptr<@HalBuffer>, i64) -> (ref<@HalFence>)
   %r2 = ref.borrow %d2 : ref<@HalFence> -> ptr<@HalFence>
+  %d3 = func.call @read_rows(%files3, %in3, %bufs, %outw, %r2, %requests, %s3, %bytes, %requests, %b3) : (view<1xptr<@HalFile>>, view<2xi64>, view<1xptr<@HalBuffer>>, view<2xi64>, ptr<@HalFence>, ptr<@HalBuffer>, i64, i64, ptr<@HalBuffer>, i64) -> (ref<@HalFence>)
   %r3 = ref.borrow %d3 : ref<@HalFence> -> ptr<@HalFence>
-  func.call @join_reads(%r0) : (ptr<@HalFence>)
-  func.call @join_reads(%r1) : (ptr<@HalFence>)
-  func.call @join_reads(%r2) : (ptr<@HalFence>)
   func.call @join_reads(%r3) : (ptr<@HalFence>)
   ref.release %d0 : ref<@HalFence>
   ref.release %d1 : ref<@HalFence>

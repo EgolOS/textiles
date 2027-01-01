@@ -12751,7 +12751,7 @@ kernel.def target(@agnes_df_w32) export("agnes_df_bf16_wmma_t16") @agnes_df_bf16
   %c16 = scalar.constant 16 : i32
   %np = scalar.addi %n32, %c15 : i32
   %nt = scalar.divui %np, %c16 : i32
-  %nt_b = scalar.assume %nt [range(%nt, 0, 128)] : i32
+  %nt_b = scalar.assume %nt [range(%nt, 0, 256)] : i32
   %ny = index.cast %nt_b : i32 to index
   %c1 = index.constant 1 : index
   %th = index.constant 128 : index
@@ -12887,7 +12887,7 @@ kernel.def target(@agnes_df_w32) export("agnes_df_fp8_wmma_t16") @agnes_df_fp8_w
   %c16 = scalar.constant 16 : i32
   %np = scalar.addi %n32, %c15 : i32
   %nt = scalar.divui %np, %c16 : i32
-  %nt_b = scalar.assume %nt [range(%nt, 0, 128)] : i32
+  %nt_b = scalar.assume %nt [range(%nt, 0, 256)] : i32
   %ny = index.cast %nt_b : i32 to index
   %c1 = index.constant 1 : index
   %th = index.constant 128 : index
