@@ -13,13 +13,18 @@
     "prepared": {
       "kind": "hf",
       "repository": "Quat3rnion/Agnes-3.1-Pro-Halogen-Loom",
-      "revision": "35a0432be4bebe9d260dc97d2b197ab9f477b92c"
+      "revision": "87bc58b379be48aae7072ecf9f6c41ca7cd52a12"
     }
   },
   "services": {
     "chat": {
       "kind": "text",
-      "version": 1
+      "version": 1,
+      "components": {
+        "image": {
+          "version": 1
+        }
+      }
     }
   },
   "programs": {
@@ -34,7 +39,14 @@
         },
         "program/control.loom",
         "program/storage.loom",
-        "program/service.loom"
+        "program/service.loom",
+        {
+          "path": "program/vision/prepare.loom",
+          "data": [
+            "weights.loom"
+          ]
+        },
+        "program/vision/control.loom"
       ],
       "libraries": [
         "motif/ngram6.loom",
@@ -42,7 +54,26 @@
         "motif/moe_route_sort.loom",
         "motif/recurrent_fork.loom",
         "program/llm.loom",
-        "program/engram.loom"
+        "program/engram.loom",
+        "program/vision/config.loom",
+        "program/vision/projector.loom",
+        "program/vision/dispatch.loom",
+        "program/vision/geometry.loom",
+        "program/vision/pixels.loom",
+        "program/vision/stages.loom",
+        "program/vision/shared_prepare.loom",
+        "program/vision/shared_control.loom",
+        "program/vision/chat_media.loom",
+        "program/vision/motif/workspace.loom",
+        "program/vision/motif/attention.loom",
+        "program/vision/motif/ffn.loom",
+        "program/vision/motif/key_value.loom",
+        "program/vision/motif/merger.loom",
+        "program/vision/motif/normalization.loom",
+        "program/vision/motif/patch.loom",
+        "program/vision/motif/resize.loom",
+        "program/vision/motif/panels.loom",
+        "program/vision/motif/precision.loom"
       ]
     }
   },
@@ -124,6 +155,15 @@
               "files": [
                 {
                   "path": "parameter/dflash.safetensors",
+                  "format": "safetensors"
+                }
+              ]
+            },
+            "vision": {
+              "origin": "@prepared/",
+              "files": [
+                {
+                  "path": "parameter/vision.safetensors",
                   "format": "safetensors"
                 }
               ]

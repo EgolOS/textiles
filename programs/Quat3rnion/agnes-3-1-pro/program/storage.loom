@@ -1,11 +1,12 @@
 config.decl @llm.logits : i1
 
 // Agnes-3.1-Pro storage layout:
-// - Paged Q8_0 KV + BF16 raw QSA Indexer key pools (64 positions/page, 14 QSA layers:
+// - Paged Q8_0 KV + BF16 raw QSA Indexer key pools + shared 3D mRoPE coord cache (64 pos/page, 14 QSA layers:
 //     3, 7, 11, 15, 19, 23, 27, 31, 35, 39, 43, 47, 51, 55):
 //     Region 0: Q8_0 K + V (2 KV heads x 256 dim, block-32: 272 B/head -> 544 B K + 544 B V = 1,088 B/pos)
 //     Region 1: BF16 raw QSA Indexer keys (128 BF16 = 256 B/pos; 4-token blocks pooled on the fly)
-//     Total paged cache: 1,344 B/pos/layer (18,816 B/pos across 14 QSA layers).
+//     Region 2: Shared 3D mRoPE coordinates (1 layer x 4 x i32 = 16 B/pos: [pos_t, pos_h, pos_w, 0])
+//     Total paged cache: 1,344 B/pos/layer x 14 + 16 B/pos = 18,832 B/pos.
 // - Per-row recurrent state (137,650,432 B/slot, 256-B aligned):
 //     42 GDN layers x (122,880 B conv3 + 3,145,728 B 48x128x128 F32 state) = 137,281,536 B
 //     + 1 PLE layer (layer 1) dilated conv1d state (10240 x 9 x F32)       = 368,640 B (at offset 137,281,536)
@@ -30,16 +31,16 @@ func.def @allocation(%records: buffer, %slot: index, %bytes: i64, %clear: i64) {
 }
 
 func.def @region(%geometry: buffer, %at: offset, %index: index, %allocation: i64, %pool: i64, %layers: i64, %layer_bytes: i64, %before: i64, %width: i64) {
-  %bounded = index.assume %index [range(%index, 0, 1)] : index
-  %records = buffer.view %geometry[%at] : buffer -> view<2x5xi64>
+  %bounded = index.assume %index [range(%index, 0, 2)] : index
+  %records = buffer.view %geometry[%at] : buffer -> view<3x5xi64>
   %page = scalar.constant 64 : i64
   %start = scalar.muli %pool, %before : i64
   %page_bytes = scalar.muli %page, %width : i64
-  view.store %allocation, %records[%bounded, 0] : i64, view<2x5xi64>
-  view.store %start, %records[%bounded, 1] : i64, view<2x5xi64>
-  view.store %layers, %records[%bounded, 2] : i64, view<2x5xi64>
-  view.store %layer_bytes, %records[%bounded, 3] : i64, view<2x5xi64>
-  view.store %page_bytes, %records[%bounded, 4] : i64, view<2x5xi64>
+  view.store %allocation, %records[%bounded, 0] : i64, view<3x5xi64>
+  view.store %start, %records[%bounded, 1] : i64, view<3x5xi64>
+  view.store %layers, %records[%bounded, 2] : i64, view<3x5xi64>
+  view.store %layer_bytes, %records[%bounded, 3] : i64, view<3x5xi64>
+  view.store %page_bytes, %records[%bounded, 4] : i64, view<3x5xi64>
   func.return
 }
 
@@ -88,7 +89,10 @@ func.def public @llm_storage(%maximum: i64, %span_capacity: i64, %context: i64, 
   %qsa_cnt = scalar.constant 14 : i64
   %layer_bytes = scalar.muli %pool, %pos_bytes : i64
   %pool_bytes = scalar.muli %layer_bytes, %qsa_cnt : i64
-  %pool_pad0 = scalar.addi %pool_bytes, %c255_i64 : i64
+  %w_coord = scalar.constant 16 : i64
+  %coord_bytes = scalar.muli %pool, %w_coord : i64
+  %kv_total_bytes = scalar.addi %pool_bytes, %coord_bytes : i64
+  %pool_pad0 = scalar.addi %kv_total_bytes, %c255_i64 : i64
   %pool_blk = scalar.divui %pool_pad0, %c256_i64 : i64
   %private_origin = scalar.muli %pool_blk, %c256_i64 : i64
   %recurrent_origin = scalar.addi %private_origin, %recurrent_off : i64
@@ -189,8 +193,8 @@ func.def public @llm_storage(%maximum: i64, %span_capacity: i64, %context: i64, 
     view.store %mbase, %orig_recs[%row, 4] : i64, view<[%row_count]x5xi64>
   }
 
-  // Geometry header (64 B) + 2 target cache regions (80 B) = 144 B
-  %geom_bytes = index.constant 144 : offset
+  // Geometry header (64 B) + 3 target cache regions (120 B) = 184 B
+  %geom_bytes = index.constant 184 : offset
   %geometry = buffer.alloca<private> align(8) %geom_bytes : buffer
   %gview = buffer.view %geometry[%origin] : buffer -> view<8xi64>
   view.store %c64_i64, %gview[0] : i64, view<8xi64>
@@ -204,8 +208,10 @@ func.def public @llm_storage(%maximum: i64, %span_capacity: i64, %context: i64, 
   %reg_at = index.constant 64 : offset
   %w_kv = scalar.constant 1088 : i64
   %w_ik = scalar.constant 256 : i64
+  %b_coord = scalar.constant 18816 : i64
   func.call @region(%geometry, %reg_at, %c0, %c1_i64, %pool, %qsa_cnt, %layer_bytes, %c0_i64, %w_kv) : (buffer, offset, index, i64, i64, i64, i64, i64, i64)
   func.call @region(%geometry, %reg_at, %c1, %c1_i64, %pool, %qsa_cnt, %layer_bytes, %w_kv, %w_ik) : (buffer, offset, index, i64, i64, i64, i64, i64, i64)
+  func.call @region(%geometry, %reg_at, %c2, %c1_i64, %pool, %c1_i64, %coord_bytes, %b_coord, %w_coord) : (buffer, offset, index, i64, i64, i64, i64, i64, i64)
 
   %z = index.constant 0 : offset
   %draft_origins = buffer.alloca<private> align(1) %z : buffer

@@ -51,6 +51,9 @@ kernel.def target(@agnes_df_w32) export("agnes_warm_hist") @agnes_warm_hist(%S: 
       %chdr = buffer.view %carry[%coff] : buffer -> view<64xi32>
       %hist = buffer.view %carry[%hoff] : buffer -> view<65536xi32>
       %tv = buffer.view %tokens[%o0] : buffer -> view<[%T]xi32>
+      %mrecs = buffer.view %tokens[%o0] : buffer -> view<[%T]x8xi32>
+      %mixed_w = view.load %hdr[2] : view<4xi32> -> i32
+      %is_mixed = scalar.cmpi ne, %mixed_w, %z32 : i32
 
       %len_b = scalar.assume %len [range(%len, 1, 4096)] : i32
       %len_i = index.cast %len_b : i32 to index
@@ -61,7 +64,13 @@ kernel.def target(@agnes_df_w32) export("agnes_warm_hist") @agnes_warm_hist(%S: 
       scf.for %j = [%tid to %len_i step %c256] {
         %ti_r = index.add %cur_i, %j : index
         %ti = index.assume %ti_r [lt(%ti_r, %T)] : index
-        %tok = view.load %tv[%ti] : view<[%T]xi32> -> i32
+        %tok = scf.if %is_mixed -> (i32) {
+          %mt = view.load %mrecs[%ti, 0] : view<[%T]x8xi32> -> i32
+          scf.yield %mt : i32
+        } else {
+          %tt = view.load %tv[%ti] : view<[%T]xi32> -> i32
+          scf.yield %tt : i32
+        }
         %j32 = index.cast %j : index to i32
         %ap = scalar.addi %pos0, %j32 : i32
         %hs = scalar.andi %ap, %rmask : i32

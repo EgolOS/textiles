@@ -75,10 +75,20 @@ kernel.def export("agnes_ple_gather_hist") @agnes_ple_gather_hist(%spans: index)
       %pb = index.assume %p [lt(%p, %size)] : index
       view.store %prior, %seq[%pb] : i32, view<[%size]xi32>
     }
+    %mixed_w = view.load %hdr[2] : view<4xi32> -> i32
+    %z32_m = scalar.constant 0 : i32
+    %is_mixed = scalar.cmpi ne, %mixed_w, %z32_m : i32
+    %mrecs = buffer.view %tokens[%o0] : buffer -> view<[%T]x8xi32>
     scf.for %i = [%lane to %len step %wave] {
       %slot = index.add %start, %i : index
       %t = index.assume %slot [lt(%slot, %T)] : index
-      %raw = view.load %ids[%t] : view<[%T]xi32> -> i32
+      %raw = scf.if %is_mixed -> (i32) {
+        %mr = view.load %mrecs[%t, 0] : view<[%T]x8xi32> -> i32
+        scf.yield %mr : i32
+      } else {
+        %tr = view.load %ids[%t] : view<[%T]xi32> -> i32
+        scf.yield %tr : i32
+      }
       %begin = index.add %base, %c2 : index
       %p = index.add %begin, %i : index
       %pb = index.assume %p [lt(%p, %size)] : index

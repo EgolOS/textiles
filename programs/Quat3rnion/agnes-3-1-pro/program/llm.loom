@@ -25,12 +25,14 @@ template.decl @runtime.compact_active_rows(%T: index, %hidden: index, %max_activ
 
 amdgpu.target<gfx11-generic> @agnes_w32 {subgroup_size = 32}
 
-// ---- 0. Span descriptor builder: desc[T, 4] = (span_idx, pos, row_id, is_live) ----
+// ---- 0. Span descriptor & 3D mRoPE builder ----
+// desc[T, 4]  = (span_idx, kv_pos, row_id, is_live)
+// mrope[T, 4] = (pos_t, pos_h, pos_w, feature_offset)
 kernel.def target(@agnes_w32) export("agnes_build_desc") @agnes_build_desc(%T: index) {
   %c1 = index.constant 1 : index
   %th = index.constant 64 : index
   kernel.launch.config workgroups(%T, %c1, %c1) workgroup_size(%th, %c1, %c1) : index
-} launch(%T_a: index, %S_a: index, %meta: buffer, %desc: buffer) {
+} launch(%T_a: index, %S_a: index, %meta: buffer, %tokens: buffer, %desc: buffer, %mrope: buffer) {
   %T = index.assume %T_a [range(%T_a, 1, 4096)] : index
   %S = index.assume %S_a [range(%S_a, 1, 4096)] : index
   %o0 = index.constant 0 : offset
@@ -45,43 +47,71 @@ kernel.def target(@agnes_w32) export("agnes_build_desc") @agnes_build_desc(%T: i
     %hdr = buffer.view %meta[%o0] : buffer -> view<4xi32>
     %plan = buffer.view %meta[%o16] : buffer -> view<[%S]x9xi32>
     %dv = buffer.view %desc[%o0] : buffer -> view<[%T]x4xi32>
+    %mv = buffer.view %mrope[%o0] : buffer -> view<[%T]x4xi32>
     %cnt32 = view.load %hdr[0] : view<4xi32> -> i32
+    %mixed32 = view.load %hdr[2] : view<4xi32> -> i32
     %cnt_b = scalar.assume %cnt32 [range(%cnt32, 0, 4096)] : i32
     %cnt = index.cast %cnt_b : i32 to index
+    %c36_off = index.constant 36 : offset
+    %src_rel = index.scale %cnt, %c36_off : index, offset -> offset
+    %src_off = index.add %o16, %src_rel : offset
+    %srcv = buffer.view %meta[%src_off] : buffer -> view<[%S]xi32>
     %t32 = index.cast %t : index to i32
     %z32 = scalar.constant 0 : i32
     %one32 = scalar.constant 1 : i32
-    %fs, %fp, %fr, %fl = scf.for %i = [%c0 to %cnt step %c1](%os = %z32 : i32, %op = %z32 : i32, %or = %z32 : i32, %ol = %z32 : i32) -> (i32, i32, i32, i32) {
+    %fs, %fp, %fr, %fl, %fsp = scf.for %i = [%c0 to %cnt step %c1](%os = %z32 : i32, %op = %z32 : i32, %or = %z32 : i32, %ol = %z32 : i32, %osp = %z32 : i32) -> (i32, i32, i32, i32, i32) {
       %s = index.assume %i [lt(%i, %S)] : index
       %len = view.load %plan[%s, 0] : view<[%S]x9xi32> -> i32
       %pos0 = view.load %plan[%s, 1] : view<[%S]x9xi32> -> i32
       %row = view.load %plan[%s, 3] : view<[%S]x9xi32> -> i32
       %beg = view.load %plan[%s, 4] : view<[%S]x9xi32> -> i32
+      %sp0 = view.load %srcv[%s] : view<[%S]xi32> -> i32
       %loc = scalar.subi %t32, %beg : i32
       %in_sp = scalar.cmpi ult, %loc, %len : i32
       %s32 = index.cast %s : index to i32
       %p_here = scalar.addi %pos0, %loc : i32
+      %sp_here = scalar.addi %sp0, %loc : i32
       %ns = scf.select %in_sp, %s32, %os : i32
       %np = scf.select %in_sp, %p_here, %op : i32
       %nr = scf.select %in_sp, %row, %or : i32
       %nl = scf.select %in_sp, %one32, %ol : i32
-      scf.yield %ns, %np, %nr, %nl : i32, i32, i32, i32
+      %nsp = scf.select %in_sp, %sp_here, %osp : i32
+      scf.yield %ns, %np, %nr, %nl, %nsp : i32, i32, i32, i32, i32
     }
     view.store %fs, %dv[%t, 0] : i32, view<[%T]x4xi32>
     view.store %fp, %dv[%t, 1] : i32, view<[%T]x4xi32>
     view.store %fr, %dv[%t, 2] : i32, view<[%T]x4xi32>
     view.store %fl, %dv[%t, 3] : i32, view<[%T]x4xi32>
+
+    %is_live = scalar.cmpi ne, %fl, %z32 : i32
+    %is_mixed = scalar.cmpi ne, %mixed32, %z32 : i32
+    %read_mix = scalar.andi %is_live, %is_mixed : i1
+    %pt, %ph, %pw, %fo = scf.if %read_mix -> (i32, i32, i32, i32) {
+      %mrecs = buffer.view %tokens[%o0] : buffer -> view<[%T]x8xi32>
+      %r_fo = view.load %mrecs[%t, 1] : view<[%T]x8xi32> -> i32
+      %r_pt = view.load %mrecs[%t, 2] : view<[%T]x8xi32> -> i32
+      %r_ph = view.load %mrecs[%t, 3] : view<[%T]x8xi32> -> i32
+      %r_pw = view.load %mrecs[%t, 4] : view<[%T]x8xi32> -> i32
+      scf.yield %r_pt, %r_ph, %r_pw, %r_fo : i32, i32, i32, i32
+    } else {
+      %p_out = scf.select %is_live, %fsp, %z32 : i32
+      scf.yield %p_out, %p_out, %p_out, %z32 : i32, i32, i32, i32
+    }
+    view.store %pt, %mv[%t, 0] : i32, view<[%T]x4xi32>
+    view.store %ph, %mv[%t, 1] : i32, view<[%T]x4xi32>
+    view.store %pw, %mv[%t, 2] : i32, view<[%T]x4xi32>
+    view.store %fo, %mv[%t, 3] : i32, view<[%T]x4xi32>
   }
   kernel.return
 }
 
-// ---- 1. Embed lookup (BF16) -> 4-stream broadcast [T, 4, 2560] f32 ----
+// ---- 1. Embed lookup (BF16 text OR F32 projected vision feature) -> 4-stream broadcast [T, 4, 2560] f32 ----
 kernel.def target(@agnes_w32) export("agnes_embed_hc4") @agnes_embed_hc4(%T: index) {
   %c10 = index.constant 10 : index
   %c1 = index.constant 1 : index
   %th = index.constant 256 : index
   kernel.launch.config workgroups(%c10, %T, %c1) workgroup_size(%th, %c1, %c1) : index
-} launch(%T_a: index, %tokens: buffer, %desc: buffer, %emb_w: buffer, %x4_out: buffer) {
+} launch(%T_a: index, %meta: buffer, %tokens: buffer, %desc: buffer, %mrope: buffer, %emb_w: buffer, %x4_out: buffer) {
   %T = index.assume %T_a [range(%T_a, 1, 4096)] : index
   %o0 = index.constant 0 : offset
   %c0 = index.constant 0 : index
@@ -94,8 +124,11 @@ kernel.def target(@agnes_w32) export("agnes_embed_hc4") @agnes_embed_hc4(%T: ind
   %tid = kernel.workitem.id<x> : index
   %d0 = index.mul %wg, %c256 : index
   %d = index.add %d0, %tid : index
+  %hdr = buffer.view %meta[%o0] : buffer -> view<4xi32>
   %dv = buffer.view %desc[%o0] : buffer -> view<[%T]x4xi32>
+  %mv = buffer.view %mrope[%o0] : buffer -> view<[%T]x4xi32>
   %tv = buffer.view %tokens[%o0] : buffer -> view<[%T]xi32>
+  %mrecs = buffer.view %tokens[%o0] : buffer -> view<[%T]x8xi32>
   %ev = buffer.view %emb_w[%o0] : buffer -> view<248320x2560xbf16>
   %ov = buffer.view %x4_out[%o0] : buffer -> view<[%T]x4x2560xf32>
   %live = view.load %dv[%t, 3] : view<[%T]x4xi32> -> i32
@@ -103,15 +136,35 @@ kernel.def target(@agnes_w32) export("agnes_embed_hc4") @agnes_embed_hc4(%T: ind
   %is_l = scalar.cmpi ne, %live, %z32 : i32
   %zf = scalar.constant 0.0 : f32
   %val = scf.if %is_l -> (f32) {
-    %raw = view.load %tv[%t] : view<[%T]xi32> -> i32
-    %vlim = scalar.constant 248320 : i32
-    %vok = scalar.cmpi ult, %raw, %vlim : i32
-    %raw_c = scf.select %vok, %raw, %z32 : i32
-    %id_b = scalar.assume %raw_c [range(%raw_c, 0, 248319)] : i32
-    %id = index.cast %id_b : i32 to index
-    %bf = view.load %ev[%id, %d] : view<248320x2560xbf16> -> bf16
-    %f = scalar.extf %bf : bf16 to f32
-    scf.yield %f : f32
+    %fo32 = view.load %mv[%t, 3] : view<[%T]x4xi32> -> i32
+    %has_feat = scalar.cmpi ne, %fo32, %z32 : i32
+    %v = scf.if %has_feat -> (f32) {
+      %fo64 = scalar.extui %fo32 : i32 to i64
+      %fo_b = scalar.assume %fo64 [range(%fo64, 0, 4294967295)] : i64
+      %fo_off = index.cast %fo_b : i64 to offset
+      %fv = buffer.view %tokens[%fo_off] : buffer -> view<2560xf32>
+      %vf = view.load %fv[%d] : view<2560xf32> -> f32
+      scf.yield %vf : f32
+    } else {
+      %mixed32 = view.load %hdr[2] : view<4xi32> -> i32
+      %is_mixed = scalar.cmpi ne, %mixed32, %z32 : i32
+      %raw = scf.if %is_mixed -> (i32) {
+        %mr = view.load %mrecs[%t, 0] : view<[%T]x8xi32> -> i32
+        scf.yield %mr : i32
+      } else {
+        %tr = view.load %tv[%t] : view<[%T]xi32> -> i32
+        scf.yield %tr : i32
+      }
+      %vlim = scalar.constant 248320 : i32
+      %vok = scalar.cmpi ult, %raw, %vlim : i32
+      %raw_c = scf.select %vok, %raw, %z32 : i32
+      %id_b = scalar.assume %raw_c [range(%raw_c, 0, 248319)] : i32
+      %id = index.cast %id_b : i32 to index
+      %bf = view.load %ev[%id, %d] : view<248320x2560xbf16> -> bf16
+      %f = scalar.extf %bf : bf16 to f32
+      scf.yield %f : f32
+    }
+    scf.yield %v : f32
   } else {
     scf.yield %zf : f32
   }
@@ -849,13 +902,15 @@ kernel.def target(@agnes_w32) export("agnes_qsa_prep_store") @agnes_qsa_prep_sto
   %c1 = index.constant 1 : index
   %th = index.constant 256 : index
   kernel.launch.config workgroups(%c31, %T, %c1) workgroup_size(%th, %c1, %c1) : index
-} launch(%T_a: index, %qsa_idx_a: index, %pool_a: index, %ctx_a: index, %desc: buffer, %origins: buffer, %arena: buffer, %qr_b: buffer, %kr_b: buffer, %vr_b: buffer, %iqk_b: buffer, %qw_b: buffer, %kw_b: buffer, %iqw_b: buffer, %invf_b: buffer, %qo_b: buffer, %go_b: buffer, %iqo_b: buffer) {
+} launch(%T_a: index, %qsa_idx_a: index, %pool_a: index, %ctx_a: index, %desc: buffer, %mrope: buffer, %origins: buffer, %arena: buffer, %qr_b: buffer, %kr_b: buffer, %vr_b: buffer, %iqk_b: buffer, %qw_b: buffer, %kw_b: buffer, %iqw_b: buffer, %invf_b: buffer, %qo_b: buffer, %go_b: buffer, %iqo_b: buffer) {
   %T = index.assume %T_a [range(%T_a, 1, 4096)] : index
   %qsa_idx = index.assume %qsa_idx_a [range(%qsa_idx_a, 0, 13)] : index
   %pool = index.assume %pool_a [range(%pool_a, 128, 33554432)] : index
   %ctx = index.assume %ctx_a [range(%ctx_a, 128, 1048576)] : index
   %o0 = index.constant 0 : offset
   %c0 = index.constant 0 : index
+  %c1 = index.constant 1 : index
+  %c3 = index.constant 3 : index
   %c24 = index.constant 24 : index
   %c26 = index.constant 26 : index
   %c30 = index.constant 30 : index
@@ -870,6 +925,7 @@ kernel.def target(@agnes_w32) export("agnes_qsa_prep_store") @agnes_qsa_prep_sto
   %d = kernel.workitem.id<x> : index
 
   %dv = buffer.view %desc[%o0] : buffer -> view<[%T]x4xi32>
+  %mv = buffer.view %mrope[%o0] : buffer -> view<[%T]x4xi32>
   %live = view.load %dv[%t, 3] : view<[%T]x4xi32> -> i32
   %z32 = scalar.constant 0 : i32
   %is_l = scalar.cmpi ne, %live, %z32 : i32
@@ -880,7 +936,12 @@ kernel.def target(@agnes_w32) export("agnes_qsa_prep_store") @agnes_qsa_prep_sto
     %row_b = scalar.assume %row_i [range(%row_i, 0, 3)] : i32
     %pos = index.cast %pos_b : i32 to index
     %row = index.cast %row_b : i32 to index
-    %pos_f = scalar.sitofp %pos_b : i32 to f32
+    %pt_i = view.load %mv[%t, 0] : view<[%T]x4xi32> -> i32
+    %ph_i = view.load %mv[%t, 1] : view<[%T]x4xi32> -> i32
+    %pw_i = view.load %mv[%t, 2] : view<[%T]x4xi32> -> i32
+    %pt_f = scalar.sitofp %pt_i : i32 to f32
+    %ph_f = scalar.sitofp %ph_i : i32 to f32
+    %pw_f = scalar.sitofp %pw_i : i32 to f32
 
     %invfv = buffer.view %invf_b[%o0] : buffer -> view<32xf32>
     %lds_b = index.constant 1024 : offset
@@ -927,7 +988,12 @@ kernel.def target(@agnes_w32) export("agnes_qsa_prep_store") @agnes_qsa_prep_sto
         }
         %fidx_b = index.assume %fidx [range(%fidx, 0, 31)] : index
         %invf = view.load %invfv[%fidx_b] : view<32xf32> -> f32
-        %ang = scalar.mulf %pos_f, %invf : f32
+        %axis_q = index.rem %fidx_b, %c3 : index
+        %is_t_q = index.cmp eq, %axis_q, %c0 : index
+        %is_h_q = index.cmp eq, %axis_q, %c1 : index
+        %hw_q = scf.select %is_h_q, %ph_f, %pw_f : f32
+        %pos_q = scf.select %is_t_q, %pt_f, %hw_q : f32
+        %ang = scalar.mulf %pos_q, %invf : f32
         %c0f = scalar.cosf<afn> %ang : f32
         %s0f = scalar.sinf<afn> %ang : f32
         %cc = scalar.mulf %c0f, %mscale : f32
@@ -1019,7 +1085,12 @@ kernel.def target(@agnes_w32) export("agnes_qsa_prep_store") @agnes_qsa_prep_sto
           }
           %fidx_b = index.assume %fidx [range(%fidx, 0, 31)] : index
           %invf = view.load %invfv[%fidx_b] : view<32xf32> -> f32
-          %ang = scalar.mulf %pos_f, %invf : f32
+          %axis_k = index.rem %fidx_b, %c3 : index
+          %is_t_k = index.cmp eq, %axis_k, %c0 : index
+          %is_h_k = index.cmp eq, %axis_k, %c1 : index
+          %hw_k = scf.select %is_h_k, %ph_f, %pw_f : f32
+          %pos_k = scf.select %is_t_k, %pt_f, %hw_k : f32
+          %ang = scalar.mulf %pos_k, %invf : f32
           %c0f = scalar.cosf<afn> %ang : f32
           %s0f = scalar.sinf<afn> %ang : f32
           %cc = scalar.mulf %c0f, %mscale : f32
@@ -1143,7 +1214,12 @@ kernel.def target(@agnes_w32) export("agnes_qsa_prep_store") @agnes_qsa_prep_sto
               }
               %fidx_b = index.assume %fidx [range(%fidx, 0, 31)] : index
               %invf = view.load %invfv[%fidx_b] : view<32xf32> -> f32
-              %ang = scalar.mulf %pos_f, %invf : f32
+              %axis_iq = index.rem %fidx_b, %c3 : index
+              %is_t_iq = index.cmp eq, %axis_iq, %c0 : index
+              %is_h_iq = index.cmp eq, %axis_iq, %c1 : index
+              %hw_iq = scf.select %is_h_iq, %ph_f, %pw_f : f32
+              %pos_iq = scf.select %is_t_iq, %pt_f, %hw_iq : f32
+              %ang = scalar.mulf %pos_iq, %invf : f32
               %c0f = scalar.cosf<afn> %ang : f32
               %s0f = scalar.sinf<afn> %ang : f32
               %cc = scalar.mulf %c0f, %mscale : f32
@@ -1204,6 +1280,23 @@ kernel.def target(@agnes_w32) export("agnes_qsa_prep_store") @agnes_qsa_prep_sto
             %ik_base = index.add %r1_base, %pg_off : offset
             %ikv = buffer.view %arena[%ik_base] : buffer -> view<64x128xbf16>
             view.store %bf, %ikv[%pslot, %d128] : bf16, view<64x128xbf16>
+
+            // Store shared 3D mRoPE coordinates [pos_t, pos_h, pos_w, 0] once (qsa_idx==0, lane 0) into Region 2.
+            %is_q0 = index.cmp eq, %qsa_idx, %c0 : index
+            %is_d0 = index.cmp eq, %d128, %c0 : index
+            %store_c = scalar.andi %is_q0, %is_d0 : i1
+            scf.if %store_c {
+              %c18816_off = index.constant 18816 : offset
+              %coord_r2 = index.scale %pool, %c18816_off : index, offset -> offset
+              %pg_c_sz = index.constant 1024 : offset
+              %pg_c_off = index.scale %pg, %pg_c_sz : index, offset -> offset
+              %c_base = index.add %coord_r2, %pg_c_off : offset
+              %cv = buffer.view %arena[%c_base] : buffer -> view<64x4xi32>
+              view.store %pt_i, %cv[%pslot, 0] : i32, view<64x4xi32>
+              view.store %ph_i, %cv[%pslot, 1] : i32, view<64x4xi32>
+              view.store %pw_i, %cv[%pslot, 2] : i32, view<64x4xi32>
+              view.store %z32, %cv[%pslot, 3] : i32, view<64x4xi32>
+            }
           }
         }
       }
@@ -1359,9 +1452,18 @@ kernel.def target(@agnes_w32) export("agnes_qsa_indexer_select") @agnes_qsa_inde
       view.store %kn, %buf[%d] : f32, view<128xf32>
       kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
 
-      %bpos = index.mul %b, %c4 : index
-      %bpos_i = index.cast %bpos : index to i32
-      %bpos_f = scalar.sitofp %bpos_i : i32 to f32
+      %c18816_idx = index.constant 18816 : offset
+      %coord_r2 = index.scale %pool, %c18816_idx : index, offset -> offset
+      %pg_c_sz = index.constant 1024 : offset
+      %pg_c_off = index.scale %pg, %pg_c_sz : index, offset -> offset
+      %c_base = index.add %coord_r2, %pg_c_off : offset
+      %cv = buffer.view %arena[%c_base] : buffer -> view<64x4xi32>
+      %bt_i = view.load %cv[%slot0, 0] : view<64x4xi32> -> i32
+      %bh_i = view.load %cv[%slot0, 1] : view<64x4xi32> -> i32
+      %bw_i = view.load %cv[%slot0, 2] : view<64x4xi32> -> i32
+      %bt_f = scalar.sitofp %bt_i : i32 to f32
+      %bh_f = scalar.sitofp %bh_i : i32 to f32
+      %bw_f = scalar.sitofp %bw_i : i32 to f32
       %in_rope = index.cmp ult, %d, %c64 : index
       %bk = scf.if %in_rope -> (f32) {
         %is_hi = index.cmp uge, %d, %c32 : index
@@ -1373,6 +1475,11 @@ kernel.def target(@agnes_w32) export("agnes_qsa_indexer_select") @agnes_qsa_inde
         }
         %fidx_b = index.assume %fidx [range(%fidx, 0, 31)] : index
         %invf = view.load %invfv[%fidx_b] : view<32xf32> -> f32
+        %axis_b = index.rem %fidx_b, %c3 : index
+        %is_t_b = index.cmp eq, %axis_b, %c0 : index
+        %is_h_b = index.cmp eq, %axis_b, %c1 : index
+        %hw_b = scf.select %is_h_b, %bh_f, %bw_f : f32
+        %bpos_f = scf.select %is_t_b, %bt_f, %hw_b : f32
         %ang = scalar.mulf %bpos_f, %invf : f32
         %c0f = scalar.cosf<afn> %ang : f32
         %s0f = scalar.sinf<afn> %ang : f32
@@ -2335,9 +2442,19 @@ kernel.def target(@agnes_qsa_pf_w32) export("agnes_qsa_idx_build_bk") @agnes_qsa
     view.store %kn, %buf[%d] : f32, view<128xf32>
     kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
 
-    %bpos = index.mul %b, %c4 : index
-    %bpos_i = index.cast %bpos : index to i32
-    %bpos_f = scalar.sitofp %bpos_i : i32 to f32
+    %c0_idx = index.constant 0 : index
+    %c18816_off = index.constant 18816 : offset
+    %coord_r2 = index.scale %pool, %c18816_off : index, offset -> offset
+    %pg_c_sz = index.constant 1024 : offset
+    %pg_c_off = index.scale %pg, %pg_c_sz : index, offset -> offset
+    %c_base = index.add %coord_r2, %pg_c_off : offset
+    %cv = buffer.view %arena[%c_base] : buffer -> view<64x4xi32>
+    %bt_i = view.load %cv[%slot0, 0] : view<64x4xi32> -> i32
+    %bh_i = view.load %cv[%slot0, 1] : view<64x4xi32> -> i32
+    %bw_i = view.load %cv[%slot0, 2] : view<64x4xi32> -> i32
+    %bt_f = scalar.sitofp %bt_i : i32 to f32
+    %bh_f = scalar.sitofp %bh_i : i32 to f32
+    %bw_f = scalar.sitofp %bw_i : i32 to f32
     %invfv = buffer.view %invf_b[%o0] : buffer -> view<32xf32>
     %mscale = scalar.constant 1.138629436111989 : f32
     %in_rope = index.cmp ult, %d, %c64 : index
@@ -2351,6 +2468,11 @@ kernel.def target(@agnes_qsa_pf_w32) export("agnes_qsa_idx_build_bk") @agnes_qsa
       }
       %fidx_b = index.assume %fidx [range(%fidx, 0, 31)] : index
       %invf = view.load %invfv[%fidx_b] : view<32xf32> -> f32
+      %axis_b = index.rem %fidx_b, %c3 : index
+      %is_t_b = index.cmp eq, %axis_b, %c0_idx : index
+      %is_h_b = index.cmp eq, %axis_b, %c1 : index
+      %hw_b = scf.select %is_h_b, %bh_f, %bw_f : f32
+      %bpos_f = scf.select %is_t_b, %bt_f, %hw_b : f32
       %ang = scalar.mulf %bpos_f, %invf : f32
       %c0f = scalar.cosf<afn> %ang : f32
       %s0f = scalar.sinf<afn> %ang : f32
@@ -2520,15 +2642,29 @@ kernel.def target(@agnes_qsa_pf_w32) export("agnes_qsa_idx_fallback") @agnes_qsa
       %kn = scalar.mulf %kn0, %w1 : f32
       view.store %kn, %buf[%d] : f32, view<128xf32>
       kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
-      %bpos = index.mul %b, %c4 : index
-      %bpos_i = index.cast %bpos : index to i32
-      %bpos_f = scalar.sitofp %bpos_i : i32 to f32
+      %c18816_fb = index.constant 18816 : offset
+      %coord_r2 = index.scale %pool, %c18816_fb : index, offset -> offset
+      %pg_c_sz = index.constant 1024 : offset
+      %pg_c_off = index.scale %pg, %pg_c_sz : index, offset -> offset
+      %c_base = index.add %coord_r2, %pg_c_off : offset
+      %cv = buffer.view %arena[%c_base] : buffer -> view<64x4xi32>
+      %bt_i = view.load %cv[%slot0, 0] : view<64x4xi32> -> i32
+      %bh_i = view.load %cv[%slot0, 1] : view<64x4xi32> -> i32
+      %bw_i = view.load %cv[%slot0, 2] : view<64x4xi32> -> i32
+      %bt_f = scalar.sitofp %bt_i : i32 to f32
+      %bh_f = scalar.sitofp %bh_i : i32 to f32
+      %bw_f = scalar.sitofp %bw_i : i32 to f32
       %in_rope = index.cmp ult, %d, %c64 : index
       %bk = scf.if %in_rope -> (f32) {
         %is_hi = index.cmp uge, %d, %c32 : index
         %fidx = scf.if %is_hi -> (index) { %fi = index.sub %d, %c32 : index scf.yield %fi : index } else { scf.yield %d : index }
         %fidx_b = index.assume %fidx [range(%fidx, 0, 31)] : index
         %invf = view.load %invfv[%fidx_b] : view<32xf32> -> f32
+        %axis_b = index.rem %fidx_b, %c3 : index
+        %is_t_b = index.cmp eq, %axis_b, %c0 : index
+        %is_h_b = index.cmp eq, %axis_b, %c1 : index
+        %hw_b = scf.select %is_h_b, %bh_f, %bw_f : f32
+        %bpos_f = scf.select %is_t_b, %bt_f, %hw_b : f32
         %ang = scalar.mulf %bpos_f, %invf : f32
         %c0f = scalar.cosf<afn> %ang : f32
         %s0f = scalar.sinf<afn> %ang : f32
@@ -12057,6 +12193,9 @@ kernel.def target(@agnes_df_w32) export("agnes_warm_hist") @agnes_warm_hist(%S: 
       %chdr = buffer.view %carry[%coff] : buffer -> view<64xi32>
       %hist = buffer.view %carry[%hoff] : buffer -> view<65536xi32>
       %tv = buffer.view %tokens[%o0] : buffer -> view<[%T]xi32>
+      %mrecs = buffer.view %tokens[%o0] : buffer -> view<[%T]x8xi32>
+      %mixed_w = view.load %hdr[2] : view<4xi32> -> i32
+      %is_mixed = scalar.cmpi ne, %mixed_w, %z32 : i32
 
       %len_b = scalar.assume %len [range(%len, 1, 4096)] : i32
       %len_i = index.cast %len_b : i32 to index
@@ -12067,7 +12206,13 @@ kernel.def target(@agnes_df_w32) export("agnes_warm_hist") @agnes_warm_hist(%S: 
       scf.for %j = [%tid to %len_i step %c256] {
         %ti_r = index.add %cur_i, %j : index
         %ti = index.assume %ti_r [lt(%ti_r, %T)] : index
-        %tok = view.load %tv[%ti] : view<[%T]xi32> -> i32
+        %tok = scf.if %is_mixed -> (i32) {
+          %mt = view.load %mrecs[%ti, 0] : view<[%T]x8xi32> -> i32
+          scf.yield %mt : i32
+        } else {
+          %tt = view.load %tv[%ti] : view<[%T]xi32> -> i32
+          scf.yield %tt : i32
+        }
         %j32 = index.cast %j : index to i32
         %ap = scalar.addi %pos0, %j32 : i32
         %hs = scalar.andi %ap, %rmask : i32
@@ -14350,6 +14495,9 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %sz_desc_s = index.constant 16 : offset
   %sz_desc = index.scale %T, %sz_desc_s : index, offset -> offset
   %desc = buffer.alloca<global> align(256) %sz_desc : buffer
+  %sz_mrope_s = index.constant 16 : offset
+  %sz_mrope = index.scale %T, %sz_mrope_s : index, offset -> offset
+  %mrope = buffer.alloca<global> align(256) %sz_mrope : buffer
   %sz_x4_s = index.constant 40960 : offset
   %sz_x4 = index.scale %T, %sz_x4_s : index, offset -> offset
   %x4 = buffer.alloca<global> align(256) %sz_x4 : buffer
@@ -14482,11 +14630,11 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %yarn_invf = command.parameter %weights, "yarn_inv_freq" : view<128xi8>
 
   kernel.launch @agnes_fork[%S](%S, %metadata, %origins, %arena) : [index](index, buffer, buffer, buffer)
-  kernel.launch @agnes_build_desc[%T](%T, %S, %metadata, %desc) : [index](index, index, buffer, buffer)
+  kernel.launch @agnes_build_desc[%T](%T, %S, %metadata, %tokens, %desc, %mrope) : [index](index, index, buffer, buffer, buffer, buffer)
   scf.if %use_wmma {
     kernel.launch @agnes_qsa_idx_plan_s4[](%T, %S, %metadata, %idx_meta, %idx_ncblk, %idx_nbk64, %idx_nfb, %idx_ns4) : [](index, index, buffer, buffer, buffer, buffer, buffer, buffer)
   }
-  kernel.launch @agnes_embed_hc4[%T](%T, %tokens, %desc, %emb_w, %x4) : [index](index, buffer, buffer, view<1271398400xi8>, buffer)
+  kernel.launch @agnes_embed_hc4[%T](%T, %metadata, %tokens, %desc, %mrope, %emb_w, %x4) : [index](index, buffer, buffer, buffer, buffer, view<1271398400xi8>, buffer)
 
   // ================= Layer 0 (GDN) =================
   %l0_ahc_nw = command.parameter %weights, "l0.attn_hc.hc_norm" : view<40960xi8>
@@ -15129,7 +15277,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %l3_kn = command.parameter %weights, "l3.qsa.k_norm" : view<1024xi8>
   %l3_iqn = command.parameter %weights, "l3.qsa.iq_norm" : view<512xi8>
   %l3_ikn = command.parameter %weights, "l3.qsa.ik_norm" : view<512xi8>
-  kernel.launch @agnes_qsa_prep_store[%T](%T, %c_0, %pool, %ctx, %desc, %origins, %arena, %tmp_a, %qsa_k, %qsa_v, %qsa_iqk, %l3_qn, %l3_kn, %l3_iqn, %yarn_invf, %tmp_c, %tmp_d, %qsa_iq) : [index](index, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<1024xi8>, view<1024xi8>, view<512xi8>, view<128xi8>, buffer, buffer, buffer)
+  kernel.launch @agnes_qsa_prep_store[%T](%T, %c_0, %pool, %ctx, %desc, %mrope, %origins, %arena, %tmp_a, %qsa_k, %qsa_v, %qsa_iqk, %l3_qn, %l3_kn, %l3_iqn, %yarn_invf, %tmp_c, %tmp_d, %qsa_iq) : [index](index, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<1024xi8>, view<1024xi8>, view<512xi8>, view<128xi8>, buffer, buffer, buffer)
   scf.if %use_wmma {
     kernel.launch @agnes_qsa_idx_build_bk[%idx_ncblk](%c_0, %pool, %ctx, %max_cblk, %idx_meta, %origins, %arena, %l3_ikn, %yarn_invf, %idx_bk) : [buffer](index, index, index, index, buffer, buffer, buffer, view<512xi8>, view<128xi8>, buffer)
     kernel.launch @agnes_qsa_idx_score_wmma_s4[%idx_nbk64](%T, %max_cblk, %c_0, %idx_meta, %qsa_iq, %idx_bk, %idx_sc) : [buffer](index, index, index, buffer, buffer, buffer, buffer)
@@ -15872,7 +16020,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %l7_kn = command.parameter %weights, "l7.qsa.k_norm" : view<1024xi8>
   %l7_iqn = command.parameter %weights, "l7.qsa.iq_norm" : view<512xi8>
   %l7_ikn = command.parameter %weights, "l7.qsa.ik_norm" : view<512xi8>
-  kernel.launch @agnes_qsa_prep_store[%T](%T, %c_1, %pool, %ctx, %desc, %origins, %arena, %tmp_a, %qsa_k, %qsa_v, %qsa_iqk, %l7_qn, %l7_kn, %l7_iqn, %yarn_invf, %tmp_c, %tmp_d, %qsa_iq) : [index](index, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<1024xi8>, view<1024xi8>, view<512xi8>, view<128xi8>, buffer, buffer, buffer)
+  kernel.launch @agnes_qsa_prep_store[%T](%T, %c_1, %pool, %ctx, %desc, %mrope, %origins, %arena, %tmp_a, %qsa_k, %qsa_v, %qsa_iqk, %l7_qn, %l7_kn, %l7_iqn, %yarn_invf, %tmp_c, %tmp_d, %qsa_iq) : [index](index, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<1024xi8>, view<1024xi8>, view<512xi8>, view<128xi8>, buffer, buffer, buffer)
   scf.if %use_wmma {
     kernel.launch @agnes_qsa_idx_build_bk[%idx_ncblk](%c_1, %pool, %ctx, %max_cblk, %idx_meta, %origins, %arena, %l7_ikn, %yarn_invf, %idx_bk) : [buffer](index, index, index, index, buffer, buffer, buffer, view<512xi8>, view<128xi8>, buffer)
     kernel.launch @agnes_qsa_idx_score_wmma_s4[%idx_nbk64](%T, %max_cblk, %c_0, %idx_meta, %qsa_iq, %idx_bk, %idx_sc) : [buffer](index, index, index, buffer, buffer, buffer, buffer)
@@ -16614,7 +16762,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %l11_kn = command.parameter %weights, "l11.qsa.k_norm" : view<1024xi8>
   %l11_iqn = command.parameter %weights, "l11.qsa.iq_norm" : view<512xi8>
   %l11_ikn = command.parameter %weights, "l11.qsa.ik_norm" : view<512xi8>
-  kernel.launch @agnes_qsa_prep_store[%T](%T, %c_2, %pool, %ctx, %desc, %origins, %arena, %tmp_a, %qsa_k, %qsa_v, %qsa_iqk, %l11_qn, %l11_kn, %l11_iqn, %yarn_invf, %tmp_c, %tmp_d, %qsa_iq) : [index](index, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<1024xi8>, view<1024xi8>, view<512xi8>, view<128xi8>, buffer, buffer, buffer)
+  kernel.launch @agnes_qsa_prep_store[%T](%T, %c_2, %pool, %ctx, %desc, %mrope, %origins, %arena, %tmp_a, %qsa_k, %qsa_v, %qsa_iqk, %l11_qn, %l11_kn, %l11_iqn, %yarn_invf, %tmp_c, %tmp_d, %qsa_iq) : [index](index, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<1024xi8>, view<1024xi8>, view<512xi8>, view<128xi8>, buffer, buffer, buffer)
   scf.if %use_wmma {
     kernel.launch @agnes_qsa_idx_build_bk[%idx_ncblk](%c_2, %pool, %ctx, %max_cblk, %idx_meta, %origins, %arena, %l11_ikn, %yarn_invf, %idx_bk) : [buffer](index, index, index, index, buffer, buffer, buffer, view<512xi8>, view<128xi8>, buffer)
     kernel.launch @agnes_qsa_idx_score_wmma_s4[%idx_nbk64](%T, %max_cblk, %c_0, %idx_meta, %qsa_iq, %idx_bk, %idx_sc) : [buffer](index, index, index, buffer, buffer, buffer, buffer)
@@ -17356,7 +17504,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %l15_kn = command.parameter %weights, "l15.qsa.k_norm" : view<1024xi8>
   %l15_iqn = command.parameter %weights, "l15.qsa.iq_norm" : view<512xi8>
   %l15_ikn = command.parameter %weights, "l15.qsa.ik_norm" : view<512xi8>
-  kernel.launch @agnes_qsa_prep_store[%T](%T, %c_3, %pool, %ctx, %desc, %origins, %arena, %tmp_a, %qsa_k, %qsa_v, %qsa_iqk, %l15_qn, %l15_kn, %l15_iqn, %yarn_invf, %tmp_c, %tmp_d, %qsa_iq) : [index](index, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<1024xi8>, view<1024xi8>, view<512xi8>, view<128xi8>, buffer, buffer, buffer)
+  kernel.launch @agnes_qsa_prep_store[%T](%T, %c_3, %pool, %ctx, %desc, %mrope, %origins, %arena, %tmp_a, %qsa_k, %qsa_v, %qsa_iqk, %l15_qn, %l15_kn, %l15_iqn, %yarn_invf, %tmp_c, %tmp_d, %qsa_iq) : [index](index, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<1024xi8>, view<1024xi8>, view<512xi8>, view<128xi8>, buffer, buffer, buffer)
   scf.if %use_wmma {
     kernel.launch @agnes_qsa_idx_build_bk[%idx_ncblk](%c_3, %pool, %ctx, %max_cblk, %idx_meta, %origins, %arena, %l15_ikn, %yarn_invf, %idx_bk) : [buffer](index, index, index, index, buffer, buffer, buffer, view<512xi8>, view<128xi8>, buffer)
     kernel.launch @agnes_qsa_idx_score_wmma_s4[%idx_nbk64](%T, %max_cblk, %c_0, %idx_meta, %qsa_iq, %idx_bk, %idx_sc) : [buffer](index, index, index, buffer, buffer, buffer, buffer)
@@ -18099,7 +18247,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %l19_kn = command.parameter %weights, "l19.qsa.k_norm" : view<1024xi8>
   %l19_iqn = command.parameter %weights, "l19.qsa.iq_norm" : view<512xi8>
   %l19_ikn = command.parameter %weights, "l19.qsa.ik_norm" : view<512xi8>
-  kernel.launch @agnes_qsa_prep_store[%T](%T, %c_4, %pool, %ctx, %desc, %origins, %arena, %tmp_a, %qsa_k, %qsa_v, %qsa_iqk, %l19_qn, %l19_kn, %l19_iqn, %yarn_invf, %tmp_c, %tmp_d, %qsa_iq) : [index](index, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<1024xi8>, view<1024xi8>, view<512xi8>, view<128xi8>, buffer, buffer, buffer)
+  kernel.launch @agnes_qsa_prep_store[%T](%T, %c_4, %pool, %ctx, %desc, %mrope, %origins, %arena, %tmp_a, %qsa_k, %qsa_v, %qsa_iqk, %l19_qn, %l19_kn, %l19_iqn, %yarn_invf, %tmp_c, %tmp_d, %qsa_iq) : [index](index, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<1024xi8>, view<1024xi8>, view<512xi8>, view<128xi8>, buffer, buffer, buffer)
   scf.if %use_wmma {
     kernel.launch @agnes_qsa_idx_build_bk[%idx_ncblk](%c_4, %pool, %ctx, %max_cblk, %idx_meta, %origins, %arena, %l19_ikn, %yarn_invf, %idx_bk) : [buffer](index, index, index, index, buffer, buffer, buffer, view<512xi8>, view<128xi8>, buffer)
     kernel.launch @agnes_qsa_idx_score_wmma_s4[%idx_nbk64](%T, %max_cblk, %c_0, %idx_meta, %qsa_iq, %idx_bk, %idx_sc) : [buffer](index, index, index, buffer, buffer, buffer, buffer)
@@ -18841,7 +18989,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %l23_kn = command.parameter %weights, "l23.qsa.k_norm" : view<1024xi8>
   %l23_iqn = command.parameter %weights, "l23.qsa.iq_norm" : view<512xi8>
   %l23_ikn = command.parameter %weights, "l23.qsa.ik_norm" : view<512xi8>
-  kernel.launch @agnes_qsa_prep_store[%T](%T, %c_5, %pool, %ctx, %desc, %origins, %arena, %tmp_a, %qsa_k, %qsa_v, %qsa_iqk, %l23_qn, %l23_kn, %l23_iqn, %yarn_invf, %tmp_c, %tmp_d, %qsa_iq) : [index](index, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<1024xi8>, view<1024xi8>, view<512xi8>, view<128xi8>, buffer, buffer, buffer)
+  kernel.launch @agnes_qsa_prep_store[%T](%T, %c_5, %pool, %ctx, %desc, %mrope, %origins, %arena, %tmp_a, %qsa_k, %qsa_v, %qsa_iqk, %l23_qn, %l23_kn, %l23_iqn, %yarn_invf, %tmp_c, %tmp_d, %qsa_iq) : [index](index, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<1024xi8>, view<1024xi8>, view<512xi8>, view<128xi8>, buffer, buffer, buffer)
   scf.if %use_wmma {
     kernel.launch @agnes_qsa_idx_build_bk[%idx_ncblk](%c_5, %pool, %ctx, %max_cblk, %idx_meta, %origins, %arena, %l23_ikn, %yarn_invf, %idx_bk) : [buffer](index, index, index, index, buffer, buffer, buffer, view<512xi8>, view<128xi8>, buffer)
     kernel.launch @agnes_qsa_idx_score_wmma_s4[%idx_nbk64](%T, %max_cblk, %c_0, %idx_meta, %qsa_iq, %idx_bk, %idx_sc) : [buffer](index, index, index, buffer, buffer, buffer, buffer)
@@ -19583,7 +19731,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %l27_kn = command.parameter %weights, "l23.qsa.k_norm" : view<1024xi8>
   %l27_iqn = command.parameter %weights, "l23.qsa.iq_norm" : view<512xi8>
   %l27_ikn = command.parameter %weights, "l23.qsa.ik_norm" : view<512xi8>
-  kernel.launch @agnes_qsa_prep_store[%T](%T, %c_6, %pool, %ctx, %desc, %origins, %arena, %tmp_a, %qsa_k, %qsa_v, %qsa_iqk, %l27_qn, %l27_kn, %l27_iqn, %yarn_invf, %tmp_c, %tmp_d, %qsa_iq) : [index](index, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<1024xi8>, view<1024xi8>, view<512xi8>, view<128xi8>, buffer, buffer, buffer)
+  kernel.launch @agnes_qsa_prep_store[%T](%T, %c_6, %pool, %ctx, %desc, %mrope, %origins, %arena, %tmp_a, %qsa_k, %qsa_v, %qsa_iqk, %l27_qn, %l27_kn, %l27_iqn, %yarn_invf, %tmp_c, %tmp_d, %qsa_iq) : [index](index, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<1024xi8>, view<1024xi8>, view<512xi8>, view<128xi8>, buffer, buffer, buffer)
   scf.if %use_wmma {
     kernel.launch @agnes_qsa_idx_build_bk[%idx_ncblk](%c_6, %pool, %ctx, %max_cblk, %idx_meta, %origins, %arena, %l27_ikn, %yarn_invf, %idx_bk) : [buffer](index, index, index, index, buffer, buffer, buffer, view<512xi8>, view<128xi8>, buffer)
     kernel.launch @agnes_qsa_idx_score_wmma_s4[%idx_nbk64](%T, %max_cblk, %c_0, %idx_meta, %qsa_iq, %idx_bk, %idx_sc) : [buffer](index, index, index, buffer, buffer, buffer, buffer)
@@ -20325,7 +20473,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %l31_kn = command.parameter %weights, "l23.qsa.k_norm" : view<1024xi8>
   %l31_iqn = command.parameter %weights, "l23.qsa.iq_norm" : view<512xi8>
   %l31_ikn = command.parameter %weights, "l23.qsa.ik_norm" : view<512xi8>
-  kernel.launch @agnes_qsa_prep_store[%T](%T, %c_7, %pool, %ctx, %desc, %origins, %arena, %tmp_a, %qsa_k, %qsa_v, %qsa_iqk, %l31_qn, %l31_kn, %l31_iqn, %yarn_invf, %tmp_c, %tmp_d, %qsa_iq) : [index](index, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<1024xi8>, view<1024xi8>, view<512xi8>, view<128xi8>, buffer, buffer, buffer)
+  kernel.launch @agnes_qsa_prep_store[%T](%T, %c_7, %pool, %ctx, %desc, %mrope, %origins, %arena, %tmp_a, %qsa_k, %qsa_v, %qsa_iqk, %l31_qn, %l31_kn, %l31_iqn, %yarn_invf, %tmp_c, %tmp_d, %qsa_iq) : [index](index, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<1024xi8>, view<1024xi8>, view<512xi8>, view<128xi8>, buffer, buffer, buffer)
   scf.if %use_wmma {
     kernel.launch @agnes_qsa_idx_build_bk[%idx_ncblk](%c_7, %pool, %ctx, %max_cblk, %idx_meta, %origins, %arena, %l31_ikn, %yarn_invf, %idx_bk) : [buffer](index, index, index, index, buffer, buffer, buffer, view<512xi8>, view<128xi8>, buffer)
     kernel.launch @agnes_qsa_idx_score_wmma_s4[%idx_nbk64](%T, %max_cblk, %c_0, %idx_meta, %qsa_iq, %idx_bk, %idx_sc) : [buffer](index, index, index, buffer, buffer, buffer, buffer)
@@ -21068,7 +21216,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %l35_kn = command.parameter %weights, "l35.qsa.k_norm" : view<1024xi8>
   %l35_iqn = command.parameter %weights, "l35.qsa.iq_norm" : view<512xi8>
   %l35_ikn = command.parameter %weights, "l35.qsa.ik_norm" : view<512xi8>
-  kernel.launch @agnes_qsa_prep_store[%T](%T, %c_8, %pool, %ctx, %desc, %origins, %arena, %tmp_a, %qsa_k, %qsa_v, %qsa_iqk, %l35_qn, %l35_kn, %l35_iqn, %yarn_invf, %tmp_c, %tmp_d, %qsa_iq) : [index](index, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<1024xi8>, view<1024xi8>, view<512xi8>, view<128xi8>, buffer, buffer, buffer)
+  kernel.launch @agnes_qsa_prep_store[%T](%T, %c_8, %pool, %ctx, %desc, %mrope, %origins, %arena, %tmp_a, %qsa_k, %qsa_v, %qsa_iqk, %l35_qn, %l35_kn, %l35_iqn, %yarn_invf, %tmp_c, %tmp_d, %qsa_iq) : [index](index, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<1024xi8>, view<1024xi8>, view<512xi8>, view<128xi8>, buffer, buffer, buffer)
   scf.if %use_wmma {
     kernel.launch @agnes_qsa_idx_build_bk[%idx_ncblk](%c_8, %pool, %ctx, %max_cblk, %idx_meta, %origins, %arena, %l35_ikn, %yarn_invf, %idx_bk) : [buffer](index, index, index, index, buffer, buffer, buffer, view<512xi8>, view<128xi8>, buffer)
     kernel.launch @agnes_qsa_idx_score_wmma_s4[%idx_nbk64](%T, %max_cblk, %c_0, %idx_meta, %qsa_iq, %idx_bk, %idx_sc) : [buffer](index, index, index, buffer, buffer, buffer, buffer)
@@ -21810,7 +21958,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %l39_kn = command.parameter %weights, "l39.qsa.k_norm" : view<1024xi8>
   %l39_iqn = command.parameter %weights, "l39.qsa.iq_norm" : view<512xi8>
   %l39_ikn = command.parameter %weights, "l39.qsa.ik_norm" : view<512xi8>
-  kernel.launch @agnes_qsa_prep_store[%T](%T, %c_9, %pool, %ctx, %desc, %origins, %arena, %tmp_a, %qsa_k, %qsa_v, %qsa_iqk, %l39_qn, %l39_kn, %l39_iqn, %yarn_invf, %tmp_c, %tmp_d, %qsa_iq) : [index](index, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<1024xi8>, view<1024xi8>, view<512xi8>, view<128xi8>, buffer, buffer, buffer)
+  kernel.launch @agnes_qsa_prep_store[%T](%T, %c_9, %pool, %ctx, %desc, %mrope, %origins, %arena, %tmp_a, %qsa_k, %qsa_v, %qsa_iqk, %l39_qn, %l39_kn, %l39_iqn, %yarn_invf, %tmp_c, %tmp_d, %qsa_iq) : [index](index, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<1024xi8>, view<1024xi8>, view<512xi8>, view<128xi8>, buffer, buffer, buffer)
   scf.if %use_wmma {
     kernel.launch @agnes_qsa_idx_build_bk[%idx_ncblk](%c_9, %pool, %ctx, %max_cblk, %idx_meta, %origins, %arena, %l39_ikn, %yarn_invf, %idx_bk) : [buffer](index, index, index, index, buffer, buffer, buffer, view<512xi8>, view<128xi8>, buffer)
     kernel.launch @agnes_qsa_idx_score_wmma_s4[%idx_nbk64](%T, %max_cblk, %c_0, %idx_meta, %qsa_iq, %idx_bk, %idx_sc) : [buffer](index, index, index, buffer, buffer, buffer, buffer)
@@ -22552,7 +22700,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %l43_kn = command.parameter %weights, "l43.qsa.k_norm" : view<1024xi8>
   %l43_iqn = command.parameter %weights, "l43.qsa.iq_norm" : view<512xi8>
   %l43_ikn = command.parameter %weights, "l43.qsa.ik_norm" : view<512xi8>
-  kernel.launch @agnes_qsa_prep_store[%T](%T, %c_10, %pool, %ctx, %desc, %origins, %arena, %tmp_a, %qsa_k, %qsa_v, %qsa_iqk, %l43_qn, %l43_kn, %l43_iqn, %yarn_invf, %tmp_c, %tmp_d, %qsa_iq) : [index](index, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<1024xi8>, view<1024xi8>, view<512xi8>, view<128xi8>, buffer, buffer, buffer)
+  kernel.launch @agnes_qsa_prep_store[%T](%T, %c_10, %pool, %ctx, %desc, %mrope, %origins, %arena, %tmp_a, %qsa_k, %qsa_v, %qsa_iqk, %l43_qn, %l43_kn, %l43_iqn, %yarn_invf, %tmp_c, %tmp_d, %qsa_iq) : [index](index, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<1024xi8>, view<1024xi8>, view<512xi8>, view<128xi8>, buffer, buffer, buffer)
   scf.if %use_wmma {
     kernel.launch @agnes_qsa_idx_build_bk[%idx_ncblk](%c_10, %pool, %ctx, %max_cblk, %idx_meta, %origins, %arena, %l43_ikn, %yarn_invf, %idx_bk) : [buffer](index, index, index, index, buffer, buffer, buffer, view<512xi8>, view<128xi8>, buffer)
     kernel.launch @agnes_qsa_idx_score_wmma_s4[%idx_nbk64](%T, %max_cblk, %c_0, %idx_meta, %qsa_iq, %idx_bk, %idx_sc) : [buffer](index, index, index, buffer, buffer, buffer, buffer)
@@ -23295,7 +23443,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %l47_kn = command.parameter %weights, "l47.qsa.k_norm" : view<1024xi8>
   %l47_iqn = command.parameter %weights, "l47.qsa.iq_norm" : view<512xi8>
   %l47_ikn = command.parameter %weights, "l47.qsa.ik_norm" : view<512xi8>
-  kernel.launch @agnes_qsa_prep_store[%T](%T, %c_11, %pool, %ctx, %desc, %origins, %arena, %tmp_a, %qsa_k, %qsa_v, %qsa_iqk, %l47_qn, %l47_kn, %l47_iqn, %yarn_invf, %tmp_c, %tmp_d, %qsa_iq) : [index](index, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<1024xi8>, view<1024xi8>, view<512xi8>, view<128xi8>, buffer, buffer, buffer)
+  kernel.launch @agnes_qsa_prep_store[%T](%T, %c_11, %pool, %ctx, %desc, %mrope, %origins, %arena, %tmp_a, %qsa_k, %qsa_v, %qsa_iqk, %l47_qn, %l47_kn, %l47_iqn, %yarn_invf, %tmp_c, %tmp_d, %qsa_iq) : [index](index, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<1024xi8>, view<1024xi8>, view<512xi8>, view<128xi8>, buffer, buffer, buffer)
   scf.if %use_wmma {
     kernel.launch @agnes_qsa_idx_build_bk[%idx_ncblk](%c_11, %pool, %ctx, %max_cblk, %idx_meta, %origins, %arena, %l47_ikn, %yarn_invf, %idx_bk) : [buffer](index, index, index, index, buffer, buffer, buffer, view<512xi8>, view<128xi8>, buffer)
     kernel.launch @agnes_qsa_idx_score_wmma_s4[%idx_nbk64](%T, %max_cblk, %c_0, %idx_meta, %qsa_iq, %idx_bk, %idx_sc) : [buffer](index, index, index, buffer, buffer, buffer, buffer)
@@ -24037,7 +24185,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %l51_kn = command.parameter %weights, "l51.qsa.k_norm" : view<1024xi8>
   %l51_iqn = command.parameter %weights, "l51.qsa.iq_norm" : view<512xi8>
   %l51_ikn = command.parameter %weights, "l51.qsa.ik_norm" : view<512xi8>
-  kernel.launch @agnes_qsa_prep_store[%T](%T, %c_12, %pool, %ctx, %desc, %origins, %arena, %tmp_a, %qsa_k, %qsa_v, %qsa_iqk, %l51_qn, %l51_kn, %l51_iqn, %yarn_invf, %tmp_c, %tmp_d, %qsa_iq) : [index](index, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<1024xi8>, view<1024xi8>, view<512xi8>, view<128xi8>, buffer, buffer, buffer)
+  kernel.launch @agnes_qsa_prep_store[%T](%T, %c_12, %pool, %ctx, %desc, %mrope, %origins, %arena, %tmp_a, %qsa_k, %qsa_v, %qsa_iqk, %l51_qn, %l51_kn, %l51_iqn, %yarn_invf, %tmp_c, %tmp_d, %qsa_iq) : [index](index, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<1024xi8>, view<1024xi8>, view<512xi8>, view<128xi8>, buffer, buffer, buffer)
   scf.if %use_wmma {
     kernel.launch @agnes_qsa_idx_build_bk[%idx_ncblk](%c_12, %pool, %ctx, %max_cblk, %idx_meta, %origins, %arena, %l51_ikn, %yarn_invf, %idx_bk) : [buffer](index, index, index, index, buffer, buffer, buffer, view<512xi8>, view<128xi8>, buffer)
     kernel.launch @agnes_qsa_idx_score_wmma_s4[%idx_nbk64](%T, %max_cblk, %c_0, %idx_meta, %qsa_iq, %idx_bk, %idx_sc) : [buffer](index, index, index, buffer, buffer, buffer, buffer)
@@ -24780,7 +24928,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %l55_kn = command.parameter %weights, "l55.qsa.k_norm" : view<1024xi8>
   %l55_iqn = command.parameter %weights, "l55.qsa.iq_norm" : view<512xi8>
   %l55_ikn = command.parameter %weights, "l55.qsa.ik_norm" : view<512xi8>
-  kernel.launch @agnes_qsa_prep_store[%T](%T, %c_13, %pool, %ctx, %desc, %origins, %arena, %tmp_a, %qsa_k, %qsa_v, %qsa_iqk, %l55_qn, %l55_kn, %l55_iqn, %yarn_invf, %tmp_c, %tmp_d, %qsa_iq) : [index](index, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<1024xi8>, view<1024xi8>, view<512xi8>, view<128xi8>, buffer, buffer, buffer)
+  kernel.launch @agnes_qsa_prep_store[%T](%T, %c_13, %pool, %ctx, %desc, %mrope, %origins, %arena, %tmp_a, %qsa_k, %qsa_v, %qsa_iqk, %l55_qn, %l55_kn, %l55_iqn, %yarn_invf, %tmp_c, %tmp_d, %qsa_iq) : [index](index, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<1024xi8>, view<1024xi8>, view<512xi8>, view<128xi8>, buffer, buffer, buffer)
   scf.if %use_wmma {
     kernel.launch @agnes_qsa_idx_build_bk[%idx_ncblk](%c_13, %pool, %ctx, %max_cblk, %idx_meta, %origins, %arena, %l55_ikn, %yarn_invf, %idx_bk) : [buffer](index, index, index, index, buffer, buffer, buffer, view<512xi8>, view<128xi8>, buffer)
     kernel.launch @agnes_qsa_idx_score_wmma_s4[%idx_nbk64](%T, %max_cblk, %c_0, %idx_meta, %qsa_iq, %idx_bk, %idx_sc) : [buffer](index, index, index, buffer, buffer, buffer, buffer)
@@ -25051,6 +25199,9 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   %sz_desc_s = index.constant 16 : offset
   %sz_desc = index.scale %T, %sz_desc_s : index, offset -> offset
   %desc = buffer.alloca<global> align(256) %sz_desc : buffer
+  %sz_mrope_s = index.constant 16 : offset
+  %sz_mrope = index.scale %T, %sz_mrope_s : index, offset -> offset
+  %mrope = buffer.alloca<global> align(256) %sz_mrope : buffer
   %sz_x4_s = index.constant 40960 : offset
   %sz_x4 = index.scale %T, %sz_x4_s : index, offset -> offset
   %x4 = buffer.alloca<global> align(256) %sz_x4 : buffer
@@ -25192,8 +25343,8 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   kernel.launch @agnes_fork[%S](%S, %metadata, %origins, %arena) : [index](index, buffer, buffer, buffer)
   kernel.launch @agnes_build_spec_map[](%S, %R_cap, %metadata, %span_spec_base) : [](index, index, buffer, buffer)
   kernel.launch @agnes_verify_build_active[](%T, %S, %metadata, %act_tok_ids, %n_act_tok, %n_act_pairs) : [](index, index, buffer, buffer, buffer, buffer)
-  kernel.launch @agnes_build_desc[%T](%T, %S, %metadata, %desc) : [index](index, index, buffer, buffer)
-  kernel.launch @agnes_embed_hc4[%T](%T, %tokens, %desc, %emb_w, %x4) : [index](index, buffer, buffer, view<1271398400xi8>, buffer)
+  kernel.launch @agnes_build_desc[%T](%T, %S, %metadata, %tokens, %desc, %mrope) : [index](index, index, buffer, buffer, buffer, buffer)
+  kernel.launch @agnes_embed_hc4[%T](%T, %metadata, %tokens, %desc, %mrope, %emb_w, %x4) : [index](index, buffer, buffer, buffer, buffer, view<1271398400xi8>, buffer)
 
   // ================= Layer 0 (GDN) =================
   %l0_ahc_nw = command.parameter %weights, "l0.attn_hc.hc_norm" : view<40960xi8>
@@ -25856,7 +26007,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   %l3_kn = command.parameter %weights, "l3.qsa.k_norm" : view<1024xi8>
   %l3_iqn = command.parameter %weights, "l3.qsa.iq_norm" : view<512xi8>
   %l3_ikn = command.parameter %weights, "l3.qsa.ik_norm" : view<512xi8>
-  kernel.launch @agnes_qsa_prep_store[%T](%T, %c_0, %pool, %ctx, %desc, %origins, %arena, %tmp_a, %qsa_k, %qsa_v, %qsa_iqk, %l3_qn, %l3_kn, %l3_iqn, %yarn_invf, %tmp_c, %tmp_d, %qsa_iq) : [index](index, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<1024xi8>, view<1024xi8>, view<512xi8>, view<128xi8>, buffer, buffer, buffer)
+  kernel.launch @agnes_qsa_prep_store[%T](%T, %c_0, %pool, %ctx, %desc, %mrope, %origins, %arena, %tmp_a, %qsa_k, %qsa_v, %qsa_iqk, %l3_qn, %l3_kn, %l3_iqn, %yarn_invf, %tmp_c, %tmp_d, %qsa_iq) : [index](index, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<1024xi8>, view<1024xi8>, view<512xi8>, view<128xi8>, buffer, buffer, buffer)
   kernel.launch @agnes_qsa_indexer_select[%T](%T, %c_0, %pool, %ctx, %desc, %origins, %arena, %qsa_iq, %l3_ikn, %yarn_invf, %qsa_sel) : [index](index, index, index, index, buffer, buffer, buffer, buffer, view<512xi8>, view<128xi8>, buffer)
   scf.if %use_wmma {
     kernel.launch @agnes_qsa_gqa_paged[%T](%T, %c_0, %pool, %ctx, %desc, %origins, %arena, %tmp_c, %tmp_d, %qsa_sel, %tmp_a) : [index](index, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
@@ -26600,7 +26751,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   %l7_kn = command.parameter %weights, "l7.qsa.k_norm" : view<1024xi8>
   %l7_iqn = command.parameter %weights, "l7.qsa.iq_norm" : view<512xi8>
   %l7_ikn = command.parameter %weights, "l7.qsa.ik_norm" : view<512xi8>
-  kernel.launch @agnes_qsa_prep_store[%T](%T, %c_1, %pool, %ctx, %desc, %origins, %arena, %tmp_a, %qsa_k, %qsa_v, %qsa_iqk, %l7_qn, %l7_kn, %l7_iqn, %yarn_invf, %tmp_c, %tmp_d, %qsa_iq) : [index](index, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<1024xi8>, view<1024xi8>, view<512xi8>, view<128xi8>, buffer, buffer, buffer)
+  kernel.launch @agnes_qsa_prep_store[%T](%T, %c_1, %pool, %ctx, %desc, %mrope, %origins, %arena, %tmp_a, %qsa_k, %qsa_v, %qsa_iqk, %l7_qn, %l7_kn, %l7_iqn, %yarn_invf, %tmp_c, %tmp_d, %qsa_iq) : [index](index, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<1024xi8>, view<1024xi8>, view<512xi8>, view<128xi8>, buffer, buffer, buffer)
   kernel.launch @agnes_qsa_indexer_select[%T](%T, %c_1, %pool, %ctx, %desc, %origins, %arena, %qsa_iq, %l7_ikn, %yarn_invf, %qsa_sel) : [index](index, index, index, index, buffer, buffer, buffer, buffer, view<512xi8>, view<128xi8>, buffer)
   scf.if %use_wmma {
     kernel.launch @agnes_qsa_gqa_paged[%T](%T, %c_1, %pool, %ctx, %desc, %origins, %arena, %tmp_c, %tmp_d, %qsa_sel, %tmp_a) : [index](index, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
@@ -27343,7 +27494,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   %l11_kn = command.parameter %weights, "l11.qsa.k_norm" : view<1024xi8>
   %l11_iqn = command.parameter %weights, "l11.qsa.iq_norm" : view<512xi8>
   %l11_ikn = command.parameter %weights, "l11.qsa.ik_norm" : view<512xi8>
-  kernel.launch @agnes_qsa_prep_store[%T](%T, %c_2, %pool, %ctx, %desc, %origins, %arena, %tmp_a, %qsa_k, %qsa_v, %qsa_iqk, %l11_qn, %l11_kn, %l11_iqn, %yarn_invf, %tmp_c, %tmp_d, %qsa_iq) : [index](index, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<1024xi8>, view<1024xi8>, view<512xi8>, view<128xi8>, buffer, buffer, buffer)
+  kernel.launch @agnes_qsa_prep_store[%T](%T, %c_2, %pool, %ctx, %desc, %mrope, %origins, %arena, %tmp_a, %qsa_k, %qsa_v, %qsa_iqk, %l11_qn, %l11_kn, %l11_iqn, %yarn_invf, %tmp_c, %tmp_d, %qsa_iq) : [index](index, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<1024xi8>, view<1024xi8>, view<512xi8>, view<128xi8>, buffer, buffer, buffer)
   kernel.launch @agnes_qsa_indexer_select[%T](%T, %c_2, %pool, %ctx, %desc, %origins, %arena, %qsa_iq, %l11_ikn, %yarn_invf, %qsa_sel) : [index](index, index, index, index, buffer, buffer, buffer, buffer, view<512xi8>, view<128xi8>, buffer)
   scf.if %use_wmma {
     kernel.launch @agnes_qsa_gqa_paged[%T](%T, %c_2, %pool, %ctx, %desc, %origins, %arena, %tmp_c, %tmp_d, %qsa_sel, %tmp_a) : [index](index, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
@@ -28086,7 +28237,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   %l15_kn = command.parameter %weights, "l15.qsa.k_norm" : view<1024xi8>
   %l15_iqn = command.parameter %weights, "l15.qsa.iq_norm" : view<512xi8>
   %l15_ikn = command.parameter %weights, "l15.qsa.ik_norm" : view<512xi8>
-  kernel.launch @agnes_qsa_prep_store[%T](%T, %c_3, %pool, %ctx, %desc, %origins, %arena, %tmp_a, %qsa_k, %qsa_v, %qsa_iqk, %l15_qn, %l15_kn, %l15_iqn, %yarn_invf, %tmp_c, %tmp_d, %qsa_iq) : [index](index, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<1024xi8>, view<1024xi8>, view<512xi8>, view<128xi8>, buffer, buffer, buffer)
+  kernel.launch @agnes_qsa_prep_store[%T](%T, %c_3, %pool, %ctx, %desc, %mrope, %origins, %arena, %tmp_a, %qsa_k, %qsa_v, %qsa_iqk, %l15_qn, %l15_kn, %l15_iqn, %yarn_invf, %tmp_c, %tmp_d, %qsa_iq) : [index](index, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<1024xi8>, view<1024xi8>, view<512xi8>, view<128xi8>, buffer, buffer, buffer)
   kernel.launch @agnes_qsa_indexer_select[%T](%T, %c_3, %pool, %ctx, %desc, %origins, %arena, %qsa_iq, %l15_ikn, %yarn_invf, %qsa_sel) : [index](index, index, index, index, buffer, buffer, buffer, buffer, view<512xi8>, view<128xi8>, buffer)
   scf.if %use_wmma {
     kernel.launch @agnes_qsa_gqa_paged[%T](%T, %c_3, %pool, %ctx, %desc, %origins, %arena, %tmp_c, %tmp_d, %qsa_sel, %tmp_a) : [index](index, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
@@ -28830,7 +28981,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   %l19_kn = command.parameter %weights, "l19.qsa.k_norm" : view<1024xi8>
   %l19_iqn = command.parameter %weights, "l19.qsa.iq_norm" : view<512xi8>
   %l19_ikn = command.parameter %weights, "l19.qsa.ik_norm" : view<512xi8>
-  kernel.launch @agnes_qsa_prep_store[%T](%T, %c_4, %pool, %ctx, %desc, %origins, %arena, %tmp_a, %qsa_k, %qsa_v, %qsa_iqk, %l19_qn, %l19_kn, %l19_iqn, %yarn_invf, %tmp_c, %tmp_d, %qsa_iq) : [index](index, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<1024xi8>, view<1024xi8>, view<512xi8>, view<128xi8>, buffer, buffer, buffer)
+  kernel.launch @agnes_qsa_prep_store[%T](%T, %c_4, %pool, %ctx, %desc, %mrope, %origins, %arena, %tmp_a, %qsa_k, %qsa_v, %qsa_iqk, %l19_qn, %l19_kn, %l19_iqn, %yarn_invf, %tmp_c, %tmp_d, %qsa_iq) : [index](index, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<1024xi8>, view<1024xi8>, view<512xi8>, view<128xi8>, buffer, buffer, buffer)
   kernel.launch @agnes_qsa_indexer_select[%T](%T, %c_4, %pool, %ctx, %desc, %origins, %arena, %qsa_iq, %l19_ikn, %yarn_invf, %qsa_sel) : [index](index, index, index, index, buffer, buffer, buffer, buffer, view<512xi8>, view<128xi8>, buffer)
   scf.if %use_wmma {
     kernel.launch @agnes_qsa_gqa_paged[%T](%T, %c_4, %pool, %ctx, %desc, %origins, %arena, %tmp_c, %tmp_d, %qsa_sel, %tmp_a) : [index](index, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
@@ -29573,7 +29724,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   %l23_kn = command.parameter %weights, "l23.qsa.k_norm" : view<1024xi8>
   %l23_iqn = command.parameter %weights, "l23.qsa.iq_norm" : view<512xi8>
   %l23_ikn = command.parameter %weights, "l23.qsa.ik_norm" : view<512xi8>
-  kernel.launch @agnes_qsa_prep_store[%T](%T, %c_5, %pool, %ctx, %desc, %origins, %arena, %tmp_a, %qsa_k, %qsa_v, %qsa_iqk, %l23_qn, %l23_kn, %l23_iqn, %yarn_invf, %tmp_c, %tmp_d, %qsa_iq) : [index](index, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<1024xi8>, view<1024xi8>, view<512xi8>, view<128xi8>, buffer, buffer, buffer)
+  kernel.launch @agnes_qsa_prep_store[%T](%T, %c_5, %pool, %ctx, %desc, %mrope, %origins, %arena, %tmp_a, %qsa_k, %qsa_v, %qsa_iqk, %l23_qn, %l23_kn, %l23_iqn, %yarn_invf, %tmp_c, %tmp_d, %qsa_iq) : [index](index, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<1024xi8>, view<1024xi8>, view<512xi8>, view<128xi8>, buffer, buffer, buffer)
   kernel.launch @agnes_qsa_indexer_select[%T](%T, %c_5, %pool, %ctx, %desc, %origins, %arena, %qsa_iq, %l23_ikn, %yarn_invf, %qsa_sel) : [index](index, index, index, index, buffer, buffer, buffer, buffer, view<512xi8>, view<128xi8>, buffer)
   scf.if %use_wmma {
     kernel.launch @agnes_qsa_gqa_paged[%T](%T, %c_5, %pool, %ctx, %desc, %origins, %arena, %tmp_c, %tmp_d, %qsa_sel, %tmp_a) : [index](index, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
@@ -30316,7 +30467,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   %l27_kn = command.parameter %weights, "l23.qsa.k_norm" : view<1024xi8>
   %l27_iqn = command.parameter %weights, "l23.qsa.iq_norm" : view<512xi8>
   %l27_ikn = command.parameter %weights, "l23.qsa.ik_norm" : view<512xi8>
-  kernel.launch @agnes_qsa_prep_store[%T](%T, %c_6, %pool, %ctx, %desc, %origins, %arena, %tmp_a, %qsa_k, %qsa_v, %qsa_iqk, %l27_qn, %l27_kn, %l27_iqn, %yarn_invf, %tmp_c, %tmp_d, %qsa_iq) : [index](index, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<1024xi8>, view<1024xi8>, view<512xi8>, view<128xi8>, buffer, buffer, buffer)
+  kernel.launch @agnes_qsa_prep_store[%T](%T, %c_6, %pool, %ctx, %desc, %mrope, %origins, %arena, %tmp_a, %qsa_k, %qsa_v, %qsa_iqk, %l27_qn, %l27_kn, %l27_iqn, %yarn_invf, %tmp_c, %tmp_d, %qsa_iq) : [index](index, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<1024xi8>, view<1024xi8>, view<512xi8>, view<128xi8>, buffer, buffer, buffer)
   kernel.launch @agnes_qsa_indexer_select[%T](%T, %c_6, %pool, %ctx, %desc, %origins, %arena, %qsa_iq, %l27_ikn, %yarn_invf, %qsa_sel) : [index](index, index, index, index, buffer, buffer, buffer, buffer, view<512xi8>, view<128xi8>, buffer)
   scf.if %use_wmma {
     kernel.launch @agnes_qsa_gqa_paged[%T](%T, %c_6, %pool, %ctx, %desc, %origins, %arena, %tmp_c, %tmp_d, %qsa_sel, %tmp_a) : [index](index, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
@@ -31059,7 +31210,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   %l31_kn = command.parameter %weights, "l23.qsa.k_norm" : view<1024xi8>
   %l31_iqn = command.parameter %weights, "l23.qsa.iq_norm" : view<512xi8>
   %l31_ikn = command.parameter %weights, "l23.qsa.ik_norm" : view<512xi8>
-  kernel.launch @agnes_qsa_prep_store[%T](%T, %c_7, %pool, %ctx, %desc, %origins, %arena, %tmp_a, %qsa_k, %qsa_v, %qsa_iqk, %l31_qn, %l31_kn, %l31_iqn, %yarn_invf, %tmp_c, %tmp_d, %qsa_iq) : [index](index, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<1024xi8>, view<1024xi8>, view<512xi8>, view<128xi8>, buffer, buffer, buffer)
+  kernel.launch @agnes_qsa_prep_store[%T](%T, %c_7, %pool, %ctx, %desc, %mrope, %origins, %arena, %tmp_a, %qsa_k, %qsa_v, %qsa_iqk, %l31_qn, %l31_kn, %l31_iqn, %yarn_invf, %tmp_c, %tmp_d, %qsa_iq) : [index](index, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<1024xi8>, view<1024xi8>, view<512xi8>, view<128xi8>, buffer, buffer, buffer)
   kernel.launch @agnes_qsa_indexer_select[%T](%T, %c_7, %pool, %ctx, %desc, %origins, %arena, %qsa_iq, %l31_ikn, %yarn_invf, %qsa_sel) : [index](index, index, index, index, buffer, buffer, buffer, buffer, view<512xi8>, view<128xi8>, buffer)
   scf.if %use_wmma {
     kernel.launch @agnes_qsa_gqa_paged[%T](%T, %c_7, %pool, %ctx, %desc, %origins, %arena, %tmp_c, %tmp_d, %qsa_sel, %tmp_a) : [index](index, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
@@ -31803,7 +31954,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   %l35_kn = command.parameter %weights, "l35.qsa.k_norm" : view<1024xi8>
   %l35_iqn = command.parameter %weights, "l35.qsa.iq_norm" : view<512xi8>
   %l35_ikn = command.parameter %weights, "l35.qsa.ik_norm" : view<512xi8>
-  kernel.launch @agnes_qsa_prep_store[%T](%T, %c_8, %pool, %ctx, %desc, %origins, %arena, %tmp_a, %qsa_k, %qsa_v, %qsa_iqk, %l35_qn, %l35_kn, %l35_iqn, %yarn_invf, %tmp_c, %tmp_d, %qsa_iq) : [index](index, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<1024xi8>, view<1024xi8>, view<512xi8>, view<128xi8>, buffer, buffer, buffer)
+  kernel.launch @agnes_qsa_prep_store[%T](%T, %c_8, %pool, %ctx, %desc, %mrope, %origins, %arena, %tmp_a, %qsa_k, %qsa_v, %qsa_iqk, %l35_qn, %l35_kn, %l35_iqn, %yarn_invf, %tmp_c, %tmp_d, %qsa_iq) : [index](index, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<1024xi8>, view<1024xi8>, view<512xi8>, view<128xi8>, buffer, buffer, buffer)
   kernel.launch @agnes_qsa_indexer_select[%T](%T, %c_8, %pool, %ctx, %desc, %origins, %arena, %qsa_iq, %l35_ikn, %yarn_invf, %qsa_sel) : [index](index, index, index, index, buffer, buffer, buffer, buffer, view<512xi8>, view<128xi8>, buffer)
   scf.if %use_wmma {
     kernel.launch @agnes_qsa_gqa_paged[%T](%T, %c_8, %pool, %ctx, %desc, %origins, %arena, %tmp_c, %tmp_d, %qsa_sel, %tmp_a) : [index](index, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
@@ -32546,7 +32697,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   %l39_kn = command.parameter %weights, "l39.qsa.k_norm" : view<1024xi8>
   %l39_iqn = command.parameter %weights, "l39.qsa.iq_norm" : view<512xi8>
   %l39_ikn = command.parameter %weights, "l39.qsa.ik_norm" : view<512xi8>
-  kernel.launch @agnes_qsa_prep_store[%T](%T, %c_9, %pool, %ctx, %desc, %origins, %arena, %tmp_a, %qsa_k, %qsa_v, %qsa_iqk, %l39_qn, %l39_kn, %l39_iqn, %yarn_invf, %tmp_c, %tmp_d, %qsa_iq) : [index](index, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<1024xi8>, view<1024xi8>, view<512xi8>, view<128xi8>, buffer, buffer, buffer)
+  kernel.launch @agnes_qsa_prep_store[%T](%T, %c_9, %pool, %ctx, %desc, %mrope, %origins, %arena, %tmp_a, %qsa_k, %qsa_v, %qsa_iqk, %l39_qn, %l39_kn, %l39_iqn, %yarn_invf, %tmp_c, %tmp_d, %qsa_iq) : [index](index, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<1024xi8>, view<1024xi8>, view<512xi8>, view<128xi8>, buffer, buffer, buffer)
   kernel.launch @agnes_qsa_indexer_select[%T](%T, %c_9, %pool, %ctx, %desc, %origins, %arena, %qsa_iq, %l39_ikn, %yarn_invf, %qsa_sel) : [index](index, index, index, index, buffer, buffer, buffer, buffer, view<512xi8>, view<128xi8>, buffer)
   scf.if %use_wmma {
     kernel.launch @agnes_qsa_gqa_paged[%T](%T, %c_9, %pool, %ctx, %desc, %origins, %arena, %tmp_c, %tmp_d, %qsa_sel, %tmp_a) : [index](index, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
@@ -33289,7 +33440,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   %l43_kn = command.parameter %weights, "l43.qsa.k_norm" : view<1024xi8>
   %l43_iqn = command.parameter %weights, "l43.qsa.iq_norm" : view<512xi8>
   %l43_ikn = command.parameter %weights, "l43.qsa.ik_norm" : view<512xi8>
-  kernel.launch @agnes_qsa_prep_store[%T](%T, %c_10, %pool, %ctx, %desc, %origins, %arena, %tmp_a, %qsa_k, %qsa_v, %qsa_iqk, %l43_qn, %l43_kn, %l43_iqn, %yarn_invf, %tmp_c, %tmp_d, %qsa_iq) : [index](index, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<1024xi8>, view<1024xi8>, view<512xi8>, view<128xi8>, buffer, buffer, buffer)
+  kernel.launch @agnes_qsa_prep_store[%T](%T, %c_10, %pool, %ctx, %desc, %mrope, %origins, %arena, %tmp_a, %qsa_k, %qsa_v, %qsa_iqk, %l43_qn, %l43_kn, %l43_iqn, %yarn_invf, %tmp_c, %tmp_d, %qsa_iq) : [index](index, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<1024xi8>, view<1024xi8>, view<512xi8>, view<128xi8>, buffer, buffer, buffer)
   kernel.launch @agnes_qsa_indexer_select[%T](%T, %c_10, %pool, %ctx, %desc, %origins, %arena, %qsa_iq, %l43_ikn, %yarn_invf, %qsa_sel) : [index](index, index, index, index, buffer, buffer, buffer, buffer, view<512xi8>, view<128xi8>, buffer)
   scf.if %use_wmma {
     kernel.launch @agnes_qsa_gqa_paged[%T](%T, %c_10, %pool, %ctx, %desc, %origins, %arena, %tmp_c, %tmp_d, %qsa_sel, %tmp_a) : [index](index, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
@@ -34033,7 +34184,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   %l47_kn = command.parameter %weights, "l47.qsa.k_norm" : view<1024xi8>
   %l47_iqn = command.parameter %weights, "l47.qsa.iq_norm" : view<512xi8>
   %l47_ikn = command.parameter %weights, "l47.qsa.ik_norm" : view<512xi8>
-  kernel.launch @agnes_qsa_prep_store[%T](%T, %c_11, %pool, %ctx, %desc, %origins, %arena, %tmp_a, %qsa_k, %qsa_v, %qsa_iqk, %l47_qn, %l47_kn, %l47_iqn, %yarn_invf, %tmp_c, %tmp_d, %qsa_iq) : [index](index, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<1024xi8>, view<1024xi8>, view<512xi8>, view<128xi8>, buffer, buffer, buffer)
+  kernel.launch @agnes_qsa_prep_store[%T](%T, %c_11, %pool, %ctx, %desc, %mrope, %origins, %arena, %tmp_a, %qsa_k, %qsa_v, %qsa_iqk, %l47_qn, %l47_kn, %l47_iqn, %yarn_invf, %tmp_c, %tmp_d, %qsa_iq) : [index](index, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<1024xi8>, view<1024xi8>, view<512xi8>, view<128xi8>, buffer, buffer, buffer)
   kernel.launch @agnes_qsa_indexer_select[%T](%T, %c_11, %pool, %ctx, %desc, %origins, %arena, %qsa_iq, %l47_ikn, %yarn_invf, %qsa_sel) : [index](index, index, index, index, buffer, buffer, buffer, buffer, view<512xi8>, view<128xi8>, buffer)
   scf.if %use_wmma {
     kernel.launch @agnes_qsa_gqa_paged[%T](%T, %c_11, %pool, %ctx, %desc, %origins, %arena, %tmp_c, %tmp_d, %qsa_sel, %tmp_a) : [index](index, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
@@ -34776,7 +34927,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   %l51_kn = command.parameter %weights, "l51.qsa.k_norm" : view<1024xi8>
   %l51_iqn = command.parameter %weights, "l51.qsa.iq_norm" : view<512xi8>
   %l51_ikn = command.parameter %weights, "l51.qsa.ik_norm" : view<512xi8>
-  kernel.launch @agnes_qsa_prep_store[%T](%T, %c_12, %pool, %ctx, %desc, %origins, %arena, %tmp_a, %qsa_k, %qsa_v, %qsa_iqk, %l51_qn, %l51_kn, %l51_iqn, %yarn_invf, %tmp_c, %tmp_d, %qsa_iq) : [index](index, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<1024xi8>, view<1024xi8>, view<512xi8>, view<128xi8>, buffer, buffer, buffer)
+  kernel.launch @agnes_qsa_prep_store[%T](%T, %c_12, %pool, %ctx, %desc, %mrope, %origins, %arena, %tmp_a, %qsa_k, %qsa_v, %qsa_iqk, %l51_qn, %l51_kn, %l51_iqn, %yarn_invf, %tmp_c, %tmp_d, %qsa_iq) : [index](index, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<1024xi8>, view<1024xi8>, view<512xi8>, view<128xi8>, buffer, buffer, buffer)
   kernel.launch @agnes_qsa_indexer_select[%T](%T, %c_12, %pool, %ctx, %desc, %origins, %arena, %qsa_iq, %l51_ikn, %yarn_invf, %qsa_sel) : [index](index, index, index, index, buffer, buffer, buffer, buffer, view<512xi8>, view<128xi8>, buffer)
   scf.if %use_wmma {
     kernel.launch @agnes_qsa_gqa_paged[%T](%T, %c_12, %pool, %ctx, %desc, %origins, %arena, %tmp_c, %tmp_d, %qsa_sel, %tmp_a) : [index](index, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
@@ -35520,7 +35671,7 @@ command.def public @llm_verify() launch(%weights: buffer, %residual: buffer, %me
   %l55_kn = command.parameter %weights, "l55.qsa.k_norm" : view<1024xi8>
   %l55_iqn = command.parameter %weights, "l55.qsa.iq_norm" : view<512xi8>
   %l55_ikn = command.parameter %weights, "l55.qsa.ik_norm" : view<512xi8>
-  kernel.launch @agnes_qsa_prep_store[%T](%T, %c_13, %pool, %ctx, %desc, %origins, %arena, %tmp_a, %qsa_k, %qsa_v, %qsa_iqk, %l55_qn, %l55_kn, %l55_iqn, %yarn_invf, %tmp_c, %tmp_d, %qsa_iq) : [index](index, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<1024xi8>, view<1024xi8>, view<512xi8>, view<128xi8>, buffer, buffer, buffer)
+  kernel.launch @agnes_qsa_prep_store[%T](%T, %c_13, %pool, %ctx, %desc, %mrope, %origins, %arena, %tmp_a, %qsa_k, %qsa_v, %qsa_iqk, %l55_qn, %l55_kn, %l55_iqn, %yarn_invf, %tmp_c, %tmp_d, %qsa_iq) : [index](index, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, view<1024xi8>, view<1024xi8>, view<512xi8>, view<128xi8>, buffer, buffer, buffer)
   kernel.launch @agnes_qsa_indexer_select[%T](%T, %c_13, %pool, %ctx, %desc, %origins, %arena, %qsa_iq, %l55_ikn, %yarn_invf, %qsa_sel) : [index](index, index, index, index, buffer, buffer, buffer, buffer, view<512xi8>, view<128xi8>, buffer)
   scf.if %use_wmma {
     kernel.launch @agnes_qsa_gqa_paged[%T](%T, %c_13, %pool, %ctx, %desc, %origins, %arena, %tmp_c, %tmp_d, %qsa_sel, %tmp_a) : [index](index, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
