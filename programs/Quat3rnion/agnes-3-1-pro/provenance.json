@@ -95,5 +95,37 @@
     }
   ],
   "loom_version": "0.3.0",
-  "tested_with": "halogen-flash-server 0.27.1 (stock 110 GB pool, HALOGEN_KV_SLOTS=4 and 2, draft_depth=3, stripped 168.8 GB HF weights: functional, reasoning_effort, OpenAI sampling, mixed-type XML tool-calling, 4-client concurrency, RAM/2-lane/disk-restart prefix cache parity, 4K/8K/16K/32K cold prefill + 4/4 needles, cancel recovery, live GPU quality gate HALOGEN_LOOM_LOGPROBS=1)"
+  "tested_with": "halogen-flash-server 0.27.1 (stock 110 GB pool, HALOGEN_KV_SLOTS=4 and 2, draft_depth=3, stripped 168.8 GB HF weights: functional, reasoning_effort, OpenAI sampling, mixed-type XML tool-calling, 4-client concurrency, RAM/2-lane/disk-restart prefix cache parity, 4K/8K/16K/32K cold prefill + 4/4 needles, cancel recovery, live GPU quality gate HALOGEN_LOOM_LOGPROBS=1)",
+  "reported": {
+    "commit": "8eaffc829d95be95f58ede9323c50c69225abd26",
+    "date": "2026-12-31",
+    "halogen_version": "0.27.1",
+    "machine": "Framework Desktop FRANMFCP06, Ryzen AI Max+ 395, Radeon 8060S, 128 GB",
+    "power_limit_w": 100,
+    "method": "HALOGEN_KV_SLOTS=4, context_capacity=131072, draft_depth=3, stock 110 GB pool (verify_agnes_halogen.py: 256-tok C=1 dense prose, 4x192-tok C=4 decode, 42,607-tok 32K cold prefill + needle)",
+    "weights": {
+      "variant": "w4-n16k16-dflash2",
+      "sources": [
+        {
+          "repository": "Quat3rnion/Agnes-3.1-Pro-Halogen-Loom",
+          "revision": "0a77e66e9c31f6352fe392408d4d5f41aec2d221"
+        },
+        {
+          "repository": "incoai/Qwen3.8-Flash-Next-DFlash2",
+          "revision": "99c1a314258760758f7a3a0a40172da1029d7289"
+        }
+      ]
+    },
+    "prefill": {
+      "prompt_tokens": 42607,
+      "tokens_per_s": 500.7
+    },
+    "decode": {
+      "tokens_per_s": 27.03
+    },
+    "decode_many": {
+      "streams": 4,
+      "tokens_per_s": 44.75
+    }
+  }
 }
