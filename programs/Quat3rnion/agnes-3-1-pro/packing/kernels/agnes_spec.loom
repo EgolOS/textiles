@@ -403,13 +403,22 @@ kernel.def target(@agnes_spec_w32) export("agnes_ple_commit_spec") @agnes_ple_co
         // Thread 0 of WG 0 commits PLE 2-token history (newest first: tail[0]=t_last, tail[1]=t_prev).
         %is_ch0 = index.cmp eq, %ch, %c0 : index
         scf.if %is_ch0 {
-          %tokv = buffer.view %tokens[%o0] : buffer -> view<[%T]xi32>
+          %mixed_w = view.load %hdr[2] : view<4xi32> -> i32
+          %is_mixed = scalar.cmpi ne, %mixed_w, %z32 : i32
           %cur_b = scalar.assume %cur32 [range(%cur32, 0, 4095)] : i32
           %cur_i = index.cast %cur_b : i32 to index
           %am1 = index.sub %A, %c1 : index
           %idx0_r = index.add %cur_i, %am1 : index
           %idx0 = index.assume %idx0_r [lt(%idx0_r, %T)] : index
-          %t_new0 = view.load %tokv[%idx0] : view<[%T]xi32> -> i32
+          %t_new0 = scf.if %is_mixed -> (i32) {
+            %mrecs = buffer.view %tokens[%o0] : buffer -> view<[%T]x8xi32>
+            %mt = view.load %mrecs[%idx0, 0] : view<[%T]x8xi32> -> i32
+            scf.yield %mt : i32
+          } else {
+            %tokv = buffer.view %tokens[%o0] : buffer -> view<[%T]xi32>
+            %tt = view.load %tokv[%idx0] : view<[%T]xi32> -> i32
+            scf.yield %tt : i32
+          }
 
           %pos64 = scalar.extui %pos32 : i32 to i64
           %at_fr = scalar.cmpi eq, %pos64, %fr64 : i64
@@ -427,7 +436,15 @@ kernel.def target(@agnes_spec_w32) export("agnes_ple_commit_spec") @agnes_ple_co
             %am2 = index.sub %A, %c2_i : index
             %idx1_r = index.add %cur_i, %am2 : index
             %idx1 = index.assume %idx1_r [lt(%idx1_r, %T)] : index
-            %v = view.load %tokv[%idx1] : view<[%T]xi32> -> i32
+            %v = scf.if %is_mixed -> (i32) {
+              %mrecs = buffer.view %tokens[%o0] : buffer -> view<[%T]x8xi32>
+              %mt = view.load %mrecs[%idx1, 0] : view<[%T]x8xi32> -> i32
+              scf.yield %mt : i32
+            } else {
+              %tokv = buffer.view %tokens[%o0] : buffer -> view<[%T]xi32>
+              %tt = view.load %tokv[%idx1] : view<[%T]xi32> -> i32
+              scf.yield %tt : i32
+            }
             scf.yield %v : i32
           } else {
             %has_prev = scalar.cmpi ugt, %pos32, %z32 : i32
@@ -1230,13 +1247,14 @@ kernel.def target(@agnes_spec_w32) export("agnes_spec_accept") @agnes_spec_accep
   %hdr = buffer.view %meta[%o0] : buffer -> view<4xi32>
   %cnt32 = view.load %hdr[0] : view<4xi32> -> i32
   %eos = view.load %hdr[1] : view<4xi32> -> i32
+  %mixed32 = view.load %hdr[2] : view<4xi32> -> i32
+  %is_mixed = scalar.cmpi ne, %mixed32, %z32 : i32
   %cnt_b = scalar.assume %cnt32 [range(%cnt32, 0, 4096)] : i32
   %cnt_i = index.cast %cnt_b : i32 to index
   %count = index.min %cnt_i, %S : index
 
   %plan = buffer.view %meta[%o16] : buffer -> view<[%S]x9xi32>
   %cplan = buffer.view %committed[%o16] : buffer -> view<[%S]x9xi32>
-  %tokv = buffer.view %tokens[%o0] : buffer -> view<[%T]xi32>
   %predv = buffer.view %preds[%o0] : buffer -> view<[%R]xi32>
   %out = buffer.view %results[%o0] : buffer -> view<[%S]x10xi32>
 
@@ -1282,7 +1300,15 @@ kernel.def target(@agnes_spec_w32) export("agnes_spec_accept") @agnes_spec_accep
         %na = scf.if %in_c -> (i32) {
           %ci_r = index.add %cur, %j1 : index
           %ci = index.assume %ci_r [lt(%ci_r, %T)] : index
-          %tv = view.load %tokv[%ci] : view<[%T]xi32> -> i32
+          %tv = scf.if %is_mixed -> (i32) {
+            %mrecs = buffer.view %tokens[%o0] : buffer -> view<[%T]x8xi32>
+            %mt = view.load %mrecs[%ci, 0] : view<[%T]x8xi32> -> i32
+            scf.yield %mt : i32
+          } else {
+            %tokv = buffer.view %tokens[%o0] : buffer -> view<[%T]xi32>
+            %tt = view.load %tokv[%ci] : view<[%T]xi32> -> i32
+            scf.yield %tt : i32
+          }
           %ok_t = scalar.cmpi sge, %tv, %z32 : i32
           %inc = scalar.extui %ok_t : i1 to i32
           %s2 = scalar.addi %acc, %inc : i32
@@ -1311,7 +1337,15 @@ kernel.def target(@agnes_spec_w32) export("agnes_spec_accept") @agnes_spec_accep
             %rel = index.add %j, %c1 : index
             %ci_r = index.add %cur, %rel : index
             %ci = index.assume %ci_r [lt(%ci_r, %T)] : index
-            %cand = view.load %tokv[%ci] : view<[%T]xi32> -> i32
+            %cand = scf.if %is_mixed -> (i32) {
+              %mrecs = buffer.view %tokens[%o0] : buffer -> view<[%T]x8xi32>
+              %mt = view.load %mrecs[%ci, 0] : view<[%T]x8xi32> -> i32
+              scf.yield %mt : i32
+            } else {
+              %tokv = buffer.view %tokens[%o0] : buffer -> view<[%T]xi32>
+              %tt = view.load %tokv[%ci] : view<[%T]xi32> -> i32
+              scf.yield %tt : i32
+            }
             %same = scalar.cmpi eq, %p, %cand : i32
             scf.yield %same : i1
           } else {
@@ -1360,7 +1394,7 @@ kernel.def target(@agnes_spec_w32) export("agnes_spec_accept") @agnes_spec_accep
   %ch = buffer.view %committed[%o0] : buffer -> view<4xi32>
   view.store %cout, %ch[0] : i32, view<4xi32>
   view.store %eos, %ch[1] : i32, view<4xi32>
-  view.store %z32, %ch[2] : i32, view<4xi32>
+  view.store %mixed32, %ch[2] : i32, view<4xi32>
   %p_tot = view.load %hdr[3] : view<4xi32> -> i32
   view.store %p_tot, %ch[3] : i32, view<4xi32>
   kernel.return

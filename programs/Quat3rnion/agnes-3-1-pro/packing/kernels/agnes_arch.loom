@@ -115,8 +115,6 @@ kernel.def target(@agnes_w32) export("agnes_embed_hc4") @agnes_embed_hc4(%T: ind
   %hdr = buffer.view %meta[%o0] : buffer -> view<4xi32>
   %dv = buffer.view %desc[%o0] : buffer -> view<[%T]x4xi32>
   %mv = buffer.view %mrope[%o0] : buffer -> view<[%T]x4xi32>
-  %tv = buffer.view %tokens[%o0] : buffer -> view<[%T]xi32>
-  %mrecs = buffer.view %tokens[%o0] : buffer -> view<[%T]x8xi32>
   %ev = buffer.view %emb_w[%o0] : buffer -> view<248320x2560xbf16>
   %ov = buffer.view %x4_out[%o0] : buffer -> view<[%T]x4x2560xf32>
   %live = view.load %dv[%t, 3] : view<[%T]x4xi32> -> i32
@@ -137,9 +135,11 @@ kernel.def target(@agnes_w32) export("agnes_embed_hc4") @agnes_embed_hc4(%T: ind
       %mixed32 = view.load %hdr[2] : view<4xi32> -> i32
       %is_mixed = scalar.cmpi ne, %mixed32, %z32 : i32
       %raw = scf.if %is_mixed -> (i32) {
+        %mrecs = buffer.view %tokens[%o0] : buffer -> view<[%T]x8xi32>
         %mr = view.load %mrecs[%t, 0] : view<[%T]x8xi32> -> i32
         scf.yield %mr : i32
       } else {
+        %tv = buffer.view %tokens[%o0] : buffer -> view<[%T]xi32>
         %tr = view.load %tv[%t] : view<[%T]xi32> -> i32
         scf.yield %tr : i32
       }
