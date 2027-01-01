@@ -3,9 +3,9 @@
 <!-- progression:start -->
 ![Agnes-3.1-Pro single-stream decode went from 13.45 to 29.61 tokens per second, Dec 31, 2026.](../../../docs/progression/Quat3rnion/agnes-3-1-pro-decode-c1.svg)
 
-![Agnes-3.1-Pro aggregate decode went from 23.15 to 44.41 tokens per second, Dec 31, 2026.](../../../docs/progression/Quat3rnion/agnes-3-1-pro-decode.svg)
+![Agnes-3.1-Pro aggregate decode went from 23.15 to 48.41 tokens per second, Dec 31, 2026 – Jan 1, 2027.](../../../docs/progression/Quat3rnion/agnes-3-1-pro-decode.svg)
 
-![Agnes-3.1-Pro prefill at 32k went from 149.71 to 498.51 tokens per second, Dec 31, 2026.](../../../docs/progression/Quat3rnion/agnes-3-1-pro-prefill.svg)
+![Agnes-3.1-Pro prefill at 32k went from 149.71 to 1,032.2 tokens per second, Dec 31, 2026 – Jan 1, 2027.](../../../docs/progression/Quat3rnion/agnes-3-1-pro-prefill.svg)
 <!-- progression:end -->
 
 AMD Loom 0.3.0 program package for [`Agnes-AI/Agnes-3.1-Pro`](https://huggingface.co/Agnes-AI/Agnes-3.1-Pro) on AMD Strix Halo (`gfx1151`, 128 GB UMA) running under stock `ghcr.io/peonist-ai/halogen-flash-server:0.27.1` with no memory wrapper.

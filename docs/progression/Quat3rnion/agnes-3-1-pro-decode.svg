@@ -1,81 +1,99 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" role="img" aria-labelledby="t d">
-<title id="t">From 23.15 to 44.41 tokens per second</title>
-<desc id="d">Agnes-3.1-Pro aggregate decode went from 23.15 to 44.41 tokens per second, Dec 31, 2026.</desc>
+<title id="t">From 23.15 to 48.41 tokens per second</title>
+<desc id="d">Agnes-3.1-Pro aggregate decode went from 23.15 to 48.41 tokens per second, Dec 31, 2026 – Jan 1, 2027.</desc>
 <style>.s{font-family:Arial, 'Liberation Sans', Helvetica, sans-serif}.m{font-family:Consolas, Menlo, 'DejaVu Sans Mono', 'Liberation Mono', monospace}.b{font-weight:700}</style>
 <defs>
 <linearGradient id="g0" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#4eecd8" stop-opacity=".2"/><stop offset="1" stop-color="#4eecd8" stop-opacity="0"/></linearGradient>
 <linearGradient id="g1" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#ff85b8" stop-opacity=".2"/><stop offset="1" stop-color="#ff85b8" stop-opacity="0"/></linearGradient>
 <linearGradient id="g2" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#ff85b8" stop-opacity=".2"/><stop offset="1" stop-color="#ff85b8" stop-opacity="0"/></linearGradient>
 <linearGradient id="g3" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#7ab8ff" stop-opacity=".2"/><stop offset="1" stop-color="#7ab8ff" stop-opacity="0"/></linearGradient>
-<linearGradient id="g4" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#ffcb66" stop-opacity=".2"/><stop offset="1" stop-color="#ffcb66" stop-opacity="0"/></linearGradient>
+<linearGradient id="g4" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#ff9e6b" stop-opacity=".2"/><stop offset="1" stop-color="#ff9e6b" stop-opacity="0"/></linearGradient>
+<linearGradient id="g5" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#ffcb66" stop-opacity=".2"/><stop offset="1" stop-color="#ffcb66" stop-opacity="0"/></linearGradient>
 </defs>
 <rect width="1920" height="1080" fill="#080e1f"/>
-<rect x="170.0" y="716.5" width="291.3" height="153.5" fill="url(#g0)"/>
-<rect x="461.3" y="614.9" width="291.3" height="255.1" fill="url(#g1)"/>
-<rect x="752.6" y="496.8" width="368.8" height="373.2" fill="url(#g2)"/>
-<rect x="1121.4" y="387.6" width="324.8" height="482.4" fill="url(#g3)"/>
-<rect x="1446.2" y="316.0" width="394.8" height="554.0" fill="url(#g4)"/>
+<rect x="170.0" y="734.9" width="278.5" height="135.1" fill="url(#g0)"/>
+<rect x="448.5" y="645.5" width="278.5" height="224.5" fill="url(#g1)"/>
+<rect x="727.0" y="541.5" width="278.5" height="328.5" fill="url(#g2)"/>
+<rect x="1005.5" y="445.3" width="278.5" height="424.7" fill="url(#g3)"/>
+<rect x="1284.0" y="382.3" width="278.5" height="487.7" fill="url(#g4)"/>
+<rect x="1562.5" y="316.0" width="278.5" height="554.0" fill="url(#g5)"/>
 <path d="M132.0 870.0L1841.0 870.0" stroke="#26324d" stroke-width="2"/>
-<path d="M132.0 775.8L175.0 775.8" stroke="#26324d" stroke-width="2"/>
-<path d="M414.4 775.8L1841.0 775.8" stroke="#26324d" stroke-width="2"/>
-<path d="M132.0 681.6L156.0 681.6" stroke="#26324d" stroke-width="2"/>
-<path d="M291.1 681.6L466.3 681.6" stroke="#26324d" stroke-width="2"/>
-<path d="M712.4 681.6L1378.0 681.6" stroke="#26324d" stroke-width="2"/>
-<path d="M1474.5 681.6L1841.0 681.6" stroke="#26324d" stroke-width="2"/>
-<path d="M132.0 587.4L447.3 587.4" stroke="#26324d" stroke-width="2"/>
-<path d="M582.4 587.4L1378.0 587.4" stroke="#26324d" stroke-width="2"/>
-<path d="M1798.2 587.4L1841.0 587.4" stroke="#26324d" stroke-width="2"/>
-<path d="M132.0 493.3L1378.0 493.3" stroke="#26324d" stroke-width="2"/>
-<path d="M1830.7 493.3L1841.0 493.3" stroke="#26324d" stroke-width="2"/>
-<path d="M132.0 399.1L1841.0 399.1" stroke="#26324d" stroke-width="2"/>
+<path d="M132.0 787.1L1841.0 787.1" stroke="#26324d" stroke-width="2"/>
+<path d="M132.0 704.2L156.0 704.2" stroke="#26324d" stroke-width="2"/>
+<path d="M291.1 704.2L453.5 704.2" stroke="#26324d" stroke-width="2"/>
+<path d="M699.6 704.2L1402.0 704.2" stroke="#26324d" stroke-width="2"/>
+<path d="M1510.9 704.2L1841.0 704.2" stroke="#26324d" stroke-width="2"/>
+<path d="M132.0 621.3L434.5 621.3" stroke="#26324d" stroke-width="2"/>
+<path d="M569.6 621.3L732.0 621.3" stroke="#26324d" stroke-width="2"/>
+<path d="M968.8 621.3L1402.0 621.3" stroke="#26324d" stroke-width="2"/>
+<path d="M1822.2 621.3L1841.0 621.3" stroke="#26324d" stroke-width="2"/>
+<path d="M132.0 538.4L1010.5 538.4" stroke="#26324d" stroke-width="2"/>
+<path d="M1115.8 538.4L1402.0 538.4" stroke="#26324d" stroke-width="2"/>
+<path d="M1829.6 538.4L1841.0 538.4" stroke="#26324d" stroke-width="2"/>
+<path d="M132.0 455.5L1289.0 455.5" stroke="#26324d" stroke-width="2"/>
+<path d="M1507.1 455.5L1841.0 455.5" stroke="#26324d" stroke-width="2"/>
+<path d="M132.0 372.5L1270.0 372.5" stroke="#26324d" stroke-width="2"/>
+<path d="M1405.1 372.5L1567.5 372.5" stroke="#26324d" stroke-width="2"/>
+<path d="M1738.9 372.5L1841.0 372.5" stroke="#26324d" stroke-width="2"/>
 <path d="M85.0 958.0L1841.0 958.0" stroke="#26324d" stroke-width="2"/>
-<path d="M170.0 716.5H461.3" stroke="#4eecd8" stroke-width="7" fill="none" stroke-linejoin="round"/>
-<path d="M461.3 716.5V614.9H752.6" stroke="#ff85b8" stroke-width="7" fill="none" stroke-linejoin="round"/>
-<path d="M752.6 614.9V496.8H1121.4" stroke="#ff85b8" stroke-width="7" fill="none" stroke-linejoin="round"/>
-<path d="M1121.4 496.8V387.6H1446.2" stroke="#7ab8ff" stroke-width="7" fill="none" stroke-linejoin="round"/>
-<path d="M1446.2 387.6V316.0H1841.0" stroke="#ffcb66" stroke-width="7" fill="none" stroke-linejoin="round"/>
-<circle cx="170.0" cy="716.5" r="20" fill="#4eecd8" opacity=".16"/><circle cx="170.0" cy="716.5" r="9" fill="#f5f5ff" stroke="#4eecd8" stroke-width="4"/>
-<circle cx="461.3" cy="614.9" r="20" fill="#ff85b8" opacity=".16"/><circle cx="461.3" cy="614.9" r="9" fill="#f5f5ff" stroke="#ff85b8" stroke-width="4"/>
-<circle cx="752.6" cy="496.8" r="20" fill="#ff85b8" opacity=".16"/><circle cx="752.6" cy="496.8" r="9" fill="#f5f5ff" stroke="#ff85b8" stroke-width="4"/>
-<circle cx="1121.4" cy="387.6" r="20" fill="#7ab8ff" opacity=".16"/><circle cx="1121.4" cy="387.6" r="9" fill="#f5f5ff" stroke="#7ab8ff" stroke-width="4"/>
-<circle cx="1446.2" cy="316.0" r="20" fill="#ffcb66" opacity=".16"/><circle cx="1446.2" cy="316.0" r="9" fill="#f5f5ff" stroke="#ffcb66" stroke-width="4"/>
-<text x="85.0" y="72.0" class="m b" font-size="24" fill="#4eecd8">AGNES-3.1-PRO    /    DEC 31, 2026</text>
+<path d="M170.0 734.9H448.5" stroke="#4eecd8" stroke-width="7" fill="none" stroke-linejoin="round"/>
+<path d="M448.5 734.9V645.5H727.0" stroke="#ff85b8" stroke-width="7" fill="none" stroke-linejoin="round"/>
+<path d="M727.0 645.5V541.5H1005.5" stroke="#ff85b8" stroke-width="7" fill="none" stroke-linejoin="round"/>
+<path d="M1005.5 541.5V445.3H1284.0" stroke="#7ab8ff" stroke-width="7" fill="none" stroke-linejoin="round"/>
+<path d="M1284.0 445.3V382.3H1562.5" stroke="#ff9e6b" stroke-width="7" fill="none" stroke-linejoin="round"/>
+<path d="M1562.5 382.3V316.0H1841.0" stroke="#ffcb66" stroke-width="7" fill="none" stroke-linejoin="round"/>
+<circle cx="170.0" cy="734.9" r="20" fill="#4eecd8" opacity=".16"/><circle cx="170.0" cy="734.9" r="9" fill="#f5f5ff" stroke="#4eecd8" stroke-width="4"/>
+<circle cx="448.5" cy="645.5" r="20" fill="#ff85b8" opacity=".16"/><circle cx="448.5" cy="645.5" r="9" fill="#f5f5ff" stroke="#ff85b8" stroke-width="4"/>
+<circle cx="727.0" cy="541.5" r="20" fill="#ff85b8" opacity=".16"/><circle cx="727.0" cy="541.5" r="9" fill="#f5f5ff" stroke="#ff85b8" stroke-width="4"/>
+<circle cx="1005.5" cy="445.3" r="20" fill="#7ab8ff" opacity=".16"/><circle cx="1005.5" cy="445.3" r="9" fill="#f5f5ff" stroke="#7ab8ff" stroke-width="4"/>
+<circle cx="1284.0" cy="382.3" r="20" fill="#ff9e6b" opacity=".16"/><circle cx="1284.0" cy="382.3" r="9" fill="#f5f5ff" stroke="#ff9e6b" stroke-width="4"/>
+<circle cx="1562.5" cy="316.0" r="20" fill="#ffcb66" opacity=".16"/><circle cx="1562.5" cy="316.0" r="9" fill="#f5f5ff" stroke="#ffcb66" stroke-width="4"/>
+<text x="85.0" y="72.0" class="m b" font-size="24" fill="#4eecd8">AGNES-3.1-PRO    /    DEC 31, 2026 – JAN 1, 2027</text>
 <text x="1841.0" y="72.0" class="m b" font-size="24" fill="#4eecd8" text-anchor="end">AMD STRIX HALO    •    GFX1151</text>
-<text x="81.0" y="184.0" class="s b" font-size="92" fill="#f5f5ff">From 23.15 to 44.41 tokens per second</text>
-<text x="85.0" y="246.0" class="s" font-size="28.9" fill="#a3aed0">Four-session aggregate decode climbed 91.8% via W4-N16K16, L20..23 dedup, fused kernels, and dynamic t4 verify.</text>
+<text x="81.0" y="184.0" class="s b" font-size="92" fill="#f5f5ff">From 23.15 to 48.41 tokens per second</text>
+<text x="85.0" y="246.0" class="s" font-size="26.3" fill="#a3aed0">Four-session aggregate decode climbed 2.09x via W4-N16K16, L20..23 dedup, fused kernels, dynamic t4 verify, and 5-tier prefill.</text>
 <text x="154.0" y="306.0" class="m b" font-size="20" fill="#a3aed0">AGGREGATE DECODE  /  TOKENS PER SECOND</text>
-<text x="166.0" y="694.5" class="s b" font-size="46" fill="#4eecd8">23.15</text>
-<text x="185.0" y="758.5" class="m b" font-size="22" fill="#4eecd8">Quat3rnion</text>
-<text x="185.0" y="790.5" class="s b" font-size="24" fill="#f5f5ff">DualPerm-4b + FP8</text>
+<text x="166.0" y="712.9" class="s b" font-size="46" fill="#4eecd8">23.15</text>
+<text x="185.0" y="776.9" class="m b" font-size="22" fill="#4eecd8">Quat3rnion</text>
+<text x="185.0" y="808.9" class="s b" font-size="24" fill="#f5f5ff">DualPerm-4b + FP8</text>
 <text x="185.0" y="909.0" class="m b" font-size="22" fill="#a3aed0">DEC 31</text>
-<text x="457.3" y="592.9" class="s b" font-size="46" fill="#ff85b8">28.54</text>
-<text x="476.3" y="656.9" class="m b" font-size="22" fill="#ff85b8">Quat3rnion</text>
-<text x="476.3" y="688.9" class="s b" font-size="24" fill="#f5f5ff">W4-N16K16 + W4A4</text>
-<text x="476.3" y="909.0" class="m b" font-size="22" fill="#a3aed0">DEC 31</text>
-<text x="748.6" y="474.8" class="s b" font-size="46" fill="#ff85b8">34.81</text>
-<text x="767.6" y="538.8" class="m b" font-size="22" fill="#ff85b8">Quat3rnion</text>
-<text x="767.6" y="570.8" class="s b" font-size="24" fill="#f5f5ff">Wave32 QSA + 64b W4 GEMV</text>
-<text x="767.6" y="909.0" class="m b" font-size="22" fill="#a3aed0">DEC 31</text>
-<text x="1117.4" y="365.6" class="s b" font-size="46" fill="#7ab8ff">40.61</text>
-<text x="1136.4" y="429.6" class="m b" font-size="22" fill="#7ab8ff">Quat3rnion</text>
-<text x="1136.4" y="461.6" class="s b" font-size="24" fill="#f5f5ff">L20..23 dedup + 5 fusions</text>
-<text x="1136.4" y="909.0" class="m b" font-size="22" fill="#a3aed0">DEC 31</text>
-<text x="1841.0" y="294.0" class="s b" font-size="66" fill="#ffcb66" text-anchor="end">44.41</text>
-<text x="1461.2" y="358.0" class="m b" font-size="22" fill="#ffcb66">#70  Quat3rnion</text>
-<text x="1461.2" y="390.0" class="s b" font-size="24" fill="#f5f5ff">DSpark + W4/FP8 DFlash2 (d=3)</text>
-<text x="1461.2" y="909.0" class="m b" font-size="22" fill="#a3aed0">DEC 31</text>
-<text x="1388.0" y="519.0" class="s b" font-size="30" fill="#f5f5ff">Stock 4-slot serving (+43.1 GB</text>
-<text x="1388.0" y="555.0" class="s b" font-size="30" fill="#f5f5ff">free)</text>
-<text x="1388.0" y="591.0" class="s" font-size="25" fill="#a3aed0">4 concurrent streams (768 tokens, 0</text>
-<text x="1388.0" y="625.0" class="s" font-size="25" fill="#a3aed0">errors, full 248,320 vocab) at 44.41</text>
-<text x="1388.0" y="659.0" class="s" font-size="25" fill="#a3aed0">tok/s verify (45.01 paired) on Halogen</text>
-<text x="1388.0" y="693.0" class="s" font-size="25" fill="#a3aed0">0.27.1.</text>
+<text x="444.5" y="623.5" class="s b" font-size="46" fill="#ff85b8">28.54</text>
+<text x="463.5" y="687.5" class="m b" font-size="22" fill="#ff85b8">Quat3rnion</text>
+<text x="463.5" y="719.5" class="s b" font-size="24" fill="#f5f5ff">W4-N16K16 + W4A4</text>
+<text x="463.5" y="909.0" class="m b" font-size="22" fill="#a3aed0">DEC 31</text>
+<text x="723.0" y="519.5" class="s b" font-size="46" fill="#ff85b8">34.81</text>
+<text x="742.0" y="583.5" class="m b" font-size="22" fill="#ff85b8">Quat3rnion</text>
+<text x="742.0" y="615.5" class="s b" font-size="24" fill="#f5f5ff">Wave32 QSA + 64b</text>
+<text x="742.0" y="647.5" class="s b" font-size="24" fill="#f5f5ff">W4 GEMV</text>
+<text x="742.0" y="909.0" class="m b" font-size="22" fill="#a3aed0">DEC 31</text>
+<text x="1001.5" y="423.3" class="s b" font-size="46" fill="#7ab8ff">40.61</text>
+<text x="1020.5" y="487.3" class="m b" font-size="22" fill="#7ab8ff">Quat3rnion</text>
+<text x="1020.5" y="519.3" class="s b" font-size="24" fill="#f5f5ff">L20..23 dedup + 5</text>
+<text x="1020.5" y="551.3" class="s b" font-size="24" fill="#f5f5ff">fusions</text>
+<text x="1020.5" y="909.0" class="m b" font-size="22" fill="#a3aed0">DEC 31</text>
+<text x="1280.0" y="360.3" class="s b" font-size="46" fill="#ff9e6b">44.41</text>
+<text x="1299.0" y="424.3" class="m b" font-size="22" fill="#ff9e6b">#70  Quat3rnion</text>
+<text x="1299.0" y="456.3" class="s b" font-size="24" fill="#f5f5ff">DSpark + W4/FP8</text>
+<text x="1299.0" y="488.3" class="s b" font-size="24" fill="#f5f5ff">DFlash2 (d=3)</text>
+<text x="1299.0" y="909.0" class="m b" font-size="22" fill="#a3aed0">DEC 31</text>
+<text x="1841.0" y="294.0" class="s b" font-size="66" fill="#ffcb66" text-anchor="end">48.41</text>
+<text x="1577.5" y="358.0" class="m b" font-size="22" fill="#ffcb66">#71  Quat3rnion</text>
+<text x="1577.5" y="390.0" class="s b" font-size="24" fill="#f5f5ff">5-tier prefill +</text>
+<text x="1577.5" y="422.0" class="s b" font-size="24" fill="#f5f5ff">StrideKV s=4</text>
+<text x="1577.5" y="909.0" class="m b" font-size="22" fill="#a3aed0">JAN 1</text>
+<text x="1412.0" y="549.0" class="s b" font-size="30" fill="#f5f5ff">Stock 4-slot serving (+42 GB</text>
+<text x="1412.0" y="585.0" class="s b" font-size="30" fill="#f5f5ff">free)</text>
+<text x="1412.0" y="621.0" class="s" font-size="25" fill="#a3aed0">4 concurrent streams (768 tokens, 0</text>
+<text x="1412.0" y="655.0" class="s" font-size="25" fill="#a3aed0">errors, full 248,320 vocab) at 48.41</text>
+<text x="1412.0" y="689.0" class="s" font-size="25" fill="#a3aed0">tok/s on Halogen 0.27.1 (+109.1% vs</text>
+<text x="1412.0" y="723.0" class="s" font-size="25" fill="#a3aed0">launch).</text>
 <text x="105.0" y="877.0" class="m b" font-size="22" fill="#a3aed0" text-anchor="end">15</text>
-<text x="105.0" y="782.8" class="m b" font-size="22" fill="#a3aed0" text-anchor="end">20</text>
-<text x="105.0" y="688.6" class="m b" font-size="22" fill="#a3aed0" text-anchor="end">25</text>
-<text x="105.0" y="594.4" class="m b" font-size="22" fill="#a3aed0" text-anchor="end">30</text>
-<text x="105.0" y="500.3" class="m b" font-size="22" fill="#a3aed0" text-anchor="end">35</text>
-<text x="105.0" y="406.1" class="m b" font-size="22" fill="#a3aed0" text-anchor="end">40</text>
+<text x="105.0" y="794.1" class="m b" font-size="22" fill="#a3aed0" text-anchor="end">20</text>
+<text x="105.0" y="711.2" class="m b" font-size="22" fill="#a3aed0" text-anchor="end">25</text>
+<text x="105.0" y="628.3" class="m b" font-size="22" fill="#a3aed0" text-anchor="end">30</text>
+<text x="105.0" y="545.4" class="m b" font-size="22" fill="#a3aed0" text-anchor="end">35</text>
+<text x="105.0" y="462.5" class="m b" font-size="22" fill="#a3aed0" text-anchor="end">40</text>
+<text x="105.0" y="379.5" class="m b" font-size="22" fill="#a3aed0" text-anchor="end">45</text>
 <text x="85.0" y="1001.0" class="s" font-size="24" fill="#a3aed0">4-client concurrent decode (4 x 192 = 768 total tokens) on Frame (gfx1151, 100 W PPT, stock 110 GB pool, HALOGEN_KV_SLOTS=4).</text>
-<text x="85.0" y="1040.0" class="m" font-size="21" fill="#a3aed0">github.com/peonist-ai/textiles   /   +91.8% aggregate decode vs initial DualPerm-4b + all-FP8 port</text>
+<text x="85.0" y="1040.0" class="m" font-size="21" fill="#a3aed0">github.com/peonist-ai/textiles   /   +109.1% aggregate decode vs initial DualPerm-4b + all-FP8 port</text>
 </svg>
