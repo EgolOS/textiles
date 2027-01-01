@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "program_key": "source",
+  "modules": [
+    "moe/route_sort",
+    "runtime/recurrent_fork",
+    "runtime/ngram6",
+    "runtime/compact_logits"
+  ],
+  "synced_libraries": [
+    "motif/moe_route_sort.loom",
+    "motif/recurrent_fork.loom",
+    "motif/ngram6.loom",
+    "motif/compact_logits.loom"
+  ]
+}

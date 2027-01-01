@@ -1,0 +1,82 @@
+// Prefix-cache recurrent state fork (reader -> writer) with non-speculative skip range.
+//
+// Copies per-session recurrent arena bytes from `reader` (origins[row, 0]) to
+// `writer` (origins[row, 1]) whenever a live span begins at the session's
+// prefix frontier (`start != 0 && start == frontier && reader != writer`).
+//
+// Pre-stage write invariant:
+//   When a prior stage (e.g. file-backed Engram history commit) has already
+//   written updated bytes into `writer` for non-speculative spans ((flags & 4) == 0),
+//   pass [skip_lo, skip_hi) in 16-byte (vector<4xi32>) chunk units so non-speculative
+//   forks preserve those bytes while speculative forks ((flags & 4) != 0) still copy
+//   the full arena. Pass skip_lo = 0, skip_hi = 0 when no skip range is needed.
+//
+// Launch contract:
+//   - workgroups = (256, spans, 1)
+//   - workgroup_size = (256, 1, 1)
+//   - max_rows >= 2 (matches execution.max_sessions, e.g. 4)
+//   - vec4_count = recurrent_state_bytes / 16 (multiple of 16 bytes)
+
+template.decl @runtime.recurrent_fork(%spans: index, %max_rows: index, %vec4_count: index, %skip_lo: index, %skip_hi: index, %meta: buffer, %origins: buffer, %arena: buffer)
+
+template.def<@runtime.recurrent_fork> device @k_runtime_recurrent_fork(%spans_arg: index, %max_rows_arg: index, %vec4_count_arg: index, %skip_lo: index, %skip_hi: index, %meta: buffer, %origins: buffer, %arena: buffer) {
+  %spans = index.assume %spans_arg [range(%spans_arg, 1, 8192)] : index
+  %max_rows = index.assume %max_rows_arg [range(%max_rows_arg, 1, 64)] : index
+  %vec4_count = index.assume %vec4_count_arg [ge(%vec4_count_arg, 1)] : index
+  %o0 = index.constant 0 : offset
+  %o16 = index.constant 16 : offset
+  %hdr = buffer.view %meta[%o0] : buffer -> view<4xi32>
+  %sp = buffer.view %meta[%o16] : buffer -> view<[%spans]x9xi32>
+  %table = buffer.view %origins[%o0] : buffer -> view<[%max_rows]x5xi64>
+  %sid = kernel.workgroup.id<y> : index
+  %s = index.assume %sid [lt(%sid, %spans)] : index
+  %si = index.cast %s : index to i32
+  %count = view.load %hdr[0] : view<4xi32> -> i32
+  %live = scalar.cmpi ult, %si, %count : i32
+  scf.if %live {
+    %id = view.load %sp[%s, 3] : view<[%spans]x9xi32> -> i32
+    %r_raw = index.cast %id : i32 to index
+    %r = index.assume %r_raw [ge(%r_raw, 0), lt(%r_raw, %max_rows)] : index
+    %start = view.load %sp[%s, 1] : view<[%spans]x9xi32> -> i32
+    %pos = scalar.extui %start : i32 to i64
+    %reader = view.load %table[%r, 0] : view<[%max_rows]x5xi64> -> i64
+    %writer = view.load %table[%r, 1] : view<[%max_rows]x5xi64> -> i64
+    %frontier = view.load %table[%r, 3] : view<[%max_rows]x5xi64> -> i64
+    %zero = scalar.constant 0 : i64
+    %nonempty = scalar.cmpi ne, %pos, %zero : i64
+    %first = scalar.cmpi eq, %pos, %frontier : i64
+    %fork = scalar.cmpi ne, %reader, %writer : i64
+    %init = scalar.andi %nonempty, %first : i1
+    %copy = scalar.andi %init, %fork : i1
+    scf.if %copy {
+      %sp_fl = view.load %sp[%s, 6] : view<[%spans]x9xi32> -> i32
+      %z32 = scalar.constant 0 : i32
+      %c4 = scalar.constant 4 : i32
+      %sb = scalar.andi %sp_fl, %c4 : i32
+      %is_spec = scalar.cmpi ne, %sb, %z32 : i32
+      %rb = scalar.assume %reader [range(%reader, 0, 9223372036854775807)] : i64
+      %wb = scalar.assume %writer [range(%writer, 0, 9223372036854775807)] : i64
+      %src = index.cast %rb : i64 to offset
+      %dst = index.cast %wb : i64 to offset
+      %a = buffer.view %arena[%src] : buffer -> view<[%vec4_count]x4xi32>
+      %b = buffer.view %arena[%dst] : buffer -> view<[%vec4_count]x4xi32>
+      %wg = kernel.workgroup.id<x> : index
+      %tid = kernel.workitem.id<x> : index
+      %n = index.constant 256 : index
+      %stride = index.constant 65536 : index
+      %begin = index.madd %wg, %n, %tid : index
+      scf.for %i = [%begin to %vec4_count step %stride] {
+        %j = index.assume %i [lt(%i, %vec4_count)] : index
+        %lt_lo = index.cmp ult, %j, %skip_lo : index
+        %ge_hi = index.cmp uge, %j, %skip_hi : index
+        %out_skip = scalar.ori %lt_lo, %ge_hi : i1
+        %do_cp = scalar.ori %out_skip, %is_spec : i1
+        scf.if %do_cp {
+          %v = vector.load %a[%j, 0] : view<[%vec4_count]x4xi32> -> vector<4xi32>
+          vector.store %v, %b[%j, 0] : vector<4xi32>, view<[%vec4_count]x4xi32>
+        }
+      }
+    }
+  }
+  template.return
+}
